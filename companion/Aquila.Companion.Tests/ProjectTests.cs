@@ -25,6 +25,17 @@ public sealed class ProjectTests
     }
 
     [Fact]
+    public void A_session_can_ask_to_look_something_up_only_when_lookups_are_on()
+    {
+        ProjectSession? s = Projects.ParseWork("{\"step\":\"I want to try the left-hand part next.\",\"look_up\":\"clair de lune left hand\"}");
+        Assert.Equal("clair de lune left hand", s!.LookUp);
+        Assert.Contains("a short public search", Projects.WorkPrompt("Mia", canLookUp: true));
+        Assert.Contains("look_up: always empty", Projects.WorkPrompt("Mia"));
+        var p = new Project { Title = "Song", Started = Now };
+        Assert.Contains("chords: C G Am F", Projects.WorkAfterLookUpUser("sheet", p, Now, "song chords", "chords: C G Am F"));
+    }
+
+    [Fact]
     public void Work_comes_at_most_once_a_day_and_shows_in_chat()
     {
         var p = new Project { Title = "Garden plan", Started = Now.AddDays(-3), Steps = { new ProjectStep(Now.AddHours(-3), "Sketched where the tomatoes go.") } };

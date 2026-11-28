@@ -71,10 +71,22 @@ public partial class MainWindow
 			{
 				Project p = active.OrderBy((Project x) => x.LastWorked).First();
 				SetLivingStatus(name + " is working on " + p.Title + "…");
-				ProjectSession? session = Projects.ParseWork(await AskInnerLifeAsync(Projects.WorkPrompt(name, config.Gender), Projects.WorkUser(config.PersonalitySheet, p, now), ct, maxTokens: 400, temperature: 0.9));
+				bool canLookUp = settings.Living.WebLookups;
+				ProjectSession? session = Projects.ParseWork(await AskInnerLifeAsync(Projects.WorkPrompt(name, canLookUp, config.Gender), Projects.WorkUser(config.PersonalitySheet, p, now), ct, maxTokens: 400, temperature: 0.9));
 				if (session == null)
 				{
 					throw new InvalidDataException("the chat model's answer about " + p.Title + " wasn't usable.");
+				}
+				if (canLookUp && session.LookUp.Length > 0)
+				{
+					// She looks something up for today's work (listed in her journal), then writes the session with it.
+					SetLivingStatus(name + " is looking up “" + session.LookUp + "” for " + p.Title + "…");
+					(string found, string problem) = await LivingLookUpAsync(session.LookUp, entry.Lookups, ct);
+					if (found.Length > 0)
+					{
+						SetLivingStatus(name + " is reading about “" + session.LookUp + "” and working on " + p.Title + "…");
+						session = Projects.ParseWork(await AskInnerLifeAsync(Projects.WorkPrompt(name, canLookUp: false, config.Gender), Projects.WorkAfterLookUpUser(config.PersonalitySheet, p, now, session.LookUp, found), ct, maxTokens: 400, temperature: 0.9)) ?? session;
+					}
 				}
 				p.Steps.Add(new ProjectStep(now, session.Step));
 				if (session.Finished)
