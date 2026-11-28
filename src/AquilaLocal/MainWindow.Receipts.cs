@@ -44,6 +44,7 @@ public partial class MainWindow
 			await FollowUpTickAsync();
 		};
 		followUpTimer.Start();
+		StartPromiseTimer();
 		AddReceiptsMenuItem();
 	}
 
@@ -219,6 +220,11 @@ public partial class MainWindow
 		}
 		int followUps = Enumerable.Reverse(chat.Turns).TakeWhile((Turn t) => t.FollowUp).Count();
 		DateTimeOffset now = DateTimeOffset.Now;
+		if (HasOpenPromise(chat, now))
+		{
+			// She said she'd get back to you: she will, at that time, so no "you there?" before it.
+			return;
+		}
 		if (!ReadReceipts.Due(last.ReadAt, followUps, last.FollowUpChecks, last.FollowUpSettled, now))
 		{
 			return;

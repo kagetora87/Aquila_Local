@@ -57,4 +57,29 @@ public sealed class FollowUpTests
         store.MarkAsked("mae", new[] { f.Id }, DateTimeOffset.Now);
         Assert.Empty(store.Open("mae", DateTimeOffset.Now));
     }
+
+    [Fact]
+    public void Her_own_promise_is_kept_with_a_time_and_comes_due()
+    {
+        Assert.True(FollowUps.MayHold("ok", "Give me a few minutes and I'll be ready!"));
+        string answer = "{\"follow_ups\":[],\"her_promises\":[{\"what\":\"finish getting ready and tell them\",\"due\":\"2026-11-28T10:07\"}]}";
+        List<FollowUp> found = FollowUps.Parse(answer, Now, "chat1", Array.Empty<FollowUp>());
+        FollowUp p = Assert.Single(found);
+        Assert.True(p.Mine);
+        Assert.Equal(Now.AddMinutes(7), p.Due);
+        Assert.Empty(FollowUps.Parse(answer, Now, "chat1", found));
+        Assert.Empty(FollowUps.Due(found, Now.AddMinutes(10)));
+        Assert.Empty(FollowUps.MineDue(found, Now.AddMinutes(5)));
+        Assert.Single(FollowUps.MineDue(found, Now.AddMinutes(8)));
+        Assert.Empty(FollowUps.MineDue(found, Now.AddHours(3)));
+        Assert.Contains("around", FollowUps.PromiseReminder(found, Now));
+        Assert.Contains("time has come", FollowUps.PromiseReminder(found, Now.AddMinutes(8)));
+    }
+
+    [Fact]
+    public void A_promise_for_right_now_still_gets_a_moment()
+    {
+        List<FollowUp> found = FollowUps.Parse("{\"her_promises\":[{\"what\":\"check and get back to them\",\"due\":\"2026-11-28T10:00\"}]}", Now, "c", Array.Empty<FollowUp>());
+        Assert.Equal(Now.AddMinutes(2), Assert.Single(found).Due);
+    }
 }

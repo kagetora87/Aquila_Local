@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Threading;
 using AquilaLocal.Companion;
 using AquilaLocal.Companion.Living;
 
@@ -26,7 +27,7 @@ public partial class MainWindow
 	/// <summary>Runs after the turn's other background work, so the second slot isn't asked twice at once.</summary>
 	private Task NoteFollowUpsAfter(Task? before, ChatSession session, string user, string reply)
 	{
-		if (!FollowUps.MayHold(user))
+		if (!FollowUps.MayHold(user, reply))
 		{
 			return before ?? Task.CompletedTask;
 		}
@@ -104,6 +105,146 @@ public partial class MainWindow
 		catch (Exception ex) when (ex is PersonaConfigException || ex is IOException || ex is UnauthorizedAccessException)
 		{
 			return "";
+		}
+	}
+
+	/// <summary>Her own promises made in this chat, for the reply being written: the ones whose time has come count as kept once it's done.</summary>
+	private string PromiseLines(string personaId, string chatId)
+	{
+		try
+		{
+			DateTimeOffset now = DateTimeOffset.Now;
+			List<FollowUp> open = FollowUpStore.Load(personaId).Where((FollowUp f) => f.ChatId == chatId && FollowUps.MineOpen(f, now)).OrderBy((FollowUp f) => f.Due).Take(3).ToList();
+			if (open.Count == 0)
+			{
+				return "";
+			}
+			List<string> due = open.Where((FollowUp f) => f.Due <= now).Select((FollowUp f) => f.Id).ToList();
+			if (due.Count > 0)
+			{
+				List<string> offered = followUpsOffered.TryGetValue(personaId, out List<string>? had) ? had : new List<string>();
+				followUpsOffered[personaId] = offered.Concat(due).Distinct().ToList();
+			}
+			return FollowUps.PromiseReminder(open, now);
+		}
+		catch (Exception ex) when (ex is PersonaConfigException || ex is IOException || ex is UnauthorizedAccessException)
+		{
+			return "";
+		}
+	}
+
+	private DispatcherTimer? promiseTimer;
+
+	private bool promiseRunning;
+
+	/// <summary>Checks every 20 seconds whether it's time for her to do what she said she would.</summary>
+	private void StartPromiseTimer()
+	{
+		promiseTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
+		promiseTimer.Tick += async delegate
+		{
+			await PromiseTickAsync();
+		};
+		promiseTimer.Start();
+	}
+
+	/// <summary>
+	/// She said she'd be ready in a few minutes, or get back to you: when that time comes she writes in that chat,
+	/// whether or not Living mode is on (Aquila needs to be open). If you're writing or she's busy, she waits a moment.
+	/// </summary>
+	private async Task PromiseTickAsync()
+	{
+		if (promiseRunning || followUpRunning || featuresClosing || companion == null || !engine.Ready || LivingBusy || livingRunning)
+		{
+			return;
+		}
+		DateTimeOffset now = DateTimeOffset.Now;
+		foreach (ChatSession chat in chats.Where((ChatSession c) => c.IsCompanion && !c.IsCall && c.PersonaId.Length > 0).GroupBy((ChatSession c) => c.PersonaId).Select((IGrouping<string, ChatSession> g) => g.First()).ToList())
+		{
+			List<FollowUp> due;
+			try
+			{
+				due = FollowUps.MineDue(FollowUpStore.Load(chat.PersonaId), now);
+			}
+			catch (Exception ex) when (ex is PersonaConfigException || ex is IOException || ex is UnauthorizedAccessException)
+			{
+				continue;
+			}
+			foreach (FollowUp f in due)
+			{
+				ChatSession? into = chats.FirstOrDefault((ChatSession c) => c.Id == f.ChatId);
+				if (into == null || into.IsCall)
+				{
+					// The chat is gone: nothing to follow through in.
+					TryMarkAsked(chat.PersonaId, f.Id, now);
+					continue;
+				}
+				Turn? last = into.Turns.LastOrDefault();
+				if (last == null || last.Status != "complete" || (current == into && !Composer.IsEmpty))
+				{
+					// She's mid-reply or you're typing to her: she'll do it in that reply, or in a moment.
+					continue;
+				}
+				await KeepPromiseAsync(into, f);
+				return;
+			}
+		}
+	}
+
+	private async Task KeepPromiseAsync(ChatSession chat, FollowUp f)
+	{
+		promiseRunning = true;
+		livingRunning = true;
+		CancellationTokenSource cts = new CancellationTokenSource();
+		followUpCts?.Cancel();
+		string personaId = chat.PersonaId;
+		string name = chat.PersonaName;
+		DateTimeOffset now = DateTimeOffset.Now;
+		try
+		{
+			// Counted as kept first, so a problem can't make her send it twice.
+			FollowUpStore.MarkAsked(personaId, new[] { f.Id }, now);
+			CompanionRuntime runtime = companion.Open(personaId);
+			InnerThought thought = new InnerThought(ThoughtKinds.Thought, "I said I'd " + f.About + ".", "", 1.0, "");
+			(ChatSession into, Turn turn) = await MessageFirstAsync(runtime, personaId, name, chat, thought, now - runtime.Store.LastInteraction, cts.Token, FollowUps.KeepCue(f, now));
+			store.SaveChat(into);
+			MarkRead();
+		}
+		catch (OperationCanceledException)
+		{
+		}
+		catch (Exception ex) when (ex is IOException || ex is PersonaConfigException || ex is HttpRequestException || ex is UnauthorizedAccessException || ex is InvalidOperationException || ex is JsonException || ex is DriveStateUnavailableException || ex is AppearanceCardUnavailableException || ex is ArgumentException)
+		{
+			Notice(name + " meant to " + f.About + ", but the message couldn't be written: " + ex.Message);
+		}
+		finally
+		{
+			promiseRunning = false;
+			livingRunning = false;
+			cts.Dispose();
+		}
+	}
+
+	private bool HasOpenPromise(ChatSession chat, DateTimeOffset now)
+	{
+		try
+		{
+			return FollowUpStore.Load(chat.PersonaId).Any((FollowUp f) => f.ChatId == chat.Id && FollowUps.MineOpen(f, now));
+		}
+		catch (Exception ex) when (ex is PersonaConfigException || ex is IOException || ex is UnauthorizedAccessException)
+		{
+			return false;
+		}
+	}
+
+	private void TryMarkAsked(string personaId, string id, DateTimeOffset at)
+	{
+		try
+		{
+			FollowUpStore.MarkAsked(personaId, new[] { id }, at);
+		}
+		catch (Exception ex) when (ex is PersonaConfigException || ex is IOException || ex is UnauthorizedAccessException)
+		{
 		}
 	}
 

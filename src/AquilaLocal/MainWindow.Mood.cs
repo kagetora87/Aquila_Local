@@ -28,6 +28,11 @@ public partial class MainWindow
 	{
 		(string extra, string? told) = MoodLines(personaId);
 		string presence = PresenceLines(personaId, session, turn);
+		string promises = session != null ? PromiseLines(personaId, session.Id) : "";
+		if (promises.Length > 0)
+		{
+			extra += "\n" + promises;
+		}
 		return (presence.Length > 0 ? extra + "\n" + presence : extra, told);
 	}
 
