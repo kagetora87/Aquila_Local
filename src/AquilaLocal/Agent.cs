@@ -124,6 +124,9 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 			{
 				folded.UnionWith(runtime.Store.FoldedTurnIds(session.Id));
 				HashSet<string> verbatim = earlier.Where((Turn t) => !folded.Contains(t.Id)).Select((Turn t) => t.Id).ToHashSet();
+				// Her pinned memory only changes when the chat is re-cut anyway (a summary pass folds turns), so the
+				// model keeps reusing what it already read of this chat.
+				runtime.PinKey = session.Id + ":" + folded.Count;
 				return runtime.Prepare(userText, verbatim, earlier.Count > 0, DateTimeOffset.Now);
 			}, ct);
 			CompanionTurn = prepared;

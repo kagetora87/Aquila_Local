@@ -142,7 +142,43 @@ public sealed class CompanionRuntime
         AppearanceCard card = Store.ReadAppearance();
         string top = DriveEngine.TopDrive(Config, drives);
         string achievements = ContextInjector.AchievementsBlock(Store.Achievements(ContextInjector.AchievementsShown), Store.AchievementCount());
-        return (ContextInjector.Assemble(Config, Store.ReadSummary(), drives, top, card, achievements, AboutUser, Soundboard), top, card);
+        (StateBlock summary, string fresh) = PinnedSummary();
+        return (ContextInjector.Assemble(Config, summary, drives, top, card, achievements, AboutUser, Soundboard, fresh), top, card);
+    }
+
+    /// <summary>
+    /// Set by the app to the chat and how much of it is folded into her memory. While it stays the same, the
+    /// long-term memory in her system prompt stays exactly as it was, so the model can reuse what it already read
+    /// of the conversation; memories added meanwhile (quick notes, reflections) go on the current message instead.
+    /// Empty: always the latest memory in the system prompt.
+    /// </summary>
+    public string PinKey { get; set; } = "";
+
+    private string pinnedFor = "";
+
+    private HashSet<long> pinnedIds = new();
+
+    /// <summary>At most this many memories newer than the pinned ones are shown on the current message.</summary>
+    public const int MaxFreshMemories = 15;
+
+    private (StateBlock Summary, string Fresh) PinnedSummary()
+    {
+        List<MemoryEntry> active = Store.ActiveMemory();
+        if (PinKey.Length == 0 || PinKey != pinnedFor)
+        {
+            pinnedFor = PinKey;
+            pinnedIds = active.Select(e => e.Id).ToHashSet();
+        }
+        List<MemoryEntry> pinned = active.Where(e => pinnedIds.Contains(e.Id)).ToList();
+        List<MemoryEntry> newer = active.Where(e => !pinnedIds.Contains(e.Id)).TakeLast(MaxFreshMemories).ToList();
+        var summary = new StateBlock
+        {
+            Facts = pinned.Where(e => e.Layer == MemoryLayers.Facts).Select(e => e.Text).ToList(),
+            Feelings = pinned.Where(e => e.Layer == MemoryLayers.Feelings).Select(e => e.Text).ToList(),
+            Hooks = pinned.Where(e => e.Layer == MemoryLayers.Hooks).Select(e => e.Text).ToList()
+        };
+        string fresh = newer.Count == 0 ? "" : "[Newly in your long-term memory (since this chat's memory was pinned)]\n" + string.Join("\n", newer.Select(e => "- " + e.Text)) + "\n[End new memories]";
+        return (summary, fresh);
     }
 
     /// <summary>

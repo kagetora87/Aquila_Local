@@ -295,6 +295,25 @@ public sealed class InjectorAndMemoryTests
         Assert.Equal(3, store.Vectors().Count);
         Assert.Equal(3, store.Sessions().Single().Turns);
     }
+
+    [Fact]
+    public void Pinned_memory_keeps_the_system_prompt_the_same_until_the_chat_is_recut()
+    {
+        using var dir = new TempDir();
+        PersonaConfig c = TestPersona.Config();
+        PersonaStore store = PersonaStore.Create(dir.File("v.db"), c, TestPersona.T0);
+        CompanionRuntime rt = CompanionRuntime.ForTests(c, store, new FakeEmbedder());
+        rt.PinKey = "chat:0";
+        PreparedTurn first = rt.Prepare("hi", new HashSet<string>(), false, TestPersona.T0);
+        store.AddMemory(MemoryLayers.Facts, "Ru has a job interview on Tuesday.", MemoryAuthors.Persona, "quick note", TestPersona.T0.AddMinutes(1));
+        PreparedTurn second = rt.Prepare("hi again", new HashSet<string>(), true, TestPersona.T0.AddMinutes(2));
+        Assert.Equal(first.SystemPrompt, second.SystemPrompt);
+        Assert.Contains("job interview", second.InnerState);
+        rt.PinKey = "chat:20";
+        PreparedTurn third = rt.Prepare("later", new HashSet<string>(), true, TestPersona.T0.AddMinutes(3));
+        Assert.Contains("job interview", third.SystemPrompt);
+        Assert.DoesNotContain("job interview", third.InnerState);
+    }
 }
 
 public sealed class RuntimeFlowTests

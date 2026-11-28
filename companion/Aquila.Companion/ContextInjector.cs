@@ -23,7 +23,7 @@ public static class ContextInjector
     /// takes from her own store, so nothing from another persona can get in.
     /// </summary>
     public static InjectedContext Assemble(PersonaConfig config, StateBlock summary, IReadOnlyDictionary<string, DriveValue> drives, string topDrive,
-        AppearanceCard card, string achievements = "", string aboutUser = "", string soundboard = "")
+        AppearanceCard card, string achievements = "", string aboutUser = "", string soundboard = "", string freshMemory = "")
     {
         if (card.PersonaId != config.Id)
         {
@@ -33,7 +33,7 @@ public static class ContextInjector
         string system = SystemPrompt(config, summary, aboutUser, soundboard);
         string driveBlock = DriveBlock(config, drives, topDrive);
         string appearance = AppearanceBlock(config.Name, card);
-        string inner = driveBlock + "\n" + appearance + (achievements.Length > 0 ? "\n" + achievements : "") + "\n" + ThoughtMarkup.TurnReminder(config.Name);
+        string inner = driveBlock + "\n" + appearance + (achievements.Length > 0 ? "\n" + achievements : "") + (freshMemory.Length > 0 ? "\n" + freshMemory : "") + "\n" + ThoughtMarkup.TurnReminder(config.Name);
         return new InjectedContext(system, pinned, driveBlock, appearance, inner);
     }
 
