@@ -82,4 +82,16 @@ public sealed class FollowUpTests
         List<FollowUp> found = FollowUps.Parse("{\"her_promises\":[{\"what\":\"check and get back to them\",\"due\":\"2026-11-28T10:00\"}]}", Now, "c", Array.Empty<FollowUp>());
         Assert.Equal(Now.AddMinutes(2), Assert.Single(found).Due);
     }
+
+    [Fact]
+    public void A_promise_missed_while_closed_is_remembered_not_sent()
+    {
+        var f = new FollowUp { Mine = true, At = Now, Due = Now.AddMinutes(5), About = "finish getting ready", ChatId = "c" };
+        DateTimeOffset nextDay = Now.AddDays(1);
+        Assert.Empty(FollowUps.MineDue(new[] { f }, nextDay));
+        Assert.True(FollowUps.MineMissed(f, nextDay));
+        Assert.False(FollowUps.MineMissed(f, Now.AddMinutes(6)));
+        Assert.False(FollowUps.MineMissed(f, Now.AddDays(8)));
+        Assert.Contains("never got back to them", FollowUps.MissedReminder(new[] { f }, nextDay));
+    }
 }

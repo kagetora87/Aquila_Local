@@ -114,18 +114,23 @@ public partial class MainWindow
 		try
 		{
 			DateTimeOffset now = DateTimeOffset.Now;
-			List<FollowUp> open = FollowUpStore.Load(personaId).Where((FollowUp f) => f.ChatId == chatId && FollowUps.MineOpen(f, now)).OrderBy((FollowUp f) => f.Due).Take(3).ToList();
-			if (open.Count == 0)
+			List<FollowUp> all = FollowUpStore.Load(personaId);
+			List<FollowUp> open = all.Where((FollowUp f) => f.ChatId == chatId && FollowUps.MineOpen(f, now)).OrderBy((FollowUp f) => f.Due).Take(3).ToList();
+			// Ones whose moment passed while Aquila was closed: she still remembers them, in any chat with you.
+			List<FollowUp> missed = all.Where((FollowUp f) => FollowUps.MineMissed(f, now)).OrderBy((FollowUp f) => f.Due).Take(2).ToList();
+			if (open.Count == 0 && missed.Count == 0)
 			{
 				return "";
 			}
-			List<string> due = open.Where((FollowUp f) => f.Due <= now).Select((FollowUp f) => f.Id).ToList();
+			List<string> due = open.Where((FollowUp f) => f.Due <= now).Concat(missed).Select((FollowUp f) => f.Id).ToList();
 			if (due.Count > 0)
 			{
 				List<string> offered = followUpsOffered.TryGetValue(personaId, out List<string>? had) ? had : new List<string>();
 				followUpsOffered[personaId] = offered.Concat(due).Distinct().ToList();
 			}
-			return FollowUps.PromiseReminder(open, now);
+			string lines = FollowUps.PromiseReminder(open, now);
+			string late = FollowUps.MissedReminder(missed, now);
+			return lines.Length > 0 && late.Length > 0 ? lines + "\n" + late : lines + late;
 		}
 		catch (Exception ex) when (ex is PersonaConfigException || ex is IOException || ex is UnauthorizedAccessException)
 		{

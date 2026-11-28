@@ -208,6 +208,21 @@ public static class FollowUps
             ". Keep to it the way a person would: if the time has come, follow through in this reply; if not, it's still ahead of you.]";
     }
 
+    /// <summary>A promise of hers whose moment passed without her keeping it (Aquila was closed): still remembered for a week.</summary>
+    public static bool MineMissed(FollowUp f, DateTimeOffset now) =>
+        f.Mine && f.Asked == null && !MineOpen(f, now) && now - f.Due < TimeSpan.FromDays(7);
+
+    /// <summary>The line on your next message about a promise she never got to keep, or "".</summary>
+    public static string MissedReminder(IReadOnlyList<FollowUp> missed, DateTimeOffset now)
+    {
+        if (missed.Count == 0)
+        {
+            return "";
+        }
+        return "[Something you said you'd do and never did] " + string.Join("; ", missed.Select(f => When(f.At, now) + " you told them you'd " + f.About)) +
+            ", and then you never got back to them. You remember it. Own it naturally if it fits (a quick sorry, or picking it up now), not as a big apology, and not if they're in the middle of something serious.]";
+    }
+
     /// <summary>The cue for her message when it's time to do what she said.</summary>
     public static string KeepCue(FollowUp f, DateTimeOffset now) =>
         "You're writing to them because " + When(f.At, now) + " you told them you'd " + f.About + ", and now it's time. " +
