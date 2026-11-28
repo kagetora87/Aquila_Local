@@ -657,7 +657,7 @@ public sealed class AnimationsWindow : AquilaWindow
 		{
 			return;
 		}
-		string? name = Ask("Name this avatar profile, for example \"Vicki casual\". Aquila saves a copy of every animation here under that name. Any persona can then use it: Companions, Settings, \"Her avatar\".", "Save avatar profile", "Save profile");
+		string? name = Ask("Name this avatar profile, for example \"Casual look\". Aquila saves a copy of every animation here under that name. Any persona can then use it: Companions, Settings, \"Her avatar\".", "Save avatar profile", "Save profile");
 		if (string.IsNullOrWhiteSpace(name))
 		{
 			return;

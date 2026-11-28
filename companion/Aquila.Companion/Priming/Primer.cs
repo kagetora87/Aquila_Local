@@ -113,7 +113,9 @@ public sealed class Primer(ITextGenerator generator)
         var parts = new List<(string, string)>();
         foreach (PrimeSource s in request.Sources.Where(s => s.Text.Trim().Length > 0))
         {
-            List<string> speakersHere = speakers.Count == 2 && SourceText.Speakers(s.Text).Count >= 2 ? speakers : new List<string>();
+            List<string> found = SourceText.Speakers(s.Text);
+            // Every speaker starts a message, so a third person's lines are never run into someone else's.
+            List<string> speakersHere = speakers.Count == 2 && found.Count >= 2 ? speakers.Concat(found).Distinct(StringComparer.OrdinalIgnoreCase).ToList() : new List<string>();
             foreach (string part in SourceText.Chunk(s.Text, MaxPartChars, speakersHere))
             {
                 parts.Add((s.Name, part));
@@ -188,6 +190,13 @@ public sealed class Primer(ITextGenerator generator)
         if (r.UserSpeaker.Length > 0)
         {
             sb.Append($"The speaker labelled \"{r.UserSpeaker}\" is the user, whom {name} calls {user}. ");
+            List<string> others = r.Sources.SelectMany(x => SourceText.Speakers(x.Text))
+                .Where(x => !x.Equals(r.UserSpeaker, StringComparison.OrdinalIgnoreCase) && !x.Equals(r.CompanionSpeaker, StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (others.Count > 0)
+            {
+                sb.Append($"Other speakers ({string.Join(", ", others)}) are other people in {name}'s life or story, not the user and not {name}: keep their words and actions theirs. ");
+            }
         }
         else
         {
@@ -260,8 +269,8 @@ public sealed class Primer(ITextGenerator generator)
             + $"samples: up to {MaxSamples} of the samples from the notes that best show the style, copied exactly as they are in the notes (don't edit or invent them), varied (different moods and lengths).\n"
             + "name, age (18 or older, or 0 if unknown), occupation, relationship (a few words, e.g. \"your girlfriend of two years\"): only from the notes, else empty. tagline: one or two lines for their profile card.\n"
             + "drives: for EACH of the companion's current drives listed below, where it should start (0-10) and how much it should matter (weight 0.5-2.5, 1 is normal), judged from how the companion behaves in the source, with a short reason. Keep a drive near its current values if the source says little about it.\n"
-            + $"new_drives: at most {MaxNewDrives}, only for a strong, recurring motive in the source that no current drive covers (for example jealousy or ambition). Up to {MaxNewDrives} is fine when the source clearly shows several. Name is one lowercase word. cues: 5 to 12 words or short phrases that show up in a reply that acts on it. low/mid/high: one short line each (under 100 characters), telling the companion how to act when it's low (<3.5), middle, or high (>=7). Leave it empty when nothing is missing.\n"
-            + $"remove_drives: at most {MaxRemovedDrives} of the current drives that clearly don't fit this character (for example lust for a strictly platonic friend), with the reason. Usually empty; never all of them.\n"
+            + $"new_drives: at most {MaxNewDrives}, for motives that clearly drive this character in the source and that no current drive covers (for example jealousy, ambition, pride, mischief or faith). The current drives are general starting ones, not tailored to this character, so look for what really moves them; suggesting one to {MaxNewDrives} is normal for a distinctive character. Name is one lowercase word. cues: 5 to 12 words or short phrases that show up in a reply that acts on it. low/mid/high: one short line each (under 100 characters), telling the companion how to act when it's low (<3.5), middle, or high (>=7). Leave it empty when nothing is missing.\n"
+            + $"remove_drives: at most {MaxRemovedDrives} of the current drives that don't really fit this character or that a new drive replaces (for example lust for a strictly platonic friend), with the reason. Empty when every current drive fits; never all of them.\n"
             + $"memories: the {MaxMemories} or fewer most important long-term memories, from {name}'s point of view, one short sentence each, using names (call the user by their name), merged and without duplicates. "
             + "Prefer: names and people in the user's life, shared moments, inside jokes, promises and plans, turning points, things the user confided. why: a few words on why it matters. Leave out anything the companion already remembers (listed below).";
         var user = new StringBuilder();

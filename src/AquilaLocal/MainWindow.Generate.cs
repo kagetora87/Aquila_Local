@@ -753,10 +753,96 @@ public partial class MainWindow
 			Notice(ex.Message);
 			return;
 		}
+		string before = Presets.Style.Folder;
 		window.ShowDialog();
 		if (window.Saved)
 		{
 			RefreshPage();
+			if (Presets.Style.Folder != before)
+			{
+				_ = RestyleOwnTilePromptsAsync();
+			}
+		}
+	}
+
+	/// <summary>
+	/// Presets with their own picture prompt (often written by the AI) still describe the old look after a style
+	/// change; the chat model rewrites them for the new style, keeping each one's pose and details.
+	/// </summary>
+	private async Task RestyleOwnTilePromptsAsync()
+	{
+		List<GenPreset> own;
+		try
+		{
+			own = Presets.Load().Where((GenPreset p) => p.Tile.Trim().Length > 0).ToList();
+		}
+		catch (PersonaConfigException ex)
+		{
+			Notice(ex.Message);
+			return;
+		}
+		if (own.Count == 0)
+		{
+			return;
+		}
+		string names = string.Join(", ", own.Select((GenPreset p) => p.Name).Take(8)) + (own.Count > 8 ? " and " + (own.Count - 8) + " more" : "");
+		Func<string, string, CancellationToken, Task<string>>? writer = TilePromptWriter();
+		if (writer == null)
+		{
+			Notice(own.Count + (own.Count == 1 ? " preset has its own picture prompt" : " presets have their own picture prompts") + " written for the old style (" + names + "), so " + (own.Count == 1 ? "it keeps" : "they keep") + " the old look. Load the chat model, then right-click each one, choose Edit and press Write it with AI. Or clear its prompt there to use the standard one.");
+			return;
+		}
+		if (!AquilaDialog.Confirm(this, "Update their own picture prompts too?", own.Count + (own.Count == 1 ? " preset has its own picture prompt" : " presets have their own picture prompts") + " (" + names + "), still describing the old look. The chat model can rewrite " + (own.Count == 1 ? "it" : "them") + " for the new style, keeping each one's pose and details. Then " + (own.Count == 1 ? "its picture is" : "their pictures are") + " drawn again in the new style.", "Rewrite them", "Keep them as they are"))
+		{
+			return;
+		}
+		if (makingTiles || generating || busy)
+		{
+			Notice("Something else is being made right now. Change the style again later, or edit those presets one by one.");
+			return;
+		}
+		makingTiles = true;
+		int done = 0;
+		List<GenPreset> redraw = new List<GenPreset>();
+		try
+		{
+			foreach (GenPreset p in own)
+			{
+				ShowGenStatus("Rewriting picture prompts for the new style… " + (done + 1) + " of " + own.Count + " (" + p.Name + ")", bad: false);
+				string standard = PresetLibrary.TilePrompt(p, Presets.Style) + " Keep the pose, action, other people and details from its earlier prompt, but take the person's looks and the art style only from what comes before (they replace the old ones). Earlier prompt: " + p.Tile.Trim();
+				string framing = p.Framing.Length > 0 ? p.Framing : (p.Kind == PresetKinds.Scene ? "scene" : p.Kind == PresetKinds.Outfit ? "full body" : "half body");
+				string written = (await writer(standard, framing, CancellationToken.None)).Trim();
+				if (written.Length == 0)
+				{
+					continue;
+				}
+				if (written.Length > PresetLibrary.MaxTilePromptChars)
+				{
+					written = written.Substring(0, PresetLibrary.MaxTilePromptChars);
+				}
+				GenPreset now = Presets.Update(p.Id, p.Name, p.Prompt, p.Framing, p.Motion, written);
+				string tile = Presets.StyledTilePath(p.Id);
+				if (File.Exists(tile))
+				{
+					File.Delete(tile);
+				}
+				redraw.Add(now);
+				done++;
+			}
+			ShowGenStatus(done == 1 ? "Its picture prompt is rewritten for the new style." : done + " picture prompts are rewritten for the new style.", bad: false);
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException || ex is HttpRequestException || ex is PersonaConfigException)
+		{
+			ShowGenStatus("Rewriting the picture prompts stopped after " + done + ": " + ex.Message, bad: true);
+		}
+		finally
+		{
+			makingTiles = false;
+		}
+		RefreshPage();
+		if (redraw.Count > 0)
+		{
+			await MakeTilesAsync(redraw);
 		}
 	}
 

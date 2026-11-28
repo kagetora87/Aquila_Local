@@ -5,11 +5,11 @@ namespace AquilaLocal.Companion;
 
 /// <summary>
 /// Turns the persona's state into prompt text. The drive block is the persona reading her own hunger as
-/// world state: one line per drive, strongest first, hard-capped at 300 tokens.
+/// world state: one line per drive, strongest first, hard-capped at 400 tokens.
 /// </summary>
 public static class ContextInjector
 {
-    public const int MaxDriveBlockTokens = 340;
+    public const int MaxDriveBlockTokens = 400;
 
     public const int MaxGuidanceChars = 110;
 

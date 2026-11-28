@@ -18,6 +18,23 @@ public sealed class PrimingTests
         """;
 
     [Fact]
+    public void FindsEverySpeakerOfAGroupChat()
+    {
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < 20; i++)
+        {
+            sb.Append("Ru: line ").Append(i).Append("\nMae: reply ").Append(i).Append('\n');
+            if (i % 4 == 0)
+            {
+                sb.Append("Vicki: chiming in ").Append(i).Append('\n');
+            }
+        }
+        sb.Append("Chapter: 3\n");
+        List<string> found = SourceText.Speakers(sb.ToString());
+        Assert.Equal(new[] { "Ru", "Mae", "Vicki" }, found);
+    }
+
+    [Fact]
     public void FindsTheTwoSpeakersOfAPastedChat()
     {
         Assert.Equal(new[] { "Ru", "Sophia" }, SourceText.Speakers(Chat));

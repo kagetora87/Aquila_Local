@@ -67,7 +67,7 @@ public sealed class PicturesWindow : AquilaWindow
 		CloseOnEscape = true;
 
 		StackPanel body = new StackPanel();
-		CheckBox enabled = new CheckBox { Content = "Let Vicki and Aquila draw pictures", IsChecked = settings.Pictures.Enabled };
+		CheckBox enabled = new CheckBox { Content = "Let your companions and Aquila draw pictures", IsChecked = settings.Pictures.Enabled };
 		body.Children.Add(enabled);
 		body.Children.Add(Ui.Text("When it's on, they can draw a picture when you ask for one, or when showing something fits the moment. Pictures appear in the chat and are saved in the pictures folder.", "Type.Small"));
 
@@ -156,7 +156,7 @@ public sealed class PicturesWindow : AquilaWindow
 		(bool videoReady, string videoProblem) = drawer.Video.Check();
 		bool lightning = videoReady && drawer.Video.Resolve().HasLightning;
 		StackPanel videoSection = new StackPanel();
-		CheckBox videoOn = new CheckBox { Content = "Let Vicki and Aquila make short videos", IsChecked = settings.Video.Enabled && videoReady, IsEnabled = videoReady };
+		CheckBox videoOn = new CheckBox { Content = "Let your companions and Aquila make short videos", IsChecked = settings.Video.Enabled && videoReady, IsEnabled = videoReady };
 		CheckBox videoFast = new CheckBox { Content = "Faster videos (Lightning: a few minutes instead of about 15)", IsChecked = settings.Video.Fast, IsEnabled = lightning, Margin = new Thickness(0, 6, 0, 0) };
 		videoSection.Children.Add(videoOn);
 		videoSection.Children.Add(videoFast);

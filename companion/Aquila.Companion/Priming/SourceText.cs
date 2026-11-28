@@ -234,6 +234,9 @@ public static class SourceText
     /// Who speaks in a pasted conversation, most lines first. Only names that start at least two lines count, and
     /// only when two or more people speak; a document that isn't a conversation has no speakers.
     /// </summary>
+    /// <summary>At most this many speakers are offered from one conversation.</summary>
+    public const int MaxSpeakers = 12;
+
     public static List<string> Speakers(string text)
     {
         var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -251,9 +254,10 @@ public static class SourceText
         {
             return new List<string>();
         }
-        // A conversation is mostly its two main speakers; stray labels ("Chapter: 3") that turn up rarely are dropped.
+        // Group chats have several speakers, so anyone with a real share of the lines counts; stray labels
+        // ("Chapter: 3") that turn up only once or twice in a long chat are dropped.
         int top = counts[speakers[0]] + counts[speakers[1]];
-        return speakers.Where((s, i) => i < 2 || counts[s] * 10 >= top).Take(6).ToList();
+        return speakers.Where((s, i) => i < 2 || counts[s] >= 3 || counts[s] * 30 >= top).Take(MaxSpeakers).ToList();
     }
 
     /// <summary>The conversation as lines, one per message. Lines without a known label belong to the message above them.</summary>

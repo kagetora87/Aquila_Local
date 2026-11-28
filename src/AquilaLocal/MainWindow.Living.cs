@@ -122,7 +122,8 @@ public partial class MainWindow
 
 	private async Task LivingTickAsync()
 	{
-		if (featuresClosing || livingRunning)
+		// The timer can tick before the window has finished starting up.
+		if (featuresClosing || livingRunning || companion == null)
 		{
 			return;
 		}

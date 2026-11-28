@@ -99,7 +99,7 @@ public sealed class PrimeWindow : AquilaWindow
 		{
 			old.Children.Remove(paste);
 		}
-		Ui.SetPlaceholder(paste, "Paste a conversation here, for example:\n\nMe: hey, how was your day?\nSophia: Long, but better now that you're here…\n\nOr paste anything that describes " + W("{o}") + ": a character sheet, notes, a story.");
+		Ui.SetPlaceholder(paste, "Paste a conversation here, for example:\n\nMe: hey, how was your day?\n" + (request.CompanionName.Trim().Length > 0 ? request.CompanionName.Trim() : "Them") + ": Long, but better now that you're here…\n\nOr paste anything that describes " + W("{o}") + ": a character sheet, notes, a story.");
 		body.Children.Add(Ui.Field("Paste a conversation or notes", paste, "", 0));
 
 		Button add = Ui.Button(Ui.IconLabel(Ui.Glyph.Attach, "Add a file…"), "Btn.Secondary", delegate { AddFiles(); });
@@ -129,7 +129,7 @@ public sealed class PrimeWindow : AquilaWindow
 		if (speakers.Count >= 2)
 		{
 			body.Children.Add(Ui.Section("Who's who"));
-			body.Children.Add(Ui.Text("This looks like a conversation between " + string.Join(" and ", speakers.Take(2)) + (speakers.Count > 2 ? " (and others)" : "") + ". Tell Aquila which one is you.", "Type.Small"));
+			body.Children.Add(Ui.Text("This looks like a conversation between " + (speakers.Count == 2 ? string.Join(" and ", speakers) : string.Join(", ", speakers.Take(speakers.Count - 1)) + " and " + speakers[^1]) + ". Tell Aquila which one is you" + (speakers.Count > 2 ? " and which one becomes your companion; the others are read as other people in the story." : "."), "Type.Small"));
 			youBox = new ComboBox { ItemsSource = speakers, MinWidth = 220, HorizontalAlignment = HorizontalAlignment.Left };
 			themBox = new ComboBox { ItemsSource = speakers, MinWidth = 220, HorizontalAlignment = HorizontalAlignment.Left };
 			(string you, string them) = Guess(speakers);
@@ -207,7 +207,7 @@ public sealed class PrimeWindow : AquilaWindow
 	/// <summary>Speakers across everything added, most lines first.</summary>
 	private List<string> Speakers()
 	{
-		return Sources().SelectMany((PrimeSource s) => SourceText.Speakers(s.Text)).GroupBy((string s) => s, StringComparer.OrdinalIgnoreCase).OrderByDescending((IGrouping<string, string> g) => g.Count()).Select((IGrouping<string, string> g) => g.First()).Take(6).ToList();
+		return Sources().SelectMany((PrimeSource s) => SourceText.Speakers(s.Text)).GroupBy((string s) => s, StringComparer.OrdinalIgnoreCase).OrderByDescending((IGrouping<string, string> g) => g.Count()).Select((IGrouping<string, string> g) => g.First()).Take(SourceText.MaxSpeakers).ToList();
 	}
 
 	private static readonly string[] YouWords = { "you", "me", "user", "human", "i" };
@@ -257,7 +257,7 @@ public sealed class PrimeWindow : AquilaWindow
 	private void Refresh()
 	{
 		List<string> now = Speakers();
-		bool changed = now.Count >= 2 ? (speakers.Count < 2 || !new HashSet<string>(now.Take(2), StringComparer.OrdinalIgnoreCase).SetEquals(speakers.Take(2))) : speakers.Count >= 2;
+		bool changed = now.Count >= 2 ? (speakers.Count < 2 || !new HashSet<string>(now, StringComparer.OrdinalIgnoreCase).SetEquals(speakers)) : speakers.Count >= 2;
 		if (changed && howText != null)
 		{
 			// The conversation's speakers changed (something new was pasted): rebuild so who's who matches.
@@ -543,7 +543,7 @@ public sealed class PrimeWindow : AquilaWindow
 					: was != null
 					? d.Name + ":  " + (existing ? "set to " : "starts at ") + d.Level.ToString("0.0") + (was.Initial is double i && !existing ? " (was " + i.ToString("0.0") + ")" : "") + ",  weight " + d.Weight.ToString("0.0") + " (was " + (was.Weight ?? 1).ToString("0.0") + ")"
 					: "New drive “" + d.Name + "”" + (d.New!.Description.Length > 0 ? " (" + d.New.Description.TrimEnd('.') + ")" : "") + ":  starts at " + d.Level.ToString("0.0") + ",  weight " + d.Weight.ToString("0.0");
-				CheckBox useDrive = new CheckBox { Content = what, IsChecked = was != null && !d.Remove, FontWeight = FontWeights.SemiBold };
+				CheckBox useDrive = new CheckBox { Content = what, IsChecked = true, FontWeight = FontWeights.SemiBold };
 				line.Children.Add(useDrive);
 				if (d.Why.Length > 0)
 				{
@@ -554,7 +554,7 @@ public sealed class PrimeWindow : AquilaWindow
 				}
 				if (d.Remove)
 				{
-					TextBlock extra = Ui.Text(W("Takes this drive away from {o}. Its history stays in the log. Leave it unticked to keep it."), "Type.Small");
+					TextBlock extra = Ui.Text(W("Suggested: takes this drive away from {o}. Its history stays in the log. Untick it to keep the drive."), "Type.Small");
 					extra.Margin = new Thickness(24, 2, 0, 0);
 					extra.TextWrapping = TextWrapping.Wrap;
 					extra.Foreground = Ui.Brush("Text.Tertiary");
@@ -562,7 +562,7 @@ public sealed class PrimeWindow : AquilaWindow
 				}
 				else if (was == null)
 				{
-					TextBlock extra = Ui.Text("Adds a new drive (you can rename or remove it later in settings). Low: " + d.New!.Guidance.Low + "  Middle: " + d.New.Guidance.Mid + "  High: " + d.New.Guidance.High, "Type.Small");
+					TextBlock extra = Ui.Text("Suggested: adds a new drive (untick to skip it; you can rename or remove it later in settings). Low: " + d.New!.Guidance.Low + "  Middle: " + d.New.Guidance.Mid + "  High: " + d.New.Guidance.High, "Type.Small");
 					extra.Margin = new Thickness(24, 2, 0, 0);
 					extra.TextWrapping = TextWrapping.Wrap;
 					extra.Foreground = Ui.Brush("Text.Tertiary");
