@@ -39,6 +39,11 @@ public sealed class AnimationsWindow : AquilaWindow
 
 	private readonly GestureMatcher matcher;
 
+	/// <summary>For the Test button while editing a profile that isn't the one beside the chat.</summary>
+	private GestureMatcher? profileMatcher;
+
+	private GestureMatcher Tester => EditingHome ? matcher : profileMatcher ??= matcher.Sibling();
+
 	private readonly Action changed;
 
 	private readonly SpriteAvatarView preview = new SpriteAvatarView();
@@ -92,6 +97,7 @@ public sealed class AnimationsWindow : AquilaWindow
 		base.Closed += delegate
 		{
 			preview.SetState("idle");
+			profileMatcher?.Dispose();
 		};
 	}
 
@@ -160,6 +166,10 @@ public sealed class AnimationsWindow : AquilaWindow
 		{
 			options.Sensitivity = slider.Value;
 			matcher.Sensitivity = slider.Value;
+			if (profileMatcher != null)
+			{
+				profileMatcher.Sensitivity = slider.Value;
+			}
 		};
 		stackPanel.Children.Add(slider);
 		Grid grid = new Grid();
@@ -188,21 +198,24 @@ public sealed class AnimationsWindow : AquilaWindow
 			TextWrapping = TextWrapping.Wrap,
 			Margin = new Thickness(0.0, 6.0, 0.0, 0.0)
 		};
-		Button button = Button("Test", delegate
+		Button button = Button("Test", async delegate
 		{
-			GestureMatcher.GestureMatch gestureMatch = matcher.Best(test.Text);
+			GestureMatcher tester = Tester;
+			// Wait for a just-added or just-removed animation to be read in, so the test sees exactly what's listed.
+			await tester.Ready;
+			GestureMatcher.GestureMatch gestureMatch = tester.Best(test.Text);
 			if (gestureMatch == null)
 			{
 				result.Text = "There are no gestures yet. Add an animation with a name like \"waving hello\".";
 			}
-			else if (gestureMatch.Score >= matcher.Threshold)
+			else if (gestureMatch.Score >= tester.Threshold)
 			{
 				result.Text = $"Would play \"{gestureMatch.Name}\" (match {gestureMatch.Score:P0}).";
 				preview.PlayGesture(gestureMatch.Name);
 			}
 			else
 			{
-				result.Text = $"Nothing would play. Closest is \"{gestureMatch.Name}\" at {gestureMatch.Score:P0}; it needs {matcher.Threshold:P0}. Move the slider toward \"Very expressive\" to make it react more.";
+				result.Text = $"Nothing would play. Closest is \"{gestureMatch.Name}\" at {gestureMatch.Score:P0}; it needs {tester.Threshold:P0}. Move the slider toward \"Very expressive\" to make it react more.";
 			}
 		});
 		button.HorizontalAlignment = HorizontalAlignment.Left;
@@ -224,6 +237,10 @@ public sealed class AnimationsWindow : AquilaWindow
 		{
 			matcher.SetAnimations(preview.Animations);
 			changed();
+		}
+		else
+		{
+			Tester.SetAnimations(preview.Animations);
 		}
 		editing.Text = EditingHome ? "Editing: the avatar beside the chat (" + Path.GetFileName(root.TrimEnd('\\')) + ")" : "Editing the profile \u201C" + Path.GetFileName(root.TrimEnd('\\')) + "\u201D";
 		editing.Foreground = Ui.Brush(EditingHome ? "Text.Secondary" : "Accent");
@@ -600,9 +617,9 @@ public sealed class AnimationsWindow : AquilaWindow
 			SpriteLibrary.WriteMeta(animation.Folder, animation.Meta);
 			if (reload)
 			{
+				Tester.SetAnimations(SpriteLibrary.Load(root));
 				if (EditingHome)
 				{
-					matcher.SetAnimations(SpriteLibrary.Load(root));
 					changed();
 				}
 			}

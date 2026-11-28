@@ -73,18 +73,31 @@ public sealed class GestureMatcher : IDisposable
 	/// <summary>Score for a sentence that uses a word from "when should it play" ("breakfast").</summary>
 	private const double DescriptionWordScore = 0.6;
 
+	private int version;
+
+	/// <summary>Finishes when the latest SetAnimations has been read in.</summary>
+	public Task Ready { get; private set; } = Task.CompletedTask;
+
 	public void SetAnimations(IEnumerable<SpriteAnimation> animations)
 	{
 		List<SpriteAnimation> list = animations.Where((SpriteAnimation a) => a.Kind == SpriteKind.Gesture).ToList();
-		Task.Run(delegate
+		int mine = Interlocked.Increment(ref version);
+		Ready = Task.Run(delegate
 		{
 			List<Target> value = list.Select(BuildTarget).ToList();
 			lock (gate)
 			{
-				targets = value;
+				// An older set finishing late must never replace a newer one (a deleted animation coming back).
+				if (mine == version)
+				{
+					targets = value;
+				}
 			}
 		});
 	}
+
+	/// <summary>Another matcher using the same model folder, for trying out a set that isn't beside the chat.</summary>
+	public GestureMatcher Sibling() => new GestureMatcher(modelDirectory) { Sensitivity = Sensitivity };
 
 	/// <summary>
 	/// Each phrase of the description ("saying hi, hello, welcome or goodbye") is compared on its
