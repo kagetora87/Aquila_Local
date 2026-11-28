@@ -461,7 +461,7 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 			ChatSampling.Apply(jsonObject, settings, engine.SupportsDry);
 			if (persona && Companion != null)
 			{
-				ChatSampling.ApplyCompanion(jsonObject, Companion.Open(session.PersonaId).Config.Repetition, engine.SupportsDry);
+				ChatSampling.ApplyCompanion(jsonObject, Companion.Open(session.PersonaId).Config.Repetition, engine.SupportsDry, contextLimit);
 			}
 			if (tools != null)
 			{
