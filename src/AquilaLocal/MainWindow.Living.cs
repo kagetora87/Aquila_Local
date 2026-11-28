@@ -204,6 +204,11 @@ public partial class MainWindow
 				SetLivingStatus(next.Name + ": " + (away ? why : why.Replace("waiting until you've been away " + policy.IdleMinutes + " minutes", "waiting for a pause in your chat")) + ".");
 				return;
 			}
+			// Now and then, by day, her free time goes to a project of her own instead of a passing thought.
+			if (!night && await MaybeWorkOnProjectAsync(next.Id, next.Name, away, now))
+			{
+				return;
+			}
 			await LiveOnceAsync(next.Id, next.Name, paintLater: !away);
 		}
 		catch (Exception ex) when (ex is PersonaConfigException || ex is IOException || ex is UnauthorizedAccessException)

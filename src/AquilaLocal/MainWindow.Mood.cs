@@ -52,6 +52,17 @@ public partial class MainWindow
 		}
 		try
 		{
+			string projects = Projects.ChatLine(ProjectStore.Load(personaId), now);
+			if (projects.Length > 0)
+			{
+				lines.Add(projects);
+			}
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PersonaConfigException)
+		{
+		}
+		try
+		{
 			string onMind = Presence.OnMindCue(Journal.Read(personaId), now);
 			if (onMind.Length > 0)
 			{
