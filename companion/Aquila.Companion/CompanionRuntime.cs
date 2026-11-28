@@ -44,6 +44,9 @@ public sealed class CompanionRuntime
     /// <summary>The soundboard list she may cue sounds from (empty when the soundboard is off or has no sounds).</summary>
     public string Soundboard { get; set; } = "";
 
+    /// <summary>What she's told about her avatar's animations (GestureCues.Prompt), or "". Goes beside the soundboard in her stable prompt.</summary>
+    public string Gestures { get; set; } = "";
+
     private CompanionRuntime(PersonaConfig config, PersonaStore store, IEmbedder embedder, ISatisfactionScorer scorer)
     {
         Config = config;
@@ -143,7 +146,7 @@ public sealed class CompanionRuntime
         string top = DriveEngine.TopDrive(Config, drives);
         string achievements = ContextInjector.AchievementsBlock(Store.Achievements(ContextInjector.AchievementsShown), Store.AchievementCount());
         (StateBlock summary, string fresh) = PinnedSummary();
-        return (ContextInjector.Assemble(Config, summary, drives, top, card, achievements, AboutUser, Soundboard, fresh), top, card);
+        return (ContextInjector.Assemble(Config, summary, drives, top, card, achievements, AboutUser, Gestures.Trim().Length > 0 ? (Soundboard.Trim() + "\n" + Gestures.Trim()).Trim() : Soundboard, fresh), top, card);
     }
 
     /// <summary>

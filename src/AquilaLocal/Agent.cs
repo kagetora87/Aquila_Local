@@ -29,6 +29,9 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 	/// <summary>Companion mode host; required for persona chats.</summary>
 	public CompanionHost? Companion { get; set; }
 
+	/// <summary>Her avatar's animations for her prompt, by persona id (she picks one with a &lt;gesture&gt; cue).</summary>
+	public Func<string, string>? GesturePrompt { get; set; }
+
 	/// <summary>Set for persona chats once the persona's turn has been prepared (drives ticked, context built).</summary>
 	public AquilaLocal.Companion.PreparedTurn? CompanionTurn { get; private set; }
 
@@ -91,6 +94,7 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 			AquilaLocal.Companion.CompanionRuntime runtime = Companion.Open(session.PersonaId);
 			CompanionRuntime = runtime;
 			runtime.AboutUser = Companion.LoadAboutYou().Render();
+			runtime.Gestures = GesturePrompt?.Invoke(session.PersonaId) ?? "";
 			try
 			{
 				runtime.Soundboard = Companion.SoundboardPrompt(settings.SoundboardEnabled);

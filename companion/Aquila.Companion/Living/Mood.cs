@@ -125,6 +125,8 @@ public static class MoodMarkup
         string s = Tag.Replace(text, "");
         // A reaction written as markup (some models do that instead of calling the tool) is hidden the same way.
         s = ReactMarkup.Strip(s);
+        // Her avatar cue is hidden the same way.
+        s = GestureCues.Strip(s);
         s = Partial.Replace(s.TrimEnd(), "");
         return s.TrimEnd();
     }
@@ -136,7 +138,7 @@ public static class MoodMarkup
         {
             return text ?? "";
         }
-        return ReactMarkup.Mask(Tag.Replace(text, m => new string(' ', m.Length)));
+        return GestureCues.Mask(ReactMarkup.Mask(Tag.Replace(text, m => new string(' ', m.Length))));
     }
 
     /// <summary>One lowercase word (or a short phrase cut to its first word), letters and hyphens only.</summary>

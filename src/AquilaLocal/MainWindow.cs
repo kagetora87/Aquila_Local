@@ -242,7 +242,7 @@ public partial class MainWindow : AquilaWindow
 			{
 				if (!featuresClosing)
 				{
-					spriteView?.PlayGesture(name);
+					PlayGestureWithSound(name);
 				}
 			});
 		};
@@ -464,7 +464,8 @@ public partial class MainWindow : AquilaWindow
 			SaveAvatarSettings();
 		}, companion.AvatarsRoot)
 		{
-			Owner = this
+			Owner = this,
+			SoundNames = SoundboardNames
 		};
 		animationsWindow.Closed += delegate
 		{
@@ -1933,7 +1934,7 @@ public partial class MainWindow : AquilaWindow
 		}
 		try
 		{
-			List<string> files = await Task.Run(() => companion.SoundsFor(reply), ct);
+			List<string> files = (await Task.Run(() => companion.SoundsFor(reply), ct)).Where((string f) => !gestureSoundFiles.Contains(f)).ToList();
 			if (!featuresClosing)
 			{
 				await sounds.PlayAsync(files, settings.SoundboardVolume, ct);
@@ -2854,6 +2855,7 @@ public partial class MainWindow : AquilaWindow
 		operation = new CancellationTokenSource();
 		Agent agent = new Agent(engine, memories, semantic, personalities);
 		agent.Companion = companion;
+		agent.GesturePrompt = GesturePromptFor;
 		agent.RetryNote = retryNote;
 		agent.AllowWeb = !quiet;
 		string? toldAbout = null;
@@ -2904,7 +2906,9 @@ public partial class MainWindow : AquilaWindow
 		{
 			// In her chats only what she visibly does picks a gesture; elsewhere the reply's sentences do.
 			gestures.ActionsOnly = session.IsCompanion;
+			gestures.PreferCues = session.IsCompanion;
 			gestures.Reset();
+			gestureSoundFiles.Clear();
 		}
 		agent.Token += delegate(string text, bool reasoning)
 		{

@@ -27,6 +27,9 @@ public sealed class SpriteMeta
 	public bool? Loop { get; set; }
 
 	public string Description { get; set; } = "";
+
+	/// <summary>Soundboard sounds (by name) that play with this animation: one of them, picked at random, each time.</summary>
+	public List<string> Sounds { get; set; } = new List<string>();
 }
 
 public sealed class SpriteAnimation

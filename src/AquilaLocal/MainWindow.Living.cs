@@ -688,6 +688,7 @@ public partial class MainWindow
 	private async Task<(ChatSession Chat, Turn Turn)> MessageFirstAsync(CompanionRuntime runtime, string personaId, string name, ChatSession? chat, InnerThought thought, TimeSpan sinceTheyWrote, CancellationToken ct, string? cue = null, string? turnContext = null)
 	{
 		runtime.AboutUser = companion.LoadAboutYou().Render();
+		runtime.Gestures = GesturePromptFor(personaId);
 		try
 		{
 			runtime.Soundboard = companion.SoundboardPrompt(settings.SoundboardEnabled);
@@ -723,6 +724,7 @@ public partial class MainWindow
 		JsonNode? node = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
 		string written = node?["choices"]?.AsArray().FirstOrDefault()?["message"]?["content"]?.GetValue<string>() ?? "";
 		MoodState? mood = MoodMarkup.Read(written, now);
+		string? cued = GestureCues.Names(written).FirstOrDefault();
 		string message = InnerLifePrompt.CleanMessage(MoodMarkup.Strip(written));
 		ct.ThrowIfCancellationRequested();
 
@@ -770,6 +772,15 @@ public partial class MainWindow
 			Notice(name + " sent you a message. It's in “" + chat.Title.Truncate(60) + "”.");
 		}
 		UiSounds.Play(UiSound.Reply);
+		gestureSoundFiles.Clear();
+		if (cued != null && current?.PersonaId == personaId && spriteView != null)
+		{
+			string? gesture = GestureCues.Match(cued, spriteView.Animations.Where((SpriteAnimation a) => a.Kind == SpriteKind.Gesture).Select((SpriteAnimation a) => a.Name));
+			if (gesture != null)
+			{
+				PlayGestureWithSound(gesture);
+			}
+		}
 		_ = PlayCuedSoundsAsync(persona: true, message);
 		return (chat, turn);
 	}

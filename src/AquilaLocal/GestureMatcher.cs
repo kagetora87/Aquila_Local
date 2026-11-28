@@ -56,6 +56,21 @@ public sealed class GestureMatcher : IDisposable
 
 	private bool insideAction;
 
+	/// <summary>Streamed text not yet searched for her &lt;gesture&gt; cue.</summary>
+	private readonly StringBuilder cueText = new StringBuilder();
+
+	/// <summary>She named a gesture herself in this reply: that's the one, and guessing from her actions stops.</summary>
+	private bool cueChosen;
+
+	/// <summary>
+	/// Her chats, where she's told the animations and picks one with a &lt;gesture&gt; cue: guessing from what she
+	/// does still works when she doesn't, but only for clear matches.
+	/// </summary>
+	public bool PreferCues { get; set; }
+
+	/// <summary>How much more sure a guess must be when she can pick herself.</summary>
+	private const double CueMargin = 0.15;
+
 	public GestureMatcher(string modelDirectory)
 	{
 		this.modelDirectory = modelDirectory;
@@ -132,12 +147,65 @@ public sealed class GestureMatcher : IDisposable
 			pending.Clear();
 			firedThisReply = 0;
 			insideAction = false;
+			cueText.Clear();
+			cueChosen = false;
+		}
+	}
+
+	/// <summary>Finds finished &lt;gesture&gt; cues in the stream and plays the one she named.</summary>
+	private void ScanCues(string text)
+	{
+		string? name = null;
+		lock (gate)
+		{
+			cueText.Append(text);
+			string all = cueText.ToString();
+			List<string> names = AquilaLocal.Companion.GestureCues.Names(all);
+			if (names.Count > 0)
+			{
+				int end = all.LastIndexOf("</gesture", StringComparison.OrdinalIgnoreCase);
+				int close = end >= 0 ? all.IndexOf('>', end) : -1;
+				cueText.Remove(0, close >= 0 ? close + 1 : all.Length);
+				if (!cueChosen)
+				{
+					List<string> known = targets.Select((Target t) => t.Animation.Name).ToList();
+					name = names.Select((string n) => AquilaLocal.Companion.GestureCues.Match(n, known)).FirstOrDefault((string? n) => n != null);
+					if (name != null)
+					{
+						cueChosen = true;
+						if (firedThisReply >= MaxPerReply)
+						{
+							// A guess already played; her own pick still wins.
+							firedThisReply = MaxPerReply - 1;
+						}
+						firedThisReply++;
+						lastFired[name] = DateTime.UtcNow;
+					}
+				}
+			}
+			else
+			{
+				int lt = all.LastIndexOf('<');
+				if (lt < 0 || all.Length - lt > 80)
+				{
+					cueText.Clear();
+				}
+				else if (lt > 0)
+				{
+					cueText.Remove(0, lt);
+				}
+			}
+		}
+		if (name != null)
+		{
+			this.Fired?.Invoke(name);
 		}
 	}
 
 	/// <summary>Feed streamed reply text; finished sentences are checked in the background.</summary>
 	public void Feed(string text)
 	{
+		ScanCues(text);
 		if (ActionsOnly)
 		{
 			FeedActions(text);
@@ -250,10 +318,14 @@ public sealed class GestureMatcher : IDisposable
 	private void Check(string sentence)
 	{
 		GestureMatch match = Best(sentence);
-		if (match != null && match.Score >= Threshold)
+		if (match != null && match.Score >= Threshold + (PreferCues ? CueMargin : 0.0))
 		{
 			lock (gate)
 			{
+				if (cueChosen)
+				{
+					return;
+				}
 				if (lastFired.TryGetValue(match.Name, out DateTime last) && DateTime.UtcNow - last < Cooldown)
 				{
 					return;
