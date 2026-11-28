@@ -84,6 +84,8 @@ public partial class MainWindow
 		Top(Screen(Screens.Create, "", "Create Companion", "Create a new companion, step by step"));
 		Top(Screen(Screens.Chats, "", "Chats", "Your conversations"));
 		Top(Screen(Screens.Generate, "", "Generate", "Make pictures and videos of your companions"));
+		railScreens[Screens.Media] = RailItem("\uE8B9", "My Media", "Every picture and video you've made, with favorites", delegate { ShowMediaFor(""); });
+		Top(railScreens[Screens.Media]);
 		Top(Screen(Screens.Companions, "", "My Companions", "See all your companions at once"));
 		Top(RailItem("", "Soundboard", "Sounds your companions can play", delegate { Soundboard_Click(this, new RoutedEventArgs()); }));
 		Top(RailItem("", "Avatars", "Change the avatar's pictures and gestures", delegate { Avatar_Click(this, new RoutedEventArgs()); }));
