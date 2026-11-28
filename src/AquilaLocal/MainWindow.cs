@@ -2512,6 +2512,8 @@ public partial class MainWindow : AquilaWindow
 			{
 				pendingCompanion = SummarizeCompanionAsync(session, turn, runtime, notesOnly: true);
 			}
+			// Anything they said is coming up is noted, so she can ask how it went afterwards.
+			pendingCompanion = NoteFollowUpsAfter(pendingCompanion, session, user, reply);
 		}
 		catch (Exception ex)
 		{

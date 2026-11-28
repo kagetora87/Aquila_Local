@@ -156,6 +156,11 @@ public partial class MainWindow
 		{
 			Notice("Living mode: " + ex.Message);
 		}
+		string followUp = FollowUpLines(personaId);
+		if (followUp.Length > 0)
+		{
+			extra += "\n" + followUp;
+		}
 		return (extra, told);
 	}
 
@@ -168,6 +173,7 @@ public partial class MainWindow
 			{
 				companion.Moods.Append(session.PersonaId, new MoodState(turn.Mood, turn.MoodStrength, turn.MoodWhy, DateTimeOffset.Now, MoodSources.Chat));
 			}
+			MarkFollowUpsAsked(session.PersonaId);
 			if (toldAbout != null && companion.ToTell.Load(session.PersonaId, DateTimeOffset.Now)?.JournalId == toldAbout)
 			{
 				companion.ToTell.Clear(session.PersonaId);

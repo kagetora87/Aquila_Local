@@ -187,6 +187,13 @@ public partial class MainWindow
 						await ShareToTellAsync(p.Id, p.Name, waiting);
 						return;
 					}
+					// Something you told her about is over by now and you haven't written: she asks how it went.
+					FollowUp? ask = FollowUpToSend(p.Id, now);
+					if (ask != null && WhyNotTell(p.Id, now, policy) == null)
+					{
+						await SendFollowUpAsync(p.Id, p.Name, ask);
+						return;
+					}
 				}
 			}
 			// With you here, she only waits for a short pause (you reading or typing to someone else), not for you to leave.
