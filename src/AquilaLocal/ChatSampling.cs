@@ -29,4 +29,36 @@ public static class ChatSampling
 			payload["dry_penalty_last_n"] = 4096;
 		}
 	}
+
+	/// <summary>
+	/// A companion's own anti-repetition, on top of the chat settings: DRY over the whole conversation (so a pet phrase
+	/// from far back still counts), and with "strong" a light presence penalty too. Without DRY, a gentle repeat penalty.
+	/// </summary>
+	public static void ApplyCompanion(JsonObject payload, string level, bool supportsDry)
+	{
+		level = AquilaLocal.Companion.RepetitionLevels.Normalize(level);
+		if (level == AquilaLocal.Companion.RepetitionLevels.Off)
+		{
+			return;
+		}
+		bool strong = level == AquilaLocal.Companion.RepetitionLevels.Strong;
+		if (supportsDry)
+		{
+			double already = (double?)payload["dry_multiplier"] ?? 0.0;
+			payload["dry_multiplier"] = System.Math.Max(already, strong ? 1.0 : 0.6);
+			payload["dry_base"] = 1.75;
+			payload["dry_allowed_length"] = strong ? 2 : 3;
+			payload["dry_penalty_last_n"] = -1;
+			payload["repeat_penalty"] = 1.0;
+		}
+		else
+		{
+			payload["repeat_penalty"] = strong ? 1.1 : 1.05;
+			payload["repeat_last_n"] = 1024;
+		}
+		if (strong)
+		{
+			payload["presence_penalty"] = 0.2;
+		}
+	}
 }

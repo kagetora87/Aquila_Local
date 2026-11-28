@@ -274,6 +274,12 @@ public sealed class PersonaConfig
 
     public const int MaxImageOfYouChars = 800;
 
+    /// <summary>
+    /// How hard the engine steers her away from repeating her own wording: "off", "light" (the default) or "strong".
+    /// Only sampling changes, so her prompt (and the model's cache of it) stays the same.
+    /// </summary>
+    public string Repetition { get; set; } = RepetitionLevels.Light;
+
     public const int MinAge = 18;
     public const int MaxAge = 120;
     public const int MaxTaglineChars = 300;
@@ -529,4 +535,16 @@ public static class Genders
 
     /// <summary>Keeps outside text (a personality sheet, a message) exactly as it is when it goes through <see cref="Words"/>.</summary>
     public static string Protect(string text) => text.Replace('{', Brace);
+}
+
+/// <summary>The anti-repetition levels for a companion's replies.</summary>
+public static class RepetitionLevels
+{
+    public const string Off = "off";
+    public const string Light = "light";
+    public const string Strong = "strong";
+
+    public static readonly string[] All = { Off, Light, Strong };
+
+    public static string Normalize(string? level) => All.Contains((level ?? "").Trim().ToLowerInvariant()) ? level!.Trim().ToLowerInvariant() : Light;
 }

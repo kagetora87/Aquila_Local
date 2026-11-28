@@ -158,7 +158,7 @@ public sealed class GrowthWindow : AquilaWindow
 		return x;
 	}
 
-	private static void AddLines(StackPanel panel, string title, List<string> lines, string brush)
+	internal static void AddLines(StackPanel panel, string title, List<string> lines, string brush)
 	{
 		if (lines.Count == 0)
 		{

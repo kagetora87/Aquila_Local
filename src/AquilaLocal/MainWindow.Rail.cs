@@ -834,6 +834,7 @@ public partial class MainWindow
 		}
 		string how = "How " + name + " has changed";
 		menu.Items.Add(MenuEntry("\uE81C", grown > 0 ? how + " (" + grown + " new)" : how, "Changes " + name + " made to " + Genders.Possessive(GenderOf(personaId)) + " own personality as " + Genders.Words("{s}", GenderOf(personaId)) + " grew: look them over, edit or undo them", setUp, delegate { OpenGrowth(personaId, name); }));
+		menu.Items.Add(MenuEntry("\uE8D2", "Balance " + name + "'s personality…", "Adds the everyday side a personality sheet is often missing (tastes, humour, hobbies, habits); you look it over first", setUp, delegate { OpenBalance(personaId, name); }));
 		menu.Items.Add(new Separator());
 		bool lives = settings.Living.PersonaIds.Count == 0 || settings.Living.PersonaIds.Contains(personaId);
 		MenuItem living = MenuEntry("\uE945", "Lives while you're away", lives ? name + " thinks and dreams on " + Genders.Possessive(GenderOf(personaId)) + " own (click to stop)" : "Let " + name + " think and dream on " + Genders.Possessive(GenderOf(personaId)) + " own", setUp, delegate { SetLives(personaId, !lives); });

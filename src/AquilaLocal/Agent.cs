@@ -455,6 +455,10 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 				["cache_prompt"] = true
 			};
 			ChatSampling.Apply(jsonObject, settings, engine.SupportsDry);
+			if (persona && Companion != null)
+			{
+				ChatSampling.ApplyCompanion(jsonObject, Companion.Open(session.PersonaId).Config.Repetition, engine.SupportsDry);
+			}
 			if (tools != null)
 			{
 				jsonObject["tools"] = tools;

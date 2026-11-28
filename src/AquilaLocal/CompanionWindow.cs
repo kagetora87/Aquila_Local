@@ -592,6 +592,12 @@ public sealed class CompanionWindow : AquilaWindow
 		panel.Children.Add(imageOfYou);
 		panel.Children.Add(imagine);
 
+		panel.Children.Add(Label(W("Keep {o} from repeating {self}")));
+		string[] repetitionLabels = { "Off", "Light (recommended)", "Strong" };
+		ComboBox repetition = new ComboBox { ItemsSource = repetitionLabels, SelectedIndex = Math.Max(0, Array.IndexOf(RepetitionLevels.All, RepetitionLevels.Normalize(config.Repetition))), Width = 240, HorizontalAlignment = HorizontalAlignment.Left };
+		repetition.ToolTip = W("Steers the model away from reusing {p} own wording from earlier in the chat (pet phrases, the same openings). Light suits most companions; try Strong if {s} still loops. It doesn't change who {s} is.");
+		panel.Children.Add(repetition);
+
 		panel.Children.Add(Label(W("{P} voice (when replies are spoken)")));
 		List<(string Key, string Label)> choices = new List<(string Key, string Label)> { ("", "Same as Aquila's voice (set in Voice…)") };
 		try
@@ -735,6 +741,7 @@ public sealed class CompanionWindow : AquilaWindow
 				}
 				edited.Gender = gender.SelectedIndex == 1 ? Genders.Male : Genders.Female;
 				edited.Tagline = tagline.Text.Trim();
+				edited.Repetition = RepetitionLevels.All[Math.Max(0, repetition.SelectedIndex)];
 				edited.ImageOfYou = imageOfYou.Text.Trim();
 				string avatarKey = avatarChoices[Math.Max(0, avatarBox.SelectedIndex)].Key;
 				edited.Avatar = avatarKey == ChooseFolder ? edited.Avatar : avatarKey;

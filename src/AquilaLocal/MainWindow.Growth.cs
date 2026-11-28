@@ -192,5 +192,21 @@ public partial class MainWindow
 		window.ShowDialog();
 	}
 
+	private void OpenBalance(string personaId, string name)
+	{
+		if (!engine.Ready)
+		{
+			Notice("Load the chat model first: it writes the suggestion.");
+			return;
+		}
+		PersonaConfig config = companion.Open(personaId).Config;
+		int room = Math.Clamp(Normalize(config.PersonalitySheet).Length / 3 + 900, 1200, 8000);
+		BalanceWindow window = new BalanceWindow(companion, Growths, personaId, name, GenderOf(personaId), (string system, string user, CancellationToken ct) => AskInnerLifeAsync(system, user, ct, maxTokens: room, temperature: 0.6))
+		{
+			Owner = this
+		};
+		window.ShowDialog();
+	}
+
 	internal static string Normalize(string sheet) => (sheet ?? "").Replace("\r\n", "\n").Trim();
 }
