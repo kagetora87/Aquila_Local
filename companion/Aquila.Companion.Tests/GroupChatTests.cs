@@ -69,3 +69,19 @@ public class GroupChatTests
     [InlineData("Quiet down, you two!", false)]
     public void Quiet_is_detected(string reply, bool quiet) => Assert.Equal(quiet, GroupChat.IsQuiet(reply));
 }
+
+public class GroupPictureTests
+{
+    [Fact]
+    public void Other_people_are_counted_and_described_separately()
+    {
+        var request = new AquilaLocal.Companion.Pictures.PictureRequest("the three of them on the couch", true, "scene");
+        string user = AquilaLocal.Companion.Pictures.PicturePrompt.WriterUser(request, "", "Vicki", "red hair", false, "", Genders.Female, ("Ru", "tall man"),
+            new[] { ("Kayla", Genders.Female, "black bob, green eyes"), ("Mia", Genders.Female, "blonde"), ("Zoe", Genders.Female, "too many") });
+        Assert.Contains("Kayla (a woman): black bob, green eyes", user);
+        Assert.Contains("Mia", user);
+        Assert.DoesNotContain("Zoe", user);
+        Assert.Contains("3 women", user);
+        Assert.Contains("left to right", user);
+    }
+}

@@ -613,7 +613,22 @@ public partial class MainWindow
 			+ (dream.TheyAreInIt ? " The person " + name + " talks with is in it." : " The person " + name + " talks with is not in it."),
 			dream.SheIsInIt, "scene");
 		(string Name, string Looks)? you = dream.TheyAreInIt ? YouAsSeenBy(personaId) : null;
-		string prompt = await WritePicturePromptAsync(request, "", dream.SheIsInIt ? name : null, appearance, references.Count > 0, "inside " + Genders.Possessive(runtime.Config.Gender) + " dream", ct, runtime.Config.Gender, model, you);
+		// Other companions she dreams about by name are painted as themselves.
+		List<string> dreamt = new List<string>();
+		try
+		{
+			foreach (AquilaLocal.Companion.PersonaEntry p in companion.Registry.Load().Personas)
+			{
+				if (p.Id != personaId && p.Name.Trim().Length > 1 && System.Text.RegularExpressions.Regex.IsMatch(dream.Text, @"(?<![\p{L}])" + System.Text.RegularExpressions.Regex.Escape(p.Name.Trim()) + @"(?![\p{L}])", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+				{
+					dreamt.Add(p.Id);
+				}
+			}
+		}
+		catch (Exception ex) when (ex is PersonaConfigException || ex is IOException || ex is UnauthorizedAccessException)
+		{
+		}
+		string prompt = await WritePicturePromptAsync(request, "", dream.SheIsInIt ? name : null, appearance, references.Count > 0, "inside " + Genders.Possessive(runtime.Config.Gender) + " dream", ct, runtime.Config.Gender, model, you, PeopleFor(dreamt));
 		return await DrawAsync(model, AquilaLocal.Companion.Pictures.PicturePrompt.WithReferences(prompt, references.Count), forVideo ? AquilaLocal.Companion.Pictures.VideoRequest.StillSize : request.Size(), references, name + " dream", ct);
 	}
 

@@ -316,6 +316,7 @@ public partial class MainWindow
 		{
 			PersonaEntry e = entry;
 			bool on = e.Id == generateFor;
+			bool also = !on && generateAlso.Contains(e.Id);
 			Grid face = new Grid { Width = 34, Height = 34, Margin = new Thickness(0, 0, 10, 0) };
 			face.Children.Add(new System.Windows.Shapes.Ellipse { Fill = Ui.Brush("Accent.Subtle") });
 			face.Children.Add(new TextBlock { Text = e.Name.Length > 0 ? char.ToUpperInvariant(e.Name[0]).ToString() : "?", Foreground = Ui.Brush("Accent"), FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
@@ -333,15 +334,37 @@ public partial class MainWindow
 				Content = content,
 				Padding = new Thickness(6, 6, 16, 6),
 				Margin = new Thickness(0, 0, 8, 8),
-				BorderBrush = on ? Ui.Brush("Accent") : Ui.Brush("Stroke.Default"),
+				BorderBrush = on || also ? Ui.Brush("Accent") : Ui.Brush("Stroke.Default"),
 				BorderThickness = new Thickness(on ? 2 : 1),
 				Background = on ? Ui.Brush("Accent.Subtle") : Ui.Brush("Surface.2"),
-				ToolTip = "Make pictures of " + e.Name
+				ToolTip = on ? e.Name + " is who the picture is of. Right-click others to add them too." : also ? e.Name + " is in the picture too. Right-click to take them out." : "Click: make pictures of " + e.Name + ". Right-click: put " + e.Name + " in the picture too (up to " + PicturePrompt.MaxOthers + " more)."
+			};
+			if (also)
+			{
+				content.Children.Add(new TextBlock { Text = " +", VerticalAlignment = VerticalAlignment.Center, Foreground = Ui.Brush("Accent"), FontWeight = FontWeights.SemiBold });
+			}
+			chip.MouseRightButtonUp += delegate(object sender, System.Windows.Input.MouseButtonEventArgs args)
+			{
+				args.Handled = true;
+				if (e.Id == generateFor)
+				{
+					return;
+				}
+				if (!generateAlso.Remove(e.Id))
+				{
+					if (generateAlso.Count >= PicturePrompt.MaxOthers)
+					{
+						generateAlso.RemoveAt(0);
+					}
+					generateAlso.Add(e.Id);
+				}
+				FillCompanions(entries);
 			};
 			Ui.SetRadius(chip, new CornerRadius(24));
 			chip.Click += delegate
 			{
 				generateFor = e.Id;
+				generateAlso.Remove(e.Id);
 				FillCompanions(entries);
 				FillTiles();
 			};
@@ -1013,11 +1036,15 @@ public partial class MainWindow
 			{
 				ShowGenStatus("Writing the prompt from " + name + "'s looks and your picks…");
 				PictureStatus("Writing the picture prompt…");
-				prompt = await WritePicturePromptAsync(request, "", name, appearance, references.Count > 0, "", ct, gender, model);
+				prompt = await WritePicturePromptAsync(request, "", name, appearance, references.Count > 0, "", ct, gender, model, others: PeopleFor(generateAlso.Where((string id) => id != generateFor)));
 			}
 			else
 			{
 				prompt = recipe.DirectPrompt(name, gender, appearance);
+				foreach ((string otherName, string _, string otherLooks) in PeopleFor(generateAlso.Where((string id) => id != generateFor)))
+				{
+					prompt += " Also in the picture: " + otherName + ", " + otherLooks;
+				}
 			}
 			ShowGenStatus(video ? "Drawing the video's first frame…" : "Drawing…");
 			(int, int) size = video ? VideoRequest.StillSize : request.Size();

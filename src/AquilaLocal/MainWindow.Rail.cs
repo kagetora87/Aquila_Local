@@ -40,6 +40,9 @@ public partial class MainWindow
 	/// <summary>The companion the Generate page was opened for ("" = none chosen yet).</summary>
 	private string generateFor = "";
 
+	/// <summary>Other companions to draw in the same Generate picture (right-click their chip).</summary>
+	private readonly List<string> generateAlso = new List<string>();
+
 	private readonly Dictionary<string, Button> railScreens = new Dictionary<string, Button>();
 
 	private readonly List<TextBlock> railLabels = new List<TextBlock>();
