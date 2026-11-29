@@ -162,5 +162,9 @@ public class ChatSession
 	public string ArchiveLabel => Archived ? "Unarchive" : "Archive";
 
 	[System.Text.Json.Serialization.JsonIgnore]
-	public string Subtitle => (IsCompanion ? PersonaName + " · " : "") + Updated.LocalDateTime.ToString("MMM d · h:mm tt");
+	public string Subtitle => (IsCompanion ? PersonaName + " · " : "") + (Away.Length > 0 ? Away : Updated.LocalDateTime.ToString("MMM d · h:mm tt"));
+
+	/// <summary>"Out with Tanya until 1:30 PM" while she is (set by the app, not saved).</summary>
+	[System.Text.Json.Serialization.JsonIgnore]
+	public string Away { get; set; } = "";
 }

@@ -2935,6 +2935,12 @@ public partial class MainWindow : AquilaWindow
 				}
 				agent.ExtraInnerState = (agent.ExtraInnerState + "\n" + groupNote).Trim();
 			}
+			// Where she is and what she's been up to with the others since you last talked.
+			string meetupNote = MeetupNoteFor(session, session.PersonaId, turn);
+			if (meetupNote.Length > 0)
+			{
+				agent.ExtraInnerState = (agent.ExtraInnerState + "\n" + meetupNote).Trim();
+			}
 		}
 		if (settings.Pictures.Enabled && !quiet)
 		{

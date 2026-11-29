@@ -321,6 +321,22 @@ public partial class MainWindow
 	/// <summary>Redraws the chat rows (unread badges, archived labels) without losing the selection.</summary>
 	private void RefreshChatRows()
 	{
+		if (companion != null)
+		{
+			Dictionary<string, string> away = new Dictionary<string, string>();
+			foreach (ChatSession c in chats)
+			{
+				if (c.IsCompanion && c.PersonaId.Length > 0)
+				{
+					if (!away.TryGetValue(c.PersonaId, out string? note))
+					{
+						note = OutStatus(c.PersonaId);
+						away[c.PersonaId] = note;
+					}
+					c.Away = note;
+				}
+			}
+		}
 		ChatsList.Items.Refresh();
 	}
 
@@ -837,6 +853,17 @@ public partial class MainWindow
 		}
 		string how = "How " + name + " has changed";
 		menu.Items.Add(MenuEntry("\uE81C", grown > 0 ? how + " (" + grown + " new)" : how, "Changes " + name + " made to " + Genders.Possessive(GenderOf(personaId)) + " own personality as " + Genders.Words("{s}", GenderOf(personaId)) + " grew: look them over, edit or undo them", setUp, delegate { OpenGrowth(personaId, name); }));
+		int storyNew = 0;
+		try
+		{
+			Changes.Reload();
+			storyNew = Changes.Story.Count((AquilaLocal.Companion.Group.StoryChange s) => !s.Seen && !s.Undone && s.PersonaIds.Contains(personaId));
+		}
+		catch (PersonaConfigException)
+		{
+		}
+		menu.Items.Add(MenuEntry("\uE716", "Relationships" + (storyNew > 0 ? " (" + storyNew + " new)" : "") + "…", "Who " + name + " knows and how they feel about each other: change, add or remove, and undo what changed on its own", setUp, delegate { OpenRelationships(personaId, name); }));
+		menu.Items.Add(MenuEntry("\uE8BD", "Talks with others", "Calls, texts and meetups with the other companions while you were away, by day (save as PDF)", true, delegate { OpenTalks(personaId, name); }));
 		menu.Items.Add(MenuEntry("\uE8D2", "Balance " + name + "'s personality…", "Adds the everyday side a personality sheet is often missing (tastes, humour, hobbies, habits); you look it over first", setUp, delegate { OpenBalance(personaId, name); }));
 		menu.Items.Add(new Separator());
 		bool lives = settings.Living.PersonaIds.Count == 0 || settings.Living.PersonaIds.Contains(personaId);

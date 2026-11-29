@@ -166,6 +166,11 @@ public partial class MainWindow
 			{
 				return;
 			}
+			// By day, companions who know each other call, text and meet up while you're away.
+			if (away && !night && !LivingBusy && engine.Ready && await MaybeMeetupAsync(personas, now))
+			{
+				return;
+			}
 			// Once a night, while she sleeps, she goes over the day; about once a week she grows a little from it.
 			if (night && !LivingBusy && engine.Ready && await SleepWorkAsync(personas, now))
 			{

@@ -167,6 +167,14 @@ public partial class MainWindow
 			"interrupted" => "Interrupted",
 			_ => "Idle",
 		};
+		if (avatarState == "idle" && current != null && current.IsCompanion && companion != null)
+		{
+			string outNow = OutStatus(AvatarPersonaFor(current));
+			if (outNow.Length > 0)
+			{
+				AvatarStatus.Text = outNow;
+			}
+		}
 	}
 
 	/// <summary>Everyone else in the open group scene, first to arrive on the left.</summary>

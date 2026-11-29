@@ -78,6 +78,10 @@ public sealed class LivingWindow : AquilaWindow
 		body.Children.Add(animate);
 		body.Children.Add(Ui.Text("When they dream, the picture model chosen in Pictures paints the dream, with their appearance and reference pictures when they're in it. The pictures are in their journal and the pictures folder. With the best-quality model the chat model pauses while it paints. Videos take a few minutes each and pause the chat model" + (videoReady ? "." : " (the video generator isn't installed yet).") , "Type.Small"));
 
+		CheckBox meet = new CheckBox { Content = "Let companions who know each other call, text and meet up", IsChecked = o.Meetups, Margin = new Thickness(0, 16, 0, 0) };
+		body.Children.Add(meet);
+		body.Children.Add(Ui.Text("Only companions with a relationship (set on their card, or from a group chat) get in touch, by day, when it suits who they are and where they are. Their talks are kept by day under \"Talks with others\" on their card. If they go out together, each lets you know in your chat.", "Type.Small"));
+
 		CheckBox web = new CheckBox { Content = "Let them look things up on the internet for their own curiosity", IsChecked = o.WebLookups, Margin = new Thickness(0, 16, 0, 0) };
 		body.Children.Add(web);
 		body.Children.Add(Ui.Text("Uses your Brave Search key if one is saved in Internet settings, otherwise Wikipedia. They never search for names or anything private, and every search and page they read is listed in their journal. This switch is separate from the chat's Internet setting.", "Type.Small"));
@@ -172,6 +176,7 @@ public sealed class LivingWindow : AquilaWindow
 			settings.Video.AnimateDreams = animate.IsChecked == true;
 			o.IdleMinutes = Idles[Math.Max(0, idle.SelectedIndex)];
 			o.WebLookups = web.IsChecked == true;
+			o.Meetups = meet.IsChecked == true;
 			o.MessageFirst = first.IsChecked == true;
 			o.MaxMessagesPerDay = PerDay[Math.Max(0, perDay.SelectedIndex)];
 			o.QuietHours = quiet.IsChecked == true;

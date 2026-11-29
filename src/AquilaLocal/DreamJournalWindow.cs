@@ -449,7 +449,7 @@ public sealed class DreamJournalWindow : AquilaWindow
 		}
 	}
 
-	private static byte[] LoadFont(string file)
+	internal static byte[] LoadFont(string file)
 	{
 		System.Windows.Resources.StreamResourceInfo? info = Application.GetResourceStream(new Uri("pack://application:,,,/Fonts/" + file));
 		if (info == null)
@@ -463,7 +463,7 @@ public sealed class DreamJournalWindow : AquilaWindow
 	}
 
 	/// <summary>A picture made smaller (at most 1600 pixels wide) and saved as JPEG, so the PDF stays a sensible size.</summary>
-	private static string AsJpeg(string source, string target)
+	internal static string AsJpeg(string source, string target)
 	{
 		BitmapDecoder decoder = BitmapDecoder.Create(new MemoryStream(File.ReadAllBytes(source)), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
 		BitmapSource frame = decoder.Frames[0];

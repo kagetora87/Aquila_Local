@@ -263,6 +263,9 @@ public sealed class LivingOptions
 	/// <summary>When she dreams at night, draw a picture of the dream (needs the image generator installed).</summary>
 	public bool DrawDreams { get; set; } = true;
 
+	/// <summary>Companions who know each other call, text and meet up while you're away.</summary>
+	public bool Meetups { get; set; } = true;
+
 	/// <summary>She only thinks after you've left Aquila alone this long.</summary>
 	public int IdleMinutes { get; set; } = 10;
 

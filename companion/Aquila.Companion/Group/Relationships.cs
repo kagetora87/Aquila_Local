@@ -86,6 +86,13 @@ public sealed class RelationshipBook
         }
     }
 
+    /// <summary>They don't know each other any more (both directions go).</summary>
+    public void Remove(string a, string b)
+    {
+        All.RemoveAll(r => (string.Equals(r.From, a, StringComparison.OrdinalIgnoreCase) && string.Equals(r.To, b, StringComparison.OrdinalIgnoreCase))
+            || (string.Equals(r.From, b, StringComparison.OrdinalIgnoreCase) && string.Equals(r.To, a, StringComparison.OrdinalIgnoreCase)));
+    }
+
     private Relationship Add(string from, string to)
     {
         var r = new Relationship { From = from, To = to };

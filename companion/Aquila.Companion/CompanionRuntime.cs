@@ -75,7 +75,8 @@ public sealed class CompanionRuntime
 
     /// <param name="verbatimTurnIds">Turns already in the prompt word for word, so recall doesn't repeat them.</param>
     /// <param name="sameSession">True when this isn't the first message of the chat.</param>
-    public PreparedTurn Prepare(string userText, ISet<string> verbatimTurnIds, bool sameSession, DateTimeOffset now)
+    /// <param name="withUser">False when she's talking with another companion: it doesn't count as you talking to her.</param>
+    public PreparedTurn Prepare(string userText, ISet<string> verbatimTurnIds, bool sameSession, DateTimeOffset now, bool withUser = true)
     {
         using IDisposable connection = Store.Hold();
         string[] names = Config.Drives.Select(d => d.Name).ToArray();
@@ -107,11 +108,12 @@ public sealed class CompanionRuntime
         }
         changes.AddRange(eventChanges);
 
-        Store.Apply(changes, now, meta: new Dictionary<string, string>
+        var meta = new Dictionary<string, string> { ["last_tick"] = PersonaStore.Iso(now) };
+        if (withUser)
         {
-            ["last_tick"] = PersonaStore.Iso(now),
-            ["last_interaction"] = PersonaStore.Iso(now)
-        });
+            meta["last_interaction"] = PersonaStore.Iso(now);
+        }
+        Store.Apply(changes, now, meta: meta);
 
         (InjectedContext context, string top, card) = Assemble();
         // Only moments that are really about the same thing come to mind (0.2 let nearly anything in).
