@@ -2974,6 +2974,7 @@ public partial class MainWindow : AquilaWindow
 			// In her chats only what she visibly does picks a gesture; elsewhere the reply's sentences do.
 			gestures.ActionsOnly = session.IsCompanion;
 			gestures.PreferCues = session.IsCompanion;
+			gestures.Picker = session.IsCompanion && !IsSelf(session.PersonaId) ? GesturePicker(session.Speaker, turn.User) : null;
 			gestures.Reset();
 			gestureSoundFiles.Clear();
 		}

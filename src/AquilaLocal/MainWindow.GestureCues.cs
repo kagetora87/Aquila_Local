@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using AquilaLocal.Companion;
 
 namespace AquilaLocal;
@@ -38,6 +40,24 @@ public partial class MainWindow
 		{
 			return "";
 		}
+	}
+
+	/// <summary>
+	/// In her chats the side engine reads each thing she does and picks the animation that shows it (by the activity,
+	/// not her mood). Null when the model isn't loaded; the word matcher then guesses as before.
+	/// </summary>
+	private Func<IReadOnlyList<GestureOption>, string, Task<string?>>? GesturePicker(string name, string scene)
+	{
+		if (!engine.Ready || name.Trim().Length == 0)
+		{
+			return null;
+		}
+		return async delegate(IReadOnlyList<GestureOption> options, string action)
+		{
+			using CancellationTokenSource timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+			string answer = await AskInnerLifeAsync(GestureCues.PickSystem(name), GestureCues.PickUser(options, scene, action), timeout.Token, maxTokens: 40, temperature: 0.1).ConfigureAwait(false);
+			return GestureCues.ParsePick(answer, options.Select((GestureOption o) => o.Name));
+		};
 	}
 
 	/// <summary>Plays an animation on her avatar (its sounds play when it starts: see AnimationSoundOnStart).</summary>

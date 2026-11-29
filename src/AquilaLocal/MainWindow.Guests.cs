@@ -577,6 +577,7 @@ public partial class MainWindow
 		{
 			gestures.ActionsOnly = true;
 			gestures.PreferCues = true;
+			gestures.Picker = GesturePicker(guest.Name, session.Turns.LastOrDefault((Turn t) => t.User.Length > 0)?.User ?? "");
 			gestures.Reset();
 			gestureSoundFiles.Clear();
 		}

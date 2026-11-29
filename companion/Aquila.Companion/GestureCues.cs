@@ -14,6 +14,9 @@ public static class GestureCues
 {
     public const int MaxListed = 80;
 
+    /// <summary>How much of each animation's "when it fits" text she's shown.</summary>
+    public const int WhenChars = 300;
+
     private static readonly Regex Cue = new(@"<gesture>([^<>\n]{1,60})</gesture\s*>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>An unfinished cue at the end of a reply that's still being written.</summary>
@@ -72,6 +75,7 @@ public static class GestureCues
         var sb = new StringBuilder();
         sb.Append("Your avatar: a picture of you beside the chat shows what you're doing, and it can play the animations below. ")
           .Append("When you actually do one of these in a reply (something you do, not something you only talk about or think), put <gesture>its exact name</gesture> right where you do it. ")
+          .Append("Choose by what your body is doing at that moment (the activity or position), not by your mood: if one names exactly what you're doing, that's the one, even when another fits how you feel. ")
           .Append("At most one in a reply; if none fits what you're doing, put none. Nobody sees the tag; never mention it. ")
           .Append("Some animations bring their own sound: don't also play that sound from the soundboard.\n")
           .Append("Animations (name: when it fits):\n");
@@ -81,7 +85,7 @@ public static class GestureCues
             string when = o.When.Trim();
             if (when.Length > 0)
             {
-                sb.Append(": ").Append(when.Length > 120 ? when[..120] + "…" : when);
+                sb.Append(": ").Append(when.Length > WhenChars ? when[..WhenChars] + "…" : when);
             }
             if (o.Sounds.Count > 0)
             {
@@ -90,5 +94,57 @@ public static class GestureCues
             sb.Append('\n');
         }
         return sb.ToString().TrimEnd();
+    }
+
+    /// <summary>
+    /// The side engine picks the animation for what she just did, when the reply doesn't name one. It reads the
+    /// action the way a person would ("not for reverse cowgirl" means not that), which word matching can't.
+    /// </summary>
+    public static string PickSystem(string name) =>
+        "You choose which animation plays on " + name + "'s avatar, a picture beside a chat that shows what " + name + " is doing. " +
+        "You're given the animations (name: when it fits), what was just said to " + name + ", and an action " + name + " just did. " +
+        "Pick the animation that shows what " + name + "'s body is physically doing in that action: the activity, position or movement. " +
+        "Go by the activity, not the mood: if an animation names exactly what's happening, choose it over one that only fits the feeling. " +
+        "Respect what each description rules out (\"not for …\"). If nothing shows the action, answer none rather than a near miss. " +
+        "Answer only JSON: {\"gesture\": \"exact animation name or none\"}";
+
+    public static string PickUser(IEnumerable<GestureOption> options, string scene, string action)
+    {
+        var sb = new StringBuilder("Animations:\n");
+        foreach (GestureOption o in options.Where(o => o.Name.Trim().Length > 0).OrderBy(o => o.Name, StringComparer.OrdinalIgnoreCase).Take(MaxListed))
+        {
+            string when = o.When.Trim();
+            sb.Append("- ").Append(o.Name.Trim());
+            if (when.Length > 0)
+            {
+                sb.Append(": ").Append(when.Length > WhenChars ? when[..WhenChars] + "…" : when);
+            }
+            sb.Append('\n');
+        }
+        scene = (scene ?? "").Trim();
+        if (scene.Length > 0)
+        {
+            sb.Append("\nJust said to them:\n").Append(scene.Length > 700 ? "…" + scene[^700..] : scene).Append('\n');
+        }
+        sb.Append("\nThe action:\n").Append((action ?? "").Trim());
+        return sb.ToString();
+    }
+
+    /// <summary>The animation the side engine picked, or null for none or a name that doesn't exist.</summary>
+    public static string? ParsePick(string answer, IEnumerable<string> names)
+    {
+        string text = (answer ?? "").Trim();
+        string pick = text;
+        System.Text.RegularExpressions.Match json = Regex.Match(text, "\"gesture\"\\s*:\\s*\"([^\"]{0,80})\"", RegexOptions.IgnoreCase);
+        if (json.Success)
+        {
+            pick = json.Groups[1].Value;
+        }
+        pick = pick.Trim().Trim('"', '\'', '.', ' ');
+        if (pick.Length == 0 || pick.Length > 80 || string.Equals(pick, "none", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+        return Match(pick, names);
     }
 }

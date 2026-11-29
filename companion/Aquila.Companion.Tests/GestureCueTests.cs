@@ -34,4 +34,25 @@ public sealed class GestureCueTests
         Assert.Contains("- laugh: something funny (plays its own sound: Giggle 1 or Giggle 2)", a);
         Assert.Equal("", GestureCues.Prompt(new GestureOption[0]));
     }
+
+    [Fact]
+    public void The_side_engine_picks_by_activity_and_its_answer_is_checked()
+    {
+        var options = new[]
+        {
+            new GestureOption("frisky", "playful, flirty, teasing", new string[0]),
+            new GestureOption("cowgirl", "Actively riding in cowgirl position, not for reverse cowgirl", new string[0]),
+        };
+        string user = GestureCues.PickUser(options, "Come here.", "<She climbs on top and rides him.>");
+        Assert.Contains("- cowgirl: Actively riding in cowgirl position, not for reverse cowgirl", user);
+        Assert.Contains("Come here.", user);
+        Assert.EndsWith("<She climbs on top and rides him.>", user);
+        Assert.Contains("not the mood", GestureCues.PickSystem("Vicki"));
+        string[] names = { "frisky", "cowgirl" };
+        Assert.Equal("cowgirl", GestureCues.ParsePick("{\"gesture\": \"Cowgirl\"}", names));
+        Assert.Null(GestureCues.ParsePick("{\"gesture\": \"none\"}", names));
+        Assert.Null(GestureCues.ParsePick("{\"gesture\": \"spooning\"}", names));
+        Assert.Null(GestureCues.ParsePick("", names));
+        Assert.Contains("not by your mood", GestureCues.Prompt(options));
+    }
 }

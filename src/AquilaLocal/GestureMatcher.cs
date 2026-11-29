@@ -75,6 +75,23 @@ public sealed class GestureMatcher : IDisposable
 	/// </summary>
 	public bool PreferCues { get; set; }
 
+	/// <summary>
+	/// Her chats: asks the side engine which animation shows what she just did (it gets her animations and the
+	/// action, and answers a name or null). Used when her reply doesn't name one; word matching is the fallback.
+	/// </summary>
+	public Func<IReadOnlyList<AquilaLocal.Companion.GestureOption>, string, Task<string?>>? Picker { get; set; }
+
+	/// <summary>Side-engine picks asked in this reply (each finished action until one plays, at most a few).</summary>
+	private int picksThisReply;
+
+	private const int MaxPicksPerReply = 3;
+
+	private bool pickRunning;
+
+	private string? pickWaiting;
+
+	private int replyNumber;
+
 	/// <summary>How much more sure a guess must be when she can pick herself.</summary>
 	private const double CueMargin = 0.15;
 
@@ -97,12 +114,18 @@ public sealed class GestureMatcher : IDisposable
 
 	private int version;
 
+	private List<AquilaLocal.Companion.GestureOption> options = new List<AquilaLocal.Companion.GestureOption>();
+
 	/// <summary>Finishes when the latest SetAnimations has been read in.</summary>
 	public Task Ready { get; private set; } = Task.CompletedTask;
 
 	public void SetAnimations(IEnumerable<SpriteAnimation> animations)
 	{
 		List<SpriteAnimation> list = animations.Where((SpriteAnimation a) => a.Kind == SpriteKind.Gesture).ToList();
+		lock (gate)
+		{
+			options = list.Select((SpriteAnimation a) => new AquilaLocal.Companion.GestureOption(a.Name, a.Meta.Description ?? "", Array.Empty<string>())).ToList();
+		}
 		int mine = Interlocked.Increment(ref version);
 		Ready = Task.Run(delegate
 		{
@@ -128,7 +151,8 @@ public sealed class GestureMatcher : IDisposable
 	private Target BuildTarget(SpriteAnimation animation)
 	{
 		List<string> phrases = new List<string> { animation.Name };
-		string description = animation.Meta.Description ?? "";
+		// "not for reverse cowgirl" says when it must NOT play: matching on those words would do the opposite.
+		string description = WithoutExclusions(animation.Meta.Description ?? "");
 		if (!string.IsNullOrWhiteSpace(description))
 		{
 			phrases.Add(animation.Name + ". " + description);
@@ -146,6 +170,15 @@ public sealed class GestureMatcher : IDisposable
 		return new Target(animation, vectors, nameStems, descriptionStems);
 	}
 
+	/// <summary>A description without its "not for …" / "never when …" parts.</summary>
+	internal static string WithoutExclusions(string description)
+	{
+		string s = Regex.Replace(description, "\\b(not|never|don't|do not|isn't|avoid|except)\\b[^.;\\n]*", "", RegexOptions.IgnoreCase);
+		s = Regex.Replace(s, "\\(\\s*\\)", "");
+		s = Regex.Replace(s, "\\s*,\\s*([.;]|$)", "$1");
+		return Regex.Replace(s, "[ \\t]{2,}", " ").Trim().Trim(',').Trim();
+	}
+
 	/// <summary>Call at the start of each reply.</summary>
 	public void Reset()
 	{
@@ -159,6 +192,10 @@ public sealed class GestureMatcher : IDisposable
 			planned = null;
 			planText.Clear();
 			plannedFired = false;
+			picksThisReply = 0;
+			pickRunning = false;
+			pickWaiting = null;
+			replyNumber++;
 		}
 	}
 
@@ -190,7 +227,9 @@ public sealed class GestureMatcher : IDisposable
 		string? name = null;
 		lock (gate)
 		{
-			if (planned != null && !cueChosen && !plannedFired)
+			// With the side engine picking from what she does, a gesture she only planned while thinking doesn't play:
+			// her plans go by mood ("frisky") even mid-activity.
+			if (planned != null && !cueChosen && !plannedFired && Picker == null)
 			{
 				plannedFired = true;
 				cueChosen = true;
@@ -344,10 +383,17 @@ public sealed class GestureMatcher : IDisposable
 		}
 		foreach (string action in found)
 		{
-			Task.Run(delegate
+			if (Picker != null)
 			{
-				Check(action);
-			});
+				_ = PickAsync(action);
+			}
+			else
+			{
+				Task.Run(delegate
+				{
+					Check(action);
+				});
+			}
 		}
 	}
 
@@ -375,6 +421,80 @@ public sealed class GestureMatcher : IDisposable
 			{
 				Check(text);
 			});
+		}
+	}
+
+	/// <summary>
+	/// Asks the side engine about one finished action. One question at a time: actions that finish meanwhile wait
+	/// (only the latest), and asking stops once something plays.
+	/// </summary>
+	private async Task PickAsync(string action)
+	{
+		Func<IReadOnlyList<AquilaLocal.Companion.GestureOption>, string, Task<string?>>? picker;
+		List<AquilaLocal.Companion.GestureOption> list;
+		int reply;
+		lock (gate)
+		{
+			picker = Picker;
+			if (cueChosen || firedThisReply >= MaxPerReply || picksThisReply >= MaxPicksPerReply || options.Count == 0 || picker == null)
+			{
+				return;
+			}
+			if (pickRunning)
+			{
+				pickWaiting = action;
+				return;
+			}
+			pickRunning = true;
+			picksThisReply++;
+			list = options;
+			reply = replyNumber;
+		}
+		string? name = null;
+		bool failed = false;
+		try
+		{
+			name = await picker(list, action).ConfigureAwait(false);
+		}
+		catch (Exception)
+		{
+			failed = true;
+		}
+		string? next = null;
+		bool fire = false;
+		lock (gate)
+		{
+			if (reply != replyNumber)
+			{
+				return;
+			}
+			pickRunning = false;
+			if (name != null && !cueChosen && firedThisReply < MaxPerReply)
+			{
+				// Her pick: it plays even if the same one played a moment ago (she's still doing it).
+				firedThisReply++;
+				lastFired[name] = DateTime.UtcNow;
+				fire = true;
+			}
+			else if (!fire)
+			{
+				next = pickWaiting;
+			}
+			pickWaiting = null;
+		}
+		if (fire)
+		{
+			this.Fired?.Invoke(name!);
+			return;
+		}
+		if (failed)
+		{
+			// The side engine is busy or unavailable: word matching, as before.
+			Check(action);
+		}
+		if (next != null)
+		{
+			await PickAsync(next).ConfigureAwait(false);
 		}
 	}
 
