@@ -40,7 +40,7 @@ public partial class MainWindow
 		}
 	}
 
-	/// <summary>Plays an animation on her avatar, with one of its sounds (picked at random) when it has any.</summary>
+	/// <summary>Plays an animation on her avatar (its sounds play when it starts: see AnimationSoundOnStart).</summary>
 	private void PlayGestureWithSound(string name)
 	{
 		if (spriteView == null || featuresClosing)
@@ -48,15 +48,37 @@ public partial class MainWindow
 			return;
 		}
 		spriteView.PlayGesture(name);
-		if (!settings.SoundboardEnabled || current == null || !current.IsCompanion)
+	}
+
+	/// <summary>When each idle/talking/thinking/listening animation last played a sound, so they don't on every switch.</summary>
+	private readonly Dictionary<string, DateTime> baseSoundAt = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+
+	/// <summary>A base state plays its sound at most this often (they switch back and forth all the time).</summary>
+	private static readonly TimeSpan BaseSoundEvery = TimeSpan.FromSeconds(30);
+
+	/// <summary>
+	/// An animation started on her avatar: one of its sounds, picked at random, plays with it (in her chats, with the
+	/// soundboard on). Gestures every time; idle, talking, thinking and listening at most every 30 seconds.
+	/// </summary>
+	private void AnimationSoundOnStart(string name)
+	{
+		if (spriteView == null || featuresClosing || !settings.SoundboardEnabled || current == null || !current.IsCompanion)
 		{
 			return;
 		}
 		SpriteAnimation? animation = spriteView.Animations.FirstOrDefault((SpriteAnimation a) => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase));
 		List<string> names = animation?.Meta.Sounds?.Where((string s) => s.Trim().Length > 0).ToList() ?? new List<string>();
-		if (names.Count == 0)
+		if (animation == null || names.Count == 0)
 		{
 			return;
+		}
+		if (animation.Kind != SpriteKind.Gesture)
+		{
+			if (baseSoundAt.TryGetValue(animation.Name, out DateTime last) && DateTime.UtcNow - last < BaseSoundEvery)
+			{
+				return;
+			}
+			baseSoundAt[animation.Name] = DateTime.UtcNow;
 		}
 		try
 		{
@@ -72,10 +94,13 @@ public partial class MainWindow
 				return;
 			}
 			string pick = files[Random.Shared.Next(files.Count)];
-			// Any of its sounds counts: she shouldn't play another of the same set on top.
-			foreach (string f in files)
+			if (animation.Kind == SpriteKind.Gesture)
 			{
-				gestureSoundFiles.Add(f);
+				// Any of its sounds counts: she shouldn't play another of the same set on top.
+				foreach (string f in files)
+				{
+					gestureSoundFiles.Add(f);
+				}
 			}
 			_ = gestureSounds.PlayAsync(new[] { pick }, settings.SoundboardVolume);
 		}

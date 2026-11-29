@@ -396,11 +396,11 @@ public sealed class AnimationsWindow : AquilaWindow
 			animation.Meta.Loop = loop.IsChecked == true;
 			SaveMeta(animation, reload: false);
 		};
-		if (animation.Kind == SpriteKind.Gesture)
+		bool isGesture = animation.Kind == SpriteKind.Gesture;
 		{
 			stackPanel.Children.Add(new TextBlock
 			{
-				Text = "When should it play? (optional, helps matching)",
+				Text = isGesture ? "When should it play? (companions read this to pick it)" : "Notes (optional, for you)",
 				Foreground = Muted,
 				FontSize = 12.0,
 				Margin = new Thickness(0.0, 10.0, 0.0, 4.0)
@@ -408,7 +408,7 @@ public sealed class AnimationsWindow : AquilaWindow
 			TextBox when = new TextBox
 			{
 				Text = animation.Meta.Description,
-				ToolTip = "For example: greeting someone, saying hi or goodbye"
+				ToolTip = isGesture ? "For example: when she says hello or goodbye to you" : "This one plays by itself (" + Describe(animation).Split('·')[0].Trim().TrimEnd('.').ToLowerInvariant() + "), so companions don't pick it. Notes here are just for you."
 			};
 			when.LostFocus += delegate
 			{
@@ -421,7 +421,7 @@ public sealed class AnimationsWindow : AquilaWindow
 			stackPanel.Children.Add(when);
 			stackPanel.Children.Add(new TextBlock
 			{
-				Text = "Sounds with it (optional; one plays at random)",
+				Text = isGesture ? "Sounds with it (optional; one plays at random)" : "Sounds when it starts (optional; one plays at random, at most every 30 seconds)",
 				Foreground = Muted,
 				FontSize = 12.0,
 				Margin = new Thickness(0.0, 10.0, 0.0, 4.0)
@@ -634,46 +634,72 @@ public sealed class AnimationsWindow : AquilaWindow
 		return list.Count == 0 ? "No sound" : list.Count == 1 ? "Sound: " + list[0] : list.Count + " sounds: " + string.Join(", ", list.Take(3)) + (list.Count > 3 ? "…" : "");
 	}
 
-	/// <summary>A list of the soundboard's sounds to tick; each tick saves at once.</summary>
+	/// <summary>A window listing every soundboard sound to tick or untick, with a search box and Clear all.</summary>
 	private void ShowSoundPicker(Button anchor, SpriteAnimation animation)
 	{
 		List<string> names = SoundNames?.Invoke() ?? new List<string>();
-		ContextMenu menu = new ContextMenu { PlacementTarget = anchor, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom, MaxHeight = 420 };
-		if (names.Count == 0)
-		{
-			menu.Items.Add(new MenuItem { Header = "The soundboard has no sounds yet (add them in Soundboard)", IsEnabled = false });
-		}
 		animation.Meta.Sounds ??= new List<string>();
-		foreach (string n in names)
+		HashSet<string> chosen = new HashSet<string>(animation.Meta.Sounds, StringComparer.OrdinalIgnoreCase);
+		// Ones picked before that are no longer on the soundboard stay listed, so they can be taken off.
+		List<string> all = names.Concat(animation.Meta.Sounds.Where((string s) => !names.Contains(s, StringComparer.OrdinalIgnoreCase))).ToList();
+		AquilaWindow dialog = new AquilaWindow { Title = "Aquila · Sounds for " + animation.Name, Width = 460, Height = 620, MinHeight = 360, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = this };
+		TextBox search = new TextBox { Margin = new Thickness(0, 0, 0, 8), ToolTip = "Type to filter the list" };
+		StackPanel list = new StackPanel();
+		TextBlock count = new TextBlock { Foreground = Muted, FontSize = 12.0, Margin = new Thickness(0, 8, 0, 0) };
+		void Count() => count.Text = chosen.Count == 0 ? "No sounds picked." : chosen.Count + (chosen.Count == 1 ? " sound picked." : " sounds picked; one plays at random.");
+		void Fill()
 		{
-			string name = n;
-			MenuItem item = new MenuItem { Header = name, IsCheckable = true, IsChecked = animation.Meta.Sounds.Contains(name, StringComparer.OrdinalIgnoreCase), StaysOpenOnClick = true };
-			item.Click += delegate
+			list.Children.Clear();
+			string q = search.Text.Trim();
+			foreach (string n in all.Where((string n) => q.Length == 0 || n.Contains(q, StringComparison.OrdinalIgnoreCase)))
 			{
-				animation.Meta.Sounds.RemoveAll((string s) => string.Equals(s, name, StringComparison.OrdinalIgnoreCase));
-				if (item.IsChecked)
+				string name = n;
+				bool gone = !names.Contains(name, StringComparer.OrdinalIgnoreCase);
+				CheckBox box = new CheckBox { Content = gone ? name + " (no longer on the soundboard)" : name, IsChecked = chosen.Contains(name), Margin = new Thickness(0, 3, 0, 3) };
+				box.Click += delegate
 				{
-					animation.Meta.Sounds.Add(name);
-				}
-				anchor.Content = SoundsLabel(animation);
-				SaveMeta(animation, reload: true);
-			};
-			menu.Items.Add(item);
-		}
-		// Sounds picked before that are no longer on the soundboard can still be taken off.
-		foreach (string gone in animation.Meta.Sounds.Where((string s) => !names.Contains(s, StringComparer.OrdinalIgnoreCase)).ToList())
-		{
-			string name = gone;
-			MenuItem item = new MenuItem { Header = name + " (no longer on the soundboard)", IsCheckable = true, IsChecked = true, StaysOpenOnClick = true };
-			item.Click += delegate
+					if (box.IsChecked == true)
+					{
+						chosen.Add(name);
+					}
+					else
+					{
+						chosen.Remove(name);
+					}
+					Count();
+				};
+				list.Children.Add(box);
+			}
+			if (all.Count == 0)
 			{
-				animation.Meta.Sounds.RemoveAll((string s) => string.Equals(s, name, StringComparison.OrdinalIgnoreCase));
-				anchor.Content = SoundsLabel(animation);
-				SaveMeta(animation, reload: true);
-			};
-			menu.Items.Add(item);
+				list.Children.Add(new TextBlock { Text = "The soundboard has no sounds yet. Add them in Soundboard first.", TextWrapping = TextWrapping.Wrap });
+			}
 		}
-		menu.IsOpen = true;
+		search.TextChanged += delegate { Fill(); };
+		Fill();
+		Count();
+		StackPanel body = new StackPanel();
+		body.Children.Add(search);
+		ScrollViewer scroll = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Height = 380 };
+		body.Children.Add(scroll);
+		body.Children.Add(count);
+		Button clear = Ui.Button("Clear all", "Btn.Secondary", delegate
+		{
+			chosen.Clear();
+			Fill();
+			Count();
+		});
+		Button cancel = Ui.Button("Cancel", "Btn.Secondary", delegate { dialog.Close(); });
+		Button save = Ui.Button("Save", "Btn.Primary", delegate
+		{
+			// Keep the soundboard's order.
+			animation.Meta.Sounds = all.Where(chosen.Contains).ToList();
+			anchor.Content = SoundsLabel(animation);
+			SaveMeta(animation, reload: true);
+			dialog.Close();
+		});
+		dialog.Content = Ui.DialogScaffold("Sounds for " + animation.Name, "Tick the soundboard sounds that go with this animation. Untick one, or press Clear all, to take sounds off.", body, null, clear, cancel, save);
+		dialog.ShowDialog();
 	}
 
 	private void SaveMeta(SpriteAnimation animation, bool reload)

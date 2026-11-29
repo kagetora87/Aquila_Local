@@ -232,6 +232,13 @@ public partial class MainWindow : AquilaWindow
 		spriteRoot = string.IsNullOrWhiteSpace(options.Folder) ? Path.Combine(store.Root, "avatar") : options.Folder;
 		sharedSpriteRoot = spriteRoot;
 		spriteView = new SpriteAvatarView();
+		spriteView.AnimationStarted += delegate(string name)
+		{
+			base.Dispatcher.InvokeAsync(delegate
+			{
+				AnimationSoundOnStart(name);
+			});
+		};
 		gestures = new GestureMatcher(Path.Combine(AppContext.BaseDirectory, "embeddings"))
 		{
 			Sensitivity = options.Sensitivity
