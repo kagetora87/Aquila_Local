@@ -158,6 +158,11 @@ public partial class MainWindow
 			Notice("Mood: couldn't read " + Genders.Possessive(GenderOf(personaId)) + " mood (" + ex.Message + ").");
 			extra = MoodMarkup.TurnLine(null, now);
 		}
+		// The animation list is in her instructions; a short reminder on each message makes her actually check it.
+		if (GesturePromptFor(personaId).Length > 0)
+		{
+			extra += "\n[Avatar: if you visibly do something that's on your animation list in this reply, put its <gesture>name</gesture> where you do it.]";
+		}
 		string? told = null;
 		try
 		{

@@ -280,6 +280,9 @@ public sealed class PersonaConfig
     /// </summary>
     public string Repetition { get; set; } = RepetitionLevels.Light;
 
+    /// <summary>How long she tends to write: "natural" (the moment decides), "shorter" or "longer".</summary>
+    public string ReplyLength { get; set; } = ReplyLengths.Natural;
+
     public const int MinAge = 18;
     public const int MaxAge = 120;
     public const int MaxTaglineChars = 300;
@@ -547,4 +550,24 @@ public static class RepetitionLevels
     public static readonly string[] All = { Off, Light, Strong };
 
     public static string Normalize(string? level) => All.Contains((level ?? "").Trim().ToLowerInvariant()) ? level!.Trim().ToLowerInvariant() : Light;
+}
+
+/// <summary>How long a companion tends to write.</summary>
+public static class ReplyLengths
+{
+    public const string Natural = "natural";
+    public const string Shorter = "shorter";
+    public const string Longer = "longer";
+
+    public static readonly string[] All = { Natural, Shorter, Longer };
+
+    public static string Normalize(string? value) => All.Contains((value ?? "").Trim().ToLowerInvariant()) ? value!.Trim().ToLowerInvariant() : Natural;
+
+    /// <summary>The line in her system prompt ("" for natural).</summary>
+    public static string Guidance(string? value) => Normalize(value) switch
+    {
+        Shorter => "Length: you like to keep things short and texty. Most replies are a few sentences; go longer only when something really calls for it.",
+        Longer => "Length: you like to write fully. Give most replies real substance: several paragraphs with detail, what you do, notice and feel; keep it short only for quick back-and-forth.",
+        _ => ""
+    };
 }

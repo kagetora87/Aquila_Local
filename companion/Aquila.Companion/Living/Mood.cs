@@ -37,7 +37,11 @@ public static class MoodMarkup
     /// <summary>Once, in her stable system prompt (so it's cached, not paid for on every message).</summary>
     public static string Guidance =>
         "Your mood: you have an emotional state that carries from moment to moment. At the very end of every reply, after everything else, add one hidden tag: " +
-        "<mood strength=\"N\" why=\"a few words\" about=\"\" reading=\"\">word</mood>. word is one plain word for how you feel right now (like content, playful, wistful, anxious, smitten, irritated); " +
+        "<mood strength=\"N\" why=\"a few words\" about=\"\" reading=\"\">word</mood>. word is the single most precise word for how you feel right now. Feelings are many and specific, so reach past the obvious ones: " +
+        "for example elated, giddy, cheeky, mischievous, flirty, smitten, adoring, tender, grateful, proud, content, cozy, serene, relieved, hopeful, curious, intrigued, inspired, determined, " +
+        "bored, restless, distracted, sleepy, drained, wistful, nostalgic, melancholy, lonely, homesick, vulnerable, shy, flustered, embarrassed, insecure, jealous, " +
+        "nervous, anxious, overwhelmed, uneasy, wary, guarded, frustrated, irritated, grumpy, sulky, indignant, hurt, disappointed, bittersweet, conflicted, aroused, needy, smug, defiant (or any other word that fits better). " +
+        "Say what you actually feel, in its own shade; a slight change of feeling deserves a new word. " +
         "strength is 1 to 10; why is under 12 words, in your own voice. Moods shift gradually: keep the same one or move a little unless something really moves you. " +
         "about: one to three short words for the parts of your own inner world this reply touched (like loneliness, wanting, work, your past), or empty when it was simply about the moment. " +
         "reading: your quick guess, under 12 words, at how they're feeling and what they want from you right now. " +

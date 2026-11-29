@@ -598,6 +598,12 @@ public sealed class CompanionWindow : AquilaWindow
 		repetition.ToolTip = W("Steers the model away from reusing {p} own wording from earlier in the chat (pet phrases, the same openings). Light suits most companions; try Strong if {s} still loops. It doesn't change who {s} is.");
 		panel.Children.Add(repetition);
 
+		panel.Children.Add(Label(W("How long {s} writes")));
+		string[] lengthLabels = { "As the moment needs (recommended)", "Shorter, more like texting", "Longer, fuller replies" };
+		ComboBox replyLength = new ComboBox { ItemsSource = lengthLabels, SelectedIndex = Math.Max(0, Array.IndexOf(ReplyLengths.All, ReplyLengths.Normalize(config.ReplyLength))), Width = 280, HorizontalAlignment = HorizontalAlignment.Left };
+		replyLength.ToolTip = W("A nudge, not a limit: {s} still writes short for quick banter and longer when it matters. There's no hard cap besides the Response limit in Inference settings.");
+		panel.Children.Add(replyLength);
+
 		panel.Children.Add(Label(W("{P} voice (when replies are spoken)")));
 		List<(string Key, string Label)> choices = new List<(string Key, string Label)> { ("", "Same as Aquila's voice (set in Voice…)") };
 		try
@@ -742,6 +748,7 @@ public sealed class CompanionWindow : AquilaWindow
 				edited.Gender = gender.SelectedIndex == 1 ? Genders.Male : Genders.Female;
 				edited.Tagline = tagline.Text.Trim();
 				edited.Repetition = RepetitionLevels.All[Math.Max(0, repetition.SelectedIndex)];
+				edited.ReplyLength = ReplyLengths.All[Math.Max(0, replyLength.SelectedIndex)];
 				edited.ImageOfYou = imageOfYou.Text.Trim();
 				string avatarKey = avatarChoices[Math.Max(0, avatarBox.SelectedIndex)].Key;
 				edited.Avatar = avatarKey == ChooseFolder ? edited.Avatar : avatarKey;

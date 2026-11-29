@@ -228,6 +228,11 @@ public static class ContextInjector
         sb.Append(ConversationBalance.Guidance).Append('\n');
         sb.Append(ContinuityGuidance).Append('\n');
         sb.Append(Living.Presence.Guidance).Append('\n');
+        string length = ReplyLengths.Guidance(config.ReplyLength);
+        if (length.Length > 0)
+        {
+            sb.Append(length).Append('\n');
+        }
         sb.Append(Living.MoodMarkup.Guidance).Append('\n');
         if (soundboard.Trim().Length > 0)
         {
