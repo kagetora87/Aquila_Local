@@ -176,7 +176,7 @@ public sealed class SceneWindow : AquilaWindow
 		List<PersonaEntry> personas;
 		try
 		{
-			personas = host.Registry.Load().Personas;
+			personas = host.Registry.Load().Companions.ToList();
 		}
 		catch (PersonaConfigException ex)
 		{
@@ -456,7 +456,7 @@ public sealed class SceneWindow : AquilaWindow
 			List<PersonaEntry> all;
 			try
 			{
-				all = host.Registry.Load().Personas;
+				all = host.Registry.Load().Companions.ToList();
 			}
 			catch (PersonaConfigException ex)
 			{

@@ -235,7 +235,7 @@ public partial class MainWindow
 		List<(string Id, string Name)> invitable = new List<(string, string)>();
 		try
 		{
-			foreach (PersonaEntry p in companion.Registry.Load().Personas)
+			foreach (PersonaEntry p in companion.Registry.Load().Companions)
 			{
 				if (p.Id != session.PersonaId && !session.PresentGuests.Any((ChatGuest g) => g.PersonaId == p.Id) && companion.IsSetUp(p.Id) && IsLive(p.Id))
 				{

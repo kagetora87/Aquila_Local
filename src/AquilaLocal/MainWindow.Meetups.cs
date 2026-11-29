@@ -767,7 +767,7 @@ public partial class MainWindow
 		{
 			string userName = UserNameForCompanions();
 			everyone.Add(new InviteWindow.Party(RelationshipBook.UserId, userName == "You" ? "You" : userName + " (you)", YourPicture()));
-			foreach (PersonaEntry p in companion.Registry.Load().Personas.Where((PersonaEntry p) => p.Id != personaId && companion.IsSetUp(p.Id)))
+			foreach (PersonaEntry p in companion.Registry.Load().Companions.Where((PersonaEntry p) => p.Id != personaId && companion.IsSetUp(p.Id)))
 			{
 				everyone.Add(new InviteWindow.Party(p.Id, p.Name, GuestPicture(p.Id)));
 			}

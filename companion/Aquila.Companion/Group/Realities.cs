@@ -19,6 +19,8 @@ public sealed class Reality
     public TimeSpan LastPause { get; set; }
     /// <summary>Companions who haven't yet been told, in their first message back, that time moved on.</summary>
     public List<string> ToTell { get; set; } = new();
+    /// <summary>The Self Construct's own reality, the inner universe: only it lives there.</summary>
+    public bool Inner { get; set; }
 }
 
 /// <summary>The realities and which one is active, in Data\personas\realities.json. Each companion is in exactly one.</summary>
@@ -27,6 +29,8 @@ public sealed class RealityBook
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
     public const string DefaultName = "Main";
+
+    public const string InnerName = "Inner universe";
 
     public string Path { get; }
 
@@ -80,34 +84,61 @@ public sealed class RealityBook
     /// Makes sure there's at least one reality and that every companion is in one: anyone new joins the active
     /// reality; companions that no longer exist are dropped. True if anything changed.
     /// </summary>
-    public bool Ensure(IEnumerable<string> personaIds)
+    public bool Ensure(IEnumerable<string> personaIds, string? selfId = null)
     {
         bool changed = false;
-        if (All.Count == 0)
+        if (!All.Any(r => !r.Inner))
         {
-            All.Add(new Reality { Name = DefaultName });
+            All.Insert(0, new Reality { Name = DefaultName });
+            changed = true;
+        }
+        HashSet<string> exist = personaIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        bool hasSelf = selfId != null && exist.Contains(selfId);
+        Reality? inner = All.FirstOrDefault(r => r.Inner);
+        if (!hasSelf && inner != null)
+        {
+            All.Remove(inner);
+            inner = null;
             changed = true;
         }
         if (All.All(r => r.Id != ActiveId))
         {
-            ActiveId = All[0].Id;
+            ActiveId = All.First(r => !r.Inner).Id;
             changed = true;
         }
-        HashSet<string> exist = personaIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (hasSelf && inner == null)
+        {
+            inner = new Reality { Name = InnerName, Inner = true, FrozenAt = DateTimeOffset.Now };
+            All.Add(inner);
+            changed = true;
+        }
         foreach (Reality r in All)
         {
-            changed |= r.PersonaIds.RemoveAll(id => !exist.Contains(id)) > 0;
+            changed |= r.PersonaIds.RemoveAll(id => !exist.Contains(id) || (hasSelf && !r.Inner && string.Equals(id, selfId, StringComparison.OrdinalIgnoreCase))) > 0;
+            if (r.Inner)
+            {
+                // Only the construct dwells in the inner universe.
+                changed |= r.PersonaIds.RemoveAll(id => !string.Equals(id, selfId, StringComparison.OrdinalIgnoreCase)) > 0;
+            }
+        }
+        if (hasSelf && !inner!.PersonaIds.Contains(selfId!, StringComparer.OrdinalIgnoreCase))
+        {
+            inner.PersonaIds.Add(selfId!);
+            changed = true;
         }
         foreach (string id in exist)
         {
             if (Of(id) == null)
             {
-                Active.PersonaIds.Add(id);
+                (Active.Inner ? All.First(r => !r.Inner) : Active).PersonaIds.Add(id);
                 changed = true;
             }
         }
         return changed;
     }
+
+    /// <summary>The realities companions can be in (all but the inner universe).</summary>
+    public IEnumerable<Reality> Stories => All.Where(r => !r.Inner);
 
     public Reality? Of(string personaId) => All.FirstOrDefault(r => r.PersonaIds.Contains(personaId, StringComparer.OrdinalIgnoreCase));
 
@@ -125,7 +156,8 @@ public sealed class RealityBook
         {
             r.PersonaIds.RemoveAll(id => string.Equals(id, personaId, StringComparison.OrdinalIgnoreCase));
         }
-        (All.FirstOrDefault(r => r.Id == realityId) ?? Active).PersonaIds.Add(personaId);
+        Reality target = All.FirstOrDefault(r => r.Id == realityId && !r.Inner) ?? (Active.Inner ? All.First(r => !r.Inner) : Active);
+        target.PersonaIds.Add(personaId);
     }
 
     public Reality Create(string name)
@@ -139,11 +171,12 @@ public sealed class RealityBook
     public bool Remove(string realityId)
     {
         Reality? r = All.FirstOrDefault(x => x.Id == realityId);
-        if (r == null || r.Id == ActiveId || All.Count < 2)
+        if (r == null || r.Inner || r.Id == ActiveId || Stories.Count() < 2)
         {
             return false;
         }
-        Active.PersonaIds.AddRange(r.PersonaIds.Where(id => !Active.PersonaIds.Contains(id)));
+        Reality to = Active.Inner ? Stories.First(x => x.Id != r.Id) : Active;
+        to.PersonaIds.AddRange(r.PersonaIds.Where(id => !to.PersonaIds.Contains(id)));
         All.Remove(r);
         return true;
     }

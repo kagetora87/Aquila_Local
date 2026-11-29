@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -41,8 +42,9 @@ public partial class MainWindow
 	{
 		try
 		{
-			List<string> ids = companion.Registry.Load().Personas.Select((PersonaEntry p) => p.Id).ToList();
-			if (realityBook!.Ensure(ids))
+			RegistryManifest m = companion.Registry.Load();
+			List<string> ids = m.Personas.Select((PersonaEntry p) => p.Id).ToList();
+			if (realityBook!.Ensure(ids, m.SelfEntry?.Id))
 			{
 				realityBook.Save();
 			}
@@ -151,7 +153,7 @@ public partial class MainWindow
 			string who = string.Join(", ", r.PersonaIds.Select((string id) => names.TryGetValue(id, out string? n) ? n : id).Take(6));
 			MenuItem item = new MenuItem
 			{
-				Header = r.Name + (r.PersonaIds.Count > 0 ? "  ·  " + who : "  ·  nobody yet"),
+				Header = r.Inner ? r.Name + "  ·  your Self Construct" : r.Name + (r.PersonaIds.Count > 0 ? "  ·  " + who : "  ·  nobody yet"),
 				IsCheckable = true,
 				IsChecked = r.Id == book.ActiveId,
 				ToolTip = r.Id == book.ActiveId ? "The story going on now" : "Paused" + (r.FrozenAt is DateTimeOffset f ? " since " + f.ToLocalTime().ToString("ddd MMM d, h:mm tt") : "") + ". Click to go back to it."
@@ -163,14 +165,14 @@ public partial class MainWindow
 		menu.Items.Add(new Separator());
 		menu.Items.Add(MenuEntry("", "New reality…", "Start a separate story; move companions into it", true, delegate { NewReality(); }));
 		menu.Items.Add(MenuEntry("", "Who's in which reality…", "Each companion is in one reality", true, delegate { OpenRealityMembers(); }));
-		menu.Items.Add(MenuEntry("", "Rename “" + book.Active.Name + "”…", "", true, delegate { RenameReality(); }));
-		MenuItem remove = MenuEntry("", "Remove a paused reality…", "Its companions join this one; nothing is deleted from their memories", book.All.Count > 1, delegate { RemoveReality(); });
+		menu.Items.Add(MenuEntry("", "Rename “" + book.Active.Name + "”…", "", !book.Active.Inner, delegate { RenameReality(); }));
+		MenuItem remove = MenuEntry("", "Remove a paused reality…", "Its companions join this one; nothing is deleted from their memories", !book.Active.Inner && book.Stories.Any((Reality r) => r.Id != book.ActiveId), delegate { RemoveReality(); });
 		menu.Items.Add(remove);
 		menu.IsOpen = true;
 	}
 
 	/// <summary>Sets the current story aside and brings another back; the ones coming back carry on in the present.</summary>
-	private void SwitchReality(string realityId)
+	private void SwitchReality(string realityId, bool pickChat = true)
 	{
 		if (busy)
 		{
@@ -212,15 +214,32 @@ public partial class MainWindow
 		}
 		if (pause > TimeSpan.Zero)
 		{
-			foreach (string id in back.PersonaIds)
+			// Opening each companion's memory to move her clocks is the slow part, so it runs in the
+			// background; the next message waits for it, so she never answers with the old clock.
+			List<string> returning = back.PersonaIds.ToList();
+			foreach (string id in returning)
 			{
-				MoveClocksOn(id, pause);
+				MoveWhereaboutsOn(id, pause);
 			}
+			pendingCompanion = AfterPending(pendingCompanion, () => Task.Run(delegate
+			{
+				try
+				{
+					foreach (string id in returning)
+					{
+						MoveClocksOn(id, pause);
+					}
+				}
+				catch (Exception ex)
+				{
+					App.LogError(ex);
+				}
+			}));
 		}
 		ShowReality();
 		ApplyChatFilter();
 		RefreshChatRows();
-		if (current != null && !InActiveReality(current))
+		if (pickChat && current != null && !InActiveReality(current))
 		{
 			ChatSession? next = chats.Where(InActiveReality).OrderByDescending((ChatSession c) => c.Updated).FirstOrDefault();
 			if (next != null)
@@ -253,6 +272,10 @@ public partial class MainWindow
 		catch (Exception ex) when (ex is PersonaConfigException || ex is IOException || ex is UnauthorizedAccessException)
 		{
 		}
+	}
+
+	private void MoveWhereaboutsOn(string personaId, TimeSpan pause)
+	{
 		try
 		{
 			Whereabouts? w = Whereabouts.Get(personaId);
@@ -319,7 +342,7 @@ public partial class MainWindow
 
 	private void RemoveReality()
 	{
-		List<Reality> paused = Realities.All.Where((Reality r) => r.Id != Realities.ActiveId).ToList();
+		List<Reality> paused = Realities.Stories.Where((Reality r) => r.Id != Realities.ActiveId).ToList();
 		if (paused.Count == 0)
 		{
 			return;
@@ -351,7 +374,7 @@ public partial class MainWindow
 		List<PersonaEntry> personas;
 		try
 		{
-			personas = companion.Registry.Load().Personas.ToList();
+			personas = companion.Registry.Load().Companions.ToList();
 		}
 		catch (PersonaConfigException ex)
 		{
@@ -364,7 +387,7 @@ public partial class MainWindow
 		{
 			DockPanel row = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
 			ComboBox pick = new ComboBox { Width = 240 };
-			foreach (Reality r in book.All)
+			foreach (Reality r in book.Stories)
 			{
 				pick.Items.Add(new ComboBoxItem { Content = r.Name + (r.Id == book.ActiveId ? " (now)" : ""), Tag = r.Id });
 			}

@@ -43,6 +43,7 @@ public partial class MainWindow
 		InitializeReceipts();
 		InitializeGuests();
 		InitializeRealities();
+		InitializeSelf();
 	}
 
 	/// <summary>The avatar fills its pane's width at a portrait shape, but never taller than the window allows.</summary>

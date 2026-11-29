@@ -32,6 +32,7 @@ public partial class MainWindow
 		public const string Generate = "generate";
 		public const string Companions = "companions";
 		public const string Media = "media";
+		public const string Self = "self";
 	}
 
 	/// <summary>Which page is showing: the conversation (chats) or one that covers it.</summary>
@@ -85,11 +86,22 @@ public partial class MainWindow
 		RailPanel.Children.Add(line);
 
 		Top(Screen(Screens.Create, "", "Create Companion", "Create a new companion, step by step"));
+		railScreens[Screens.Create].Click += delegate
+		{
+			// From the Self Construct's six steps back to making a companion.
+			if (creatingSelf)
+			{
+				creatingSelf = false;
+				ResetDraft();
+				ShowScreen(Screens.Create);
+			}
+		};
 		Top(Screen(Screens.Chats, "", "Chats", "Your conversations"));
 		Top(Screen(Screens.Generate, "", "Generate", "Make pictures and videos of your companions"));
 		railScreens[Screens.Media] = RailItem("\uE8B9", "My Media", "Every picture and video you've made, with favorites", delegate { ShowMediaFor(""); });
 		Top(railScreens[Screens.Media]);
 		Top(Screen(Screens.Companions, "", "My Companions", "See all your companions at once"));
+		Top(Screen(Screens.Self, "\uE77B", "Self Construct", "Your digital self: it answers for you, keeps a journal of your days, and talks with you honestly"));
 		Top(RailItem("", "Soundboard", "Sounds your companions can play", delegate { Soundboard_Click(this, new RoutedEventArgs()); }));
 		Top(RailItem("", "Avatars", "Change the avatar's pictures and gestures", delegate { Avatar_Click(this, new RoutedEventArgs()); }));
 		railVoices = RailItem("", "Voices", "How Aquila and your companions sound when replies are read aloud", delegate { Voice_Click(this, new RoutedEventArgs()); });
@@ -250,6 +262,7 @@ public partial class MainWindow
 			Screens.Companions => CompanionsPage(),
 			Screens.Generate => GeneratePage(),
 			Screens.Media => MediaPage(),
+			Screens.Self => SelfPage(),
 			_ => CreatePage()
 		};
 		PageHost.Visibility = Visibility.Visible;
@@ -372,13 +385,21 @@ public partial class MainWindow
 
 	private FrameworkElement CompanionsPage()
 	{
-		Button create = Ui.Button(Ui.IconLabel("", "Create companion"), "Btn.Primary", delegate { ShowScreen(Screens.Create); });
+		Button create = Ui.Button(Ui.IconLabel("", "Create companion"), "Btn.Primary", delegate
+		{
+			if (creatingSelf)
+			{
+				creatingSelf = false;
+				ResetDraft();
+			}
+			ShowScreen(Screens.Create);
+		});
 		DockPanel page = Page("My Companions", "Everyone you've brought to life. Message them, make pictures of them, or change who they are.", create);
 		WrapPanel cards = new WrapPanel { Margin = new Thickness(0, 0, 0, 28) };
 		List<PersonaEntry> entries;
 		try
 		{
-			entries = companion.Registry.Load().Personas;
+			entries = companion.Registry.Load().Companions.ToList();
 		}
 		catch (PersonaConfigException ex)
 		{
@@ -900,7 +921,7 @@ public partial class MainWindow
 		List<string> everyone;
 		try
 		{
-			everyone = companion.Registry.Load().Personas.Where((PersonaEntry p) => companion.IsSetUp(p.Id)).Select((PersonaEntry p) => p.Id).ToList();
+			everyone = companion.Registry.Load().Companions.Where((PersonaEntry p) => companion.IsSetUp(p.Id)).Select((PersonaEntry p) => p.Id).ToList();
 		}
 		catch (PersonaConfigException ex)
 		{

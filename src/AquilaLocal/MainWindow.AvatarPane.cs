@@ -29,6 +29,7 @@ public partial class MainWindow
 			ClearDaydream();
 		}
 		PictureMomentButton.Visibility = (persona && settings.Pictures.Enabled) ? Visibility.Visible : Visibility.Collapsed;
+		ShowAnswerForMe();
 		AvatarName.Text = persona ? AvatarNameFor(current!, key) : "Aquila";
 		AvatarName.Foreground = Ui.Brush("Accent");
 		if (!persona)

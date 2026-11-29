@@ -2908,7 +2908,7 @@ public partial class MainWindow : AquilaWindow
 		{
 			try
 			{
-				if (engine.Ready && Today.Load(session.PersonaId, DateTimeOffset.Now) == null)
+				if (!IsSelf(session.PersonaId) && engine.Ready && Today.Load(session.PersonaId, DateTimeOffset.Now) == null)
 				{
 					using CancellationTokenSource dayCts = new CancellationTokenSource(TimeSpan.FromSeconds(40));
 					StatusText.Text = session.PersonaName + " is starting " + AquilaLocal.Companion.Genders.Possessive(GenderOf(session.PersonaId)) + " day…";
@@ -2936,7 +2936,7 @@ public partial class MainWindow : AquilaWindow
 				agent.ExtraInnerState = (agent.ExtraInnerState + "\n" + groupNote).Trim();
 			}
 			// Where she is and what she's been up to with the others since you last talked.
-			string meetupNote = (RealityNoteFor(session.PersonaId) + "\n" + MeetupNoteFor(session, session.PersonaId, turn)).Trim();
+			string meetupNote = (SelfNoteFor(session) + "\n" + RealityNoteFor(session.PersonaId) + "\n" + MeetupNoteFor(session, session.PersonaId, turn)).Trim();
 			if (meetupNote.Length > 0)
 			{
 				agent.ExtraInnerState = (agent.ExtraInnerState + "\n" + meetupNote).Trim();
@@ -3113,6 +3113,7 @@ public partial class MainWindow : AquilaWindow
 		SetupControls.IsEnabled = !value;
 		VoiceReplayButton.IsEnabled = !value;
 		PictureMomentButton.IsEnabled = !value && !drawingMoment;
+		ShowAnswerForMe();
 		ScenesButton.IsEnabled = !value;
 		SetRailBusy(value);
 		RefreshSpeakBubbles();

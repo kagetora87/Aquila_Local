@@ -130,6 +130,15 @@ public partial class MainWindow
 		{
 			return;
 		}
+		// Your Self Construct's journal is its own thing: it's written at night whether or not Living mode is on.
+		if (OwnedWindows.Count > 0)
+		{
+			lastActivity = DateTimeOffset.Now;
+		}
+		if (await MaybeSelfJournalAsync(DateTimeOffset.Now, DateTimeOffset.Now - lastActivity >= TimeSpan.FromMinutes(settings.Living.Policy().IdleMinutes)))
+		{
+			return;
+		}
 		if (!settings.Living.Enabled)
 		{
 			SetLivingStatus("Living mode is off.");
@@ -296,7 +305,7 @@ public partial class MainWindow
 	private List<string> RecentDreamsOfAll(DateTimeOffset now)
 	{
 		List<JournalEntry> all = new List<JournalEntry>();
-		foreach (PersonaEntry p in companion.Registry.Load().Personas)
+		foreach (PersonaEntry p in companion.Registry.Load().Companions)
 		{
 			try
 			{
@@ -625,7 +634,7 @@ public partial class MainWindow
 		List<string> dreamt = new List<string>();
 		try
 		{
-			foreach (AquilaLocal.Companion.PersonaEntry p in companion.Registry.Load().Personas)
+			foreach (AquilaLocal.Companion.PersonaEntry p in companion.Registry.Load().Companions)
 			{
 				if (p.Id != personaId && p.Name.Trim().Length > 1 && System.Text.RegularExpressions.Regex.IsMatch(dream.Text, @"(?<![\p{L}])" + System.Text.RegularExpressions.Regex.Escape(p.Name.Trim()) + @"(?![\p{L}])", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
 				{

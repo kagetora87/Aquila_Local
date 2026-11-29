@@ -97,7 +97,7 @@ public sealed class LivingWindow : AquilaWindow
 		List<PersonaEntry> personas;
 		try
 		{
-			personas = companion.Registry.Load().Personas.Where((PersonaEntry p) => companion.IsSetUp(p.Id)).ToList();
+			personas = companion.Registry.Load().Companions.Where((PersonaEntry p) => companion.IsSetUp(p.Id)).ToList();
 		}
 		catch (PersonaConfigException ex)
 		{

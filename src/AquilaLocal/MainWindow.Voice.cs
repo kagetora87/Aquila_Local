@@ -115,7 +115,7 @@ public partial class MainWindow
 	{
 		try
 		{
-			return companion.Registry.Load().Personas.Select((PersonaEntry p) => (p.Id, p.Name)).ToList();
+			return companion.Registry.Load().Companions.Select((PersonaEntry p) => (p.Id, p.Name)).ToList();
 		}
 		catch (PersonaConfigException)
 		{

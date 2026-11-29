@@ -171,7 +171,7 @@ public partial class MainWindow
 		try
 		{
 			GrowthStore growths = Growths;
-			List<string> who = companion.Registry.Load().Personas.Where((PersonaEntry p) => companion.IsSetUp(p.Id) && growths.Unseen(p.Id) > 0).Select((PersonaEntry p) => p.Name).ToList();
+			List<string> who = companion.Registry.Load().Companions.Where((PersonaEntry p) => companion.IsSetUp(p.Id) && growths.Unseen(p.Id) > 0).Select((PersonaEntry p) => p.Name).ToList();
 			if (who.Count > 0)
 			{
 				Notice(string.Join(" and ", who) + (who.Count == 1 ? " has" : " have") + " changed a little since you last looked. Click the … on " + (who.Count == 1 ? "the" : "a") + " companion card, then How they've changed, to look it over.");
