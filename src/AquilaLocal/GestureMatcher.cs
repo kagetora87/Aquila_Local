@@ -62,6 +62,13 @@ public sealed class GestureMatcher : IDisposable
 	/// <summary>She named a gesture herself in this reply: that's the one, and guessing from her actions stops.</summary>
 	private bool cueChosen;
 
+	/// <summary>A gesture she named while thinking; used if the reply itself leaves the cue out.</summary>
+	private string? planned;
+
+	private readonly StringBuilder planText = new StringBuilder();
+
+	private bool plannedFired;
+
 	/// <summary>
 	/// Her chats, where she's told the animations and picks one with a &lt;gesture&gt; cue: guessing from what she
 	/// does still works when she doesn't, but only for clear matches.
@@ -149,6 +156,52 @@ public sealed class GestureMatcher : IDisposable
 			insideAction = false;
 			cueText.Clear();
 			cueChosen = false;
+			planned = null;
+			planText.Clear();
+			plannedFired = false;
+		}
+	}
+
+	/// <summary>
+	/// Feed her thinking. Reasoning models often plan "&lt;gesture&gt;joking&lt;/gesture&gt;" there and then forget
+	/// to write it in the reply; the planned one plays as soon as the reply starts, unless the reply names one.
+	/// </summary>
+	public void FeedReasoning(string text)
+	{
+		lock (gate)
+		{
+			if (planText.Length > 20000)
+			{
+				return;
+			}
+			planText.Append(text);
+			List<string> names = AquilaLocal.Companion.GestureCues.Names(planText.ToString());
+			if (names.Count > 0)
+			{
+				List<string> known = targets.Select((Target t) => t.Animation.Name).ToList();
+				// The last one she settled on while thinking.
+				planned = Enumerable.Reverse(names).Select((string n) => AquilaLocal.Companion.GestureCues.Match(n, known)).FirstOrDefault((string? n) => n != null) ?? planned;
+			}
+		}
+	}
+
+	private void FirePlanned()
+	{
+		string? name = null;
+		lock (gate)
+		{
+			if (planned != null && !cueChosen && !plannedFired)
+			{
+				plannedFired = true;
+				cueChosen = true;
+				name = planned;
+				firedThisReply++;
+				lastFired[name] = DateTime.UtcNow;
+			}
+		}
+		if (name != null)
+		{
+			this.Fired?.Invoke(name);
 		}
 	}
 
@@ -166,10 +219,19 @@ public sealed class GestureMatcher : IDisposable
 				int end = all.LastIndexOf("</gesture", StringComparison.OrdinalIgnoreCase);
 				int close = end >= 0 ? all.IndexOf('>', end) : -1;
 				cueText.Remove(0, close >= 0 ? close + 1 : all.Length);
-				if (!cueChosen)
+				if (!cueChosen || plannedFired)
 				{
 					List<string> known = targets.Select((Target t) => t.Animation.Name).ToList();
 					name = names.Select((string n) => AquilaLocal.Companion.GestureCues.Match(n, known)).FirstOrDefault((string? n) => n != null);
+					if (plannedFired)
+					{
+						// Her plan already played; the reply's own cue replaces it only if it's a different one.
+						plannedFired = false;
+						if (string.Equals(name, planned, StringComparison.OrdinalIgnoreCase))
+						{
+							name = null;
+						}
+					}
 					if (name != null)
 					{
 						cueChosen = true;
@@ -206,6 +268,7 @@ public sealed class GestureMatcher : IDisposable
 	public void Feed(string text)
 	{
 		ScanCues(text);
+		FirePlanned();
 		if (ActionsOnly)
 		{
 			FeedActions(text);

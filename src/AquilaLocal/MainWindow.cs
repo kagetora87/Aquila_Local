@@ -2920,7 +2920,11 @@ public partial class MainWindow : AquilaWindow
 		agent.Token += delegate(string text, bool reasoning)
 		{
 			dirtyRender = true;
-			if (!reasoning)
+			if (reasoning)
+			{
+				gestures?.FeedReasoning(text);
+			}
+			else
 			{
 				gestures?.Feed(text);
 				base.Dispatcher.InvokeAsync(delegate

@@ -161,7 +161,7 @@ public partial class MainWindow
 		// The animation list is in her instructions; a short reminder on each message makes her actually check it.
 		if (GesturePromptFor(personaId).Length > 0)
 		{
-			extra += "\n[Avatar: if you visibly do something that's on your animation list in this reply, put its <gesture>name</gesture> where you do it.]";
+			extra += "\n[Avatar: if you visibly do something that's on your animation list in this reply, put its <gesture>name</gesture> where you do it, in the reply itself (planning it in your thinking doesn't play it).]";
 		}
 		string? told = null;
 		try
