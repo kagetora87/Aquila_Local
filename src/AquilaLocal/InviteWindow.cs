@@ -51,6 +51,8 @@ public sealed class InviteWindow : AquilaWindow
 
 	private readonly RadioButton waitToBeSpoken = new RadioButton { Content = "Appears, and waits until someone talks to them", GroupName = "arrival", IsChecked = true };
 
+	private readonly ComboBox presence = new ComboBox { MinWidth = 260, HorizontalAlignment = HorizontalAlignment.Left };
+
 	private readonly StackPanel tiesPanel = new StackPanel();
 
 	private readonly List<Tie> ties = new List<Tie>();
@@ -113,6 +115,13 @@ public sealed class InviteWindow : AquilaWindow
 		body.Children.Add(narratorLabel);
 		body.Children.Add(narrator);
 		body.Children.Add(Ui.Text("Secrets and story direction. It shapes what happens, but they're never told it.", "Type.Small"));
+		foreach ((string key, string label) in Presences.All)
+		{
+			presence.Items.Add(new ComboBoxItem { Content = label, Tag = key });
+		}
+		string have = Presences.Normalize(editing?.Presence);
+		presence.SelectedItem = presence.Items.OfType<ComboBoxItem>().First((ComboBoxItem i) => (string)i.Tag == have);
+		body.Children.Add(Ui.Field("How they're here", presence, "On the phone or texting, they can't see anyone or be seen, and they're left out of pictures of the room. \"Work it out from the story\" lets them go by what they know and what's been said.", 18));
 		if (editing == null)
 		{
 			body.Children.Add(Ui.Section("When they arrive", 18));
@@ -308,6 +317,7 @@ public sealed class InviteWindow : AquilaWindow
 			SpeaksOnArrival = speakNow.IsChecked == true,
 			Waiting = speakNow.IsChecked != true
 		};
+		guest.Presence = (presence.SelectedItem as ComboBoxItem)?.Tag as string ?? Presences.Story;
 		guest.Knows = knows.Text.Trim();
 		guest.NarratorNotes = narrator.Text.Trim();
 		Result = guest;

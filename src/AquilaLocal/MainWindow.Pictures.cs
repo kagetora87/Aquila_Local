@@ -126,7 +126,7 @@ public partial class MainWindow
 			{
 				description = session.PresentGuests.Count == 0
 					? "This very moment, as you imagine it: what the two of you are doing right now in the latest messages, where you are, your poses, expressions and the light. Show both of you if you're together."
-					: "This very moment, as you imagine it: what everyone here is doing right now in the latest messages (you, them, and " + string.Join(" and ", session.PresentGuests.Select((AquilaLocal.Companion.Group.ChatGuest g) => g.Name)) + "), where you are, everyone's poses, expressions and the light. Show everyone who's here.",
+					: "This very moment, as you imagine it: what everyone here is doing right now in the latest messages (you, them, and " + string.Join(" and ", session.PresentGuests.Where((AquilaLocal.Companion.Group.ChatGuest g) => AquilaLocal.Companion.Group.Presences.InTheRoom(g.Presence)).DefaultIfEmpty(new AquilaLocal.Companion.Group.ChatGuest { Name = "nobody else" }).Select((AquilaLocal.Companion.Group.ChatGuest g) => g.Name)) + "), where you are, everyone's poses, expressions and the light. Show everyone who's here.",
 				includes_you = true,
 				framing = "scene"
 			});
@@ -238,7 +238,7 @@ public partial class MainWindow
 			recent.Add((turn.User, turn.Answer));
 			string conversation = PicturePrompt.Conversation(recent, speaker);
 			PictureStatus("Writing the picture prompt…");
-			string prompt = await WritePicturePromptAsync(request, conversation, name, appearance, references.Count > 0, session.Location, ct, session.IsCompanion ? GenderOf(session.PersonaId) : Genders.Female, model, session.IsCompanion ? YouAsSeenBy(session.PersonaId) : null, PeopleFor(session.PresentGuests.Select((AquilaLocal.Companion.Group.ChatGuest g) => g.PersonaId)));
+			string prompt = await WritePicturePromptAsync(request, conversation, name, appearance, references.Count > 0, session.Location, ct, session.IsCompanion ? GenderOf(session.PersonaId) : Genders.Female, model, session.IsCompanion ? YouAsSeenBy(session.PersonaId) : null, PeopleFor(session.PresentGuests.Where((AquilaLocal.Companion.Group.ChatGuest g) => AquilaLocal.Companion.Group.Presences.InTheRoom(g.Presence)).Select((AquilaLocal.Companion.Group.ChatGuest g) => g.PersonaId)));
 			string output = await DrawAsync(model, PicturePrompt.WithReferences(prompt, references.Count), request.Size(), references, request.Description, ct);
 			turn.Pictures.Add(output);
 			if (replyViews.TryGetValue(turn.Id, out MessageView? view))

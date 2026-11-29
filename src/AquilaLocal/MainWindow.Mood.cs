@@ -210,7 +210,7 @@ public partial class MainWindow
 	/// <summary>"Feeling… word" under her status, with why (and since when) on hover. Hidden outside her chats or before her first mood.</summary>
 	private void ShowMood()
 	{
-		string personaId = (current != null && current.IsCompanion) ? current.PersonaId : "";
+		string personaId = (current != null && current.IsCompanion) ? AvatarPersonaFor(current) : "";
 		MoodState? mood = null;
 		if (personaId.Length > 0)
 		{

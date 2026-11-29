@@ -47,7 +47,7 @@ public class GroupChatTests
         Assert.Contains("nervous", t);
         Assert.DoesNotContain("secret", t);
         Assert.DoesNotContain("mood", t);
-        Assert.Contains("[Kayla arrives]", t);
+        Assert.Contains("[Kayla joins the conversation]", t);
     }
 
     [Fact]
@@ -83,5 +83,19 @@ public class GroupPictureTests
         Assert.DoesNotContain("Zoe", user);
         Assert.Contains("3 women", user);
         Assert.Contains("left to right", user);
+    }
+}
+
+public class PresenceTests
+{
+    [Fact]
+    public void A_guest_on_the_phone_is_told_so_and_the_host_too()
+    {
+        var guest = new ChatGuest { PersonaId = "kayla", Name = "Kayla", Presence = Presences.Phone };
+        Assert.Contains("phone call", GroupChat.GuestBrief(guest, "Vicki", "Ru", "", "the flat"));
+        Assert.Contains("on the phone", GroupChat.HostNote("Vicki", "Ru", new[] { guest }, null, "vicki"));
+        Assert.Equal("[Kayla is on the phone now]", GroupChat.Line(new GroupLine("kayla", "Kayla", Presences.Phone, GroupLine.Arrived), "vicki"));
+        Assert.False(Presences.InTheRoom(Presences.Phone));
+        Assert.True(Presences.InTheRoom(Presences.Story));
     }
 }

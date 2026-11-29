@@ -117,9 +117,24 @@ public partial class MainWindow
 		}
 		List<ChatGuest> present = companionChat ? current!.PresentGuests : new List<ChatGuest>();
 		RoomPeople.Children.Clear();
-		foreach (ChatGuest g in present)
+		// Everyone the avatar isn't showing: her too, when a guest spoke last.
+		string onAvatar = present.Count > 0 ? AvatarPersonaFor(current!) : "";
+		if (present.Count > 0 && onAvatar != current!.PersonaId)
+		{
+			StackPanel hostTile = new StackPanel { Width = 88, Margin = new Thickness(6, 0, 6, 12) };
+			hostTile.Children.Add(InviteWindow.Face(new InviteWindow.Party(current.PersonaId, current.PersonaName, GuestPicture(current.PersonaId)), 56));
+			hostTile.Children.Add(new TextBlock { Text = current.PersonaName, FontSize = 13, Foreground = Ui.Brush("Text.Primary"), HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 6, 0, 0) });
+			RoomPeople.Children.Add(hostTile);
+		}
+		foreach (ChatGuest g in present.Where((ChatGuest g) => g.PersonaId != onAvatar))
 		{
 			RoomPeople.Children.Add(GuestTile(g));
+		}
+		if (present.Any((ChatGuest g) => g.PersonaId == onAvatar))
+		{
+			// The guest on the avatar can still be clicked: their options are under the avatar's name.
+			ChatGuest shown = present.First((ChatGuest g) => g.PersonaId == onAvatar);
+			RoomPeople.Children.Add(GuestTile(shown));
 		}
 		RoomSection.Visibility = present.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 		if (replyFromBox == null)
@@ -142,6 +157,7 @@ public partial class MainWindow
 		}
 		replyFromBox.Visibility = present.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 		fillingReplyFrom = false;
+		RefreshSpeakBubbles();
 	}
 
 	private UIElement GuestTile(ChatGuest g)
@@ -163,12 +179,15 @@ public partial class MainWindow
 				Composer.Focus();
 			}
 		};
-		MenuItem leave = new MenuItem { Header = "Ask " + g.Name + " to leave" };
-		leave.Click += delegate { GuestLeaves(g); };
+		MenuItem leave = new MenuItem { Header = "Ask " + g.Name + " to leave", ToolTip = g.Name + " says goodbye in character (a fond farewell, a sulk, storming out…), then leaves." };
+		leave.Click += delegate { _ = AskToLeaveAsync(g); };
+		MenuItem remove = new MenuItem { Header = "Remove " + g.Name + " (no goodbye)", ToolTip = g.Name + " is simply gone from the chat; nobody's told they were asked to go." };
+		remove.Click += delegate { GuestLeaves(g); };
 		menu.Items.Add(talk);
 		menu.Items.Add(edit);
 		menu.Items.Add(new Separator());
 		menu.Items.Add(leave);
+		menu.Items.Add(remove);
 		tile.ContextMenu = menu;
 		tile.MouseLeftButtonUp += delegate
 		{
@@ -257,6 +276,7 @@ public partial class MainWindow
 			User = "",
 			Unprompted = true,
 			Arrival = true,
+			Cue = guest.Presence,
 			SpeakerId = guest.PersonaId,
 			SpeakerName = guest.Name,
 			Status = guest.SpeaksOnArrival ? "generating" : "complete",
@@ -274,6 +294,24 @@ public partial class MainWindow
 		if (guest.SpeaksOnArrival)
 		{
 			await GuestSpeakAsync(session, arrival, guest, arriving: true, mayStayQuiet: false);
+		}
+	}
+
+	/// <summary>You ask them to go: they answer in character, as the moment calls for, and then they're gone.</summary>
+	private async Task AskToLeaveAsync(ChatGuest g)
+	{
+		if (busy || current == null)
+		{
+			return;
+		}
+		ChatSession session = current;
+		string userName = UserNameForCompanions();
+		Turn goodbye = new Turn { User = "", Unprompted = true, SpeakerId = g.PersonaId, SpeakerName = g.Name, Status = "generating" };
+		string cue = "[Your turn] " + userName + " has asked you to leave the conversation now. Write how " + g.Name + " takes it and goes, true to the moment and to how you feel about everyone here: a warm goodbye, a reluctant one, a sulk, storming out, hanging up or signing off, whatever fits. Speak only for yourself. End with " + g.Name + " gone.";
+		await GuestSpeakAsync(session, goodbye, g, arriving: false, mayStayQuiet: false, cueOverride: cue);
+		if (current == session && g.Present)
+		{
+			GuestLeaves(g);
 		}
 	}
 
@@ -310,7 +348,8 @@ public partial class MainWindow
 	/// <summary>"Kayla joined the chat" / "Kayla left", centred between the messages.</summary>
 	private void AddArrivalNote(Turn turn)
 	{
-		TextBlock note = Ui.Text(turn.SpeakerName + (turn.Departure ? " left" : " joined the chat"), "Type.Caption");
+		string how = Presences.Short(turn.Cue);
+		TextBlock note = Ui.Text(turn.SpeakerName + (turn.Departure ? " left" : " joined the chat" + (how.Length > 0 ? " (" + how + ")" : "")), "Type.Caption");
 		note.HorizontalAlignment = HorizontalAlignment.Center;
 		note.FontStyle = FontStyles.Italic;
 		note.Margin = new Thickness(0, 10, 0, 10);
@@ -431,7 +470,7 @@ public partial class MainWindow
 	/// only what was said out loud since they arrived. Runs on the engine's second slot, so her own place in the
 	/// conversation stays cached. Returns false if they stayed quiet or it failed.
 	/// </summary>
-	private async Task<bool> GuestSpeakAsync(ChatSession session, Turn turn, ChatGuest guest, bool arriving, bool mayStayQuiet)
+	private async Task<bool> GuestSpeakAsync(ChatSession session, Turn turn, ChatGuest guest, bool arriving, bool mayStayQuiet, string? cueOverride = null)
 	{
 		if (busy || !ReadSettings())
 		{
@@ -458,10 +497,26 @@ public partial class MainWindow
 		turn.Status = "generating";
 		if (!session.Turns.Contains(turn))
 		{
+			Turn? before = session.Turns.LastOrDefault();
+			if (before != null && replyViews.TryGetValue(before.Id, out MessageView? beforeView))
+			{
+				beforeView.RemoveAction(TryAgainTip);
+				beforeView.RemoveAction(DeleteTip);
+			}
 			session.Turns.Add(turn);
 		}
 		store.SaveChat(session);
 		live = new MessageView(guest.Name, animate: true, GuestPicture(guest.PersonaId));
+		// The avatar shows them while they talk, with their own animations.
+		RefreshAvatarIdentity();
+		if (gestures != null)
+		{
+			gestures.ActionsOnly = true;
+			gestures.PreferCues = true;
+			gestures.Reset();
+			gestureSoundFiles.Clear();
+		}
+		SetAvatarState("thinking", turn.Id);
 		ShowReply(live, turn, generating: true);
 		Messages.Children.Add(live);
 		replyViews[turn.Id] = live;
@@ -481,7 +536,8 @@ public partial class MainWindow
 			int replyLimit = Math.Clamp(contextLimit / 8, 384, 1536);
 			CompanionRuntime runtime = companion.Open(guest.PersonaId);
 			runtime.AboutUser = companion.LoadAboutYou().Render();
-			runtime.Gestures = "";
+			string gesturePrompt = GesturePromptFor(guest.PersonaId);
+			runtime.Gestures = gesturePrompt;
 			try
 			{
 				runtime.Soundboard = companion.SoundboardPrompt(settings.SoundboardEnabled);
@@ -496,7 +552,7 @@ public partial class MainWindow
 			List<GroupLine> lines = GroupTurns.Lines(since, session.PersonaId, session.PersonaName, userName);
 			if (arriving)
 			{
-				lines.Add(new GroupLine(guest.PersonaId, guest.Name, "", GroupLine.Arrived));
+				lines.Add(new GroupLine(guest.PersonaId, guest.Name, guest.Presence, GroupLine.Arrived));
 			}
 			if (!turn.Unprompted && turn.User.Trim().Length > 0)
 			{
@@ -519,8 +575,8 @@ public partial class MainWindow
 				Notice(ex.Message);
 			}
 			string brief = GroupChat.GuestBrief(guest, session.PersonaName, userName, ties, session.Location);
-			string privatePart = brief + "\n[Private to you, " + guest.Name + ". Nobody else here sees this.]\n[Now: " + DateTime.Now.ToString("dddd d MMMM yyyy, h:mm tt") + "]\n" + prepared.InnerState + (prepared.RecalledText.Length > 0 ? "\n\n" + prepared.RecalledText : "") + "\nThere are no tools here: just speak and act.\n[End private]";
-			string cue = GroupChat.GuestCue(guest.Name, others.Select(((string Id, string Name) o) => o.Name), arriving, mayStayQuiet);
+			string privatePart = brief + "\n[Private to you, " + guest.Name + ". Nobody else here sees this.]\n[Now: " + DateTime.Now.ToString("dddd d MMMM yyyy, h:mm tt") + "]\n" + prepared.InnerState + (prepared.RecalledText.Length > 0 ? "\n\n" + prepared.RecalledText : "") + "\nThere are no tools here: just speak and act." + (gesturePrompt.Length > 0 ? "\n[Avatar: if you visibly do something that's on your animation list in this reply, put its <gesture>name</gesture> where you do it, in the reply itself.]" : "") + "\n[End private]";
+			string cue = cueOverride ?? GroupChat.GuestCue(guest.Name, others.Select(((string Id, string Name) o) => o.Name), arriving, mayStayQuiet);
 			int budgetChars = Math.Max(4000, (contextLimit - replyLimit) * 3 - (prepared.SystemPrompt.Length + privatePart.Length + cue.Length) - 2000);
 			List<string> rendered = lines.Select((GroupLine l) => GroupChat.Line(l, guest.PersonaId)).ToList();
 			int first = rendered.Count;
@@ -578,11 +634,17 @@ public partial class MainWindow
 					if (!string.IsNullOrEmpty(piece))
 					{
 						content.Append(piece);
+						gestures?.Feed(piece);
+						if (avatarState == "thinking")
+						{
+							SetAvatarState("talking", turn.Id);
+						}
 						turn.Answer = ScenePrompt.CleanReply(content.ToString(), guest.Name);
 						dirtyRender = true;
 					}
 				}
 			}
+			gestures?.Flush();
 			MoodState? mood = MoodMarkup.Read(content.ToString(), DateTimeOffset.Now);
 			string reply = ScenePrompt.CleanReply(content.ToString(), guest.Name);
 			if (mayStayQuiet && GroupChat.IsQuiet(reply))
@@ -641,9 +703,14 @@ public partial class MainWindow
 		}
 		finally
 		{
+			SetAvatarState("idle");
 			live?.SetGenerating(false);
 			RenderLive(final: true);
 			store.SaveChat(session);
+			if (live != null && session.Turns.Contains(turn))
+			{
+				AddReplyActions(live, session, turn);
+			}
 			activeTurn = null;
 			live = null;
 			operation?.Dispose();
@@ -717,6 +784,179 @@ public partial class MainWindow
 					Turn reaction = new Turn { User = "", Unprompted = true, SpeakerId = guest.PersonaId, SpeakerName = guest.Name, Status = "generating" };
 					await GuestSpeakAsync(session, reaction, guest, arriving: false, mayStayQuiet: true);
 				}
+			}
+		}
+		finally
+		{
+			groupChain--;
+		}
+	}
+
+	private const string DeleteTip = "Delete this reply (and your message before it, which goes back in the writing box)";
+
+	/// <summary>
+	/// Takes back the latest exchange, for testing: the newest reply and everything since your last message are
+	/// removed (from the chat and from everyone's memory), and your message goes back in the writing box. If that
+	/// reaches back to someone arriving, they're un-invited too.
+	/// </summary>
+	private void DeleteLatest(ChatSession session, Turn turn)
+	{
+		if (busy || current != session || session.Turns.LastOrDefault() != turn)
+		{
+			return;
+		}
+		List<Turn> gone = new List<Turn>();
+		for (int i = session.Turns.Count - 1; i >= 0; i--)
+		{
+			Turn t = session.Turns[i];
+			gone.Add(t);
+			if ((!t.Unprompted && t.User.Trim().Length > 0) || t.Arrival)
+			{
+				break;
+			}
+		}
+		foreach (Turn t in gone)
+		{
+			string who = t.ByGuest ? t.SpeakerId : session.PersonaId;
+			if (t.Arrival || t.Departure || t.Answer.Trim().Length == 0 || who.Length == 0)
+			{
+				continue;
+			}
+			try
+			{
+				companion.Open(who).Store.WithdrawExchange(t.Id, "they deleted this reply", DateTimeOffset.Now);
+			}
+			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException || ex is PersonaConfigException || ex is DriveStateUnavailableException || ex is Microsoft.Data.Sqlite.SqliteException)
+			{
+				Notice("The reply was deleted, but it couldn't be taken out of " + (t.ByGuest ? t.SpeakerName : session.PersonaName) + "'s memory: " + ex.Message);
+			}
+		}
+		Turn? yours = gone.LastOrDefault((Turn t) => !t.Unprompted && t.User.Trim().Length > 0);
+		foreach (Turn t in gone)
+		{
+			session.Turns.Remove(t);
+			if (t.Arrival)
+			{
+				session.Guests.RemoveAll((ChatGuest g) => g.JoinedTurnId == t.Id);
+			}
+			if (t.Departure)
+			{
+				ChatGuest? back = session.Guests.LastOrDefault((ChatGuest g) => g.PersonaId == t.SpeakerId);
+				if (back != null)
+				{
+					back.Present = true;
+				}
+			}
+		}
+		if (session.ReplyFrom.Length > 0 && session.ReplyFrom != session.PersonaId && !session.PresentGuests.Any((ChatGuest g) => g.PersonaId == session.ReplyFrom))
+		{
+			session.ReplyFrom = "";
+		}
+		store.SaveChat(session);
+		RenderChat();
+		if (yours != null)
+		{
+			string typed = Composer.Text.Trim();
+			Composer.Text = yours.User + (typed.Length > 0 ? "\n" + typed : "");
+			foreach (Attachment a in yours.Attachments.Where((Attachment a) => !a.FromProfile))
+			{
+				pendingAttachments.Add(a);
+			}
+			RenderAttachmentChips();
+		}
+		Composer.Focus();
+	}
+
+	private WrapPanel? speakBubbles;
+
+	/// <summary>A round picture button: click and that person speaks next.</summary>
+	internal static Button SpeakBubble(string name, ImageSource? picture, RoutedEventHandler click)
+	{
+		Button bubble = new Button
+		{
+			Style = Ui.Style("Btn.Ghost"),
+			Padding = new Thickness(2),
+			Margin = new Thickness(0, 0, 6, 0),
+			MinHeight = 0,
+			Content = InviteWindow.Face(new InviteWindow.Party("", name, picture), 34),
+			ToolTip = name + " speaks next (after what you've typed, if anything)"
+		};
+		System.Windows.Automation.AutomationProperties.SetName(bubble, name + " speaks next");
+		bubble.Click += click;
+		return bubble;
+	}
+
+	/// <summary>Everyone in a group chat, as bubbles above Send.</summary>
+	private void RefreshSpeakBubbles()
+	{
+		if (speakBubbles == null)
+		{
+			speakBubbles = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 4, 6) };
+			if (AttachmentChips.Parent is Panel composerArea)
+			{
+				composerArea.Children.Insert(composerArea.Children.IndexOf(AttachmentChips) + 1, speakBubbles);
+			}
+		}
+		speakBubbles.Children.Clear();
+		ChatSession? session = current;
+		if (session == null || !session.IsCompanion || session.PresentGuests.Count == 0)
+		{
+			speakBubbles.Visibility = Visibility.Collapsed;
+			return;
+		}
+		speakBubbles.Visibility = Visibility.Visible;
+		speakBubbles.Children.Add(new TextBlock { Text = "Next to speak:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), Foreground = Ui.Brush("Text.Secondary"), FontSize = 12 });
+		speakBubbles.Children.Add(SpeakBubble(session.PersonaName, GuestPicture(session.PersonaId), delegate { _ = SpeakNextAsync(session, session.PersonaId); }));
+		foreach (ChatGuest g in session.PresentGuests)
+		{
+			ChatGuest guest = g;
+			speakBubbles.Children.Add(SpeakBubble(guest.Name, GuestPicture(guest.PersonaId), delegate { _ = SpeakNextAsync(session, guest.PersonaId); }));
+		}
+		foreach (UIElement child in speakBubbles.Children)
+		{
+			child.IsEnabled = !busy;
+		}
+	}
+
+	/// <summary>
+	/// A bubble was clicked. With something typed, it goes to that person; with nothing typed, they simply carry
+	/// the conversation on with the others, and nobody else chimes in after.
+	/// </summary>
+	private async Task SpeakNextAsync(ChatSession session, string personaId)
+	{
+		if (busy || current != session)
+		{
+			return;
+		}
+		if (!Composer.IsEmpty || pendingAttachments.Count > 0)
+		{
+			string before = session.ReplyFrom;
+			session.ReplyFrom = personaId;
+			try
+			{
+				await SendAsync();
+			}
+			finally
+			{
+				session.ReplyFrom = before;
+				store.SaveChat(session);
+				RefreshGuests();
+			}
+			return;
+		}
+		groupChain++;
+		try
+		{
+			if (personaId == session.PersonaId)
+			{
+				await SendAsync("[No message from " + UserNameForCompanions() + " this time: they're letting the conversation carry on. Carry it on naturally with the others here: answer what was just said, or pick it up with someone.]");
+				return;
+			}
+			ChatGuest? guest = session.PresentGuests.FirstOrDefault((ChatGuest g) => g.PersonaId == personaId);
+			if (guest != null)
+			{
+				Turn next = new Turn { User = "", Unprompted = true, SpeakerId = guest.PersonaId, SpeakerName = guest.Name, Status = "generating" };
+				await GuestSpeakAsync(session, next, guest, arriving: false, mayStayQuiet: false);
 			}
 		}
 		finally

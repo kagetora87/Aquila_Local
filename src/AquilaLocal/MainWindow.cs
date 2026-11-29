@@ -1997,6 +1997,17 @@ public partial class MainWindow : AquilaWindow
 
 	private void AddReplyActions(MessageView view, ChatSession session, Turn turn)
 	{
+		if (turn.Status != "generating" && session.IsCompanion && session.Turns.LastOrDefault() == turn)
+		{
+			view.AddAction("\uE74D", DeleteTip, delegate
+			{
+				DeleteLatest(session, turn);
+			});
+		}
+		if (turn.ByGuest)
+		{
+			return;
+		}
 		if (turn.Status != "generating" && session.Turns.LastOrDefault() == turn)
 		{
 			view.AddAction("\uE72C", TryAgainTip, delegate
@@ -2455,10 +2466,7 @@ public partial class MainWindow : AquilaWindow
 			Messages.Children.Add(messageView2);
 			replyViews[turn.Id] = messageView2;
 			RefreshNotices(current, turn);
-			if (!turn.ByGuest)
-			{
-				AddReplyActions(messageView2, current, turn);
-			}
+			AddReplyActions(messageView2, current, turn);
 		}
 		RefreshGuests();
 		RefreshUsage();
@@ -2846,6 +2854,7 @@ public partial class MainWindow : AquilaWindow
 		if (before != null && replyViews.TryGetValue(before.Id, out MessageView? beforeView))
 		{
 			beforeView.RemoveAction(TryAgainTip);
+			beforeView.RemoveAction(DeleteTip);
 		}
 		if (!cued && !session.Renamed && session.Turns.All((Turn t) => t.Unprompted))
 		{
@@ -3096,6 +3105,11 @@ public partial class MainWindow : AquilaWindow
 		PictureMomentButton.IsEnabled = !value && !drawingMoment;
 		ScenesButton.IsEnabled = !value;
 		SetRailBusy(value);
+		RefreshSpeakBubbles();
+		if (inviteChip != null)
+		{
+			inviteChip.IsEnabled = !value;
+		}
 		RefreshContextControls();
 		CommandManager.InvalidateRequerySuggested();
 		AttachButton.IsEnabled = !value && !attaching;

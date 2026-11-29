@@ -14,7 +14,7 @@ public static class GroupTurns
 		string speakerName = turn.ByGuest ? turn.SpeakerName : hostName;
 		if (turn.Arrival)
 		{
-			lines.Add(new GroupLine(speakerId, speakerName, "", GroupLine.Arrived));
+			lines.Add(new GroupLine(speakerId, speakerName, turn.Cue, GroupLine.Arrived));
 		}
 		if (turn.Departure)
 		{
