@@ -383,7 +383,7 @@ public sealed class SpriteAvatarView : Grid
 		{
 			video.Stop();
 			video.Visibility = Visibility.Collapsed;
-			timer.Interval = TimeSpan.FromSeconds(1.0 / animation.Fps);
+			timer.Interval = TimeSpan.FromSeconds(1.0 / Math.Clamp((double)animation.Fps, 1.0, 120.0));
 			Show();
 			timer.Start();
 		}

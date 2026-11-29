@@ -77,7 +77,7 @@ public partial class MainWindow
 		chip.Children.Add(new TextBlock { Text = "", FontFamily = Ui.FontIcon, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
 		chip.Children.Add(new TextBlock { Text = "Invite someone…", VerticalAlignment = VerticalAlignment.Center });
 		inviteChip.Content = chip;
-		inviteChip.Click += delegate { _ = InviteAsync(null); };
+		inviteChip.Click += delegate { Run(() => InviteAsync(null)); };
 		if (OutfitChip.Parent is Panel pane)
 		{
 			pane.Children.Insert(pane.Children.IndexOf(OutfitChip) + 1, inviteChip);
@@ -167,7 +167,7 @@ public partial class MainWindow
 		tile.Children.Add(new TextBlock { Text = g.Name, FontSize = 13, Foreground = Ui.Brush("Text.Primary"), HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 6, 0, 0) });
 		ContextMenu menu = new ContextMenu();
 		MenuItem edit = new MenuItem { Header = "What " + g.Name + " knows, and relationships…" };
-		edit.Click += delegate { _ = InviteAsync(g); };
+		edit.Click += delegate { Run(() => InviteAsync(g)); };
 		MenuItem talk = new MenuItem { Header = "Talk to " + g.Name };
 		talk.Click += delegate
 		{
@@ -180,7 +180,7 @@ public partial class MainWindow
 			}
 		};
 		MenuItem leave = new MenuItem { Header = "Ask " + g.Name + " to leave", ToolTip = g.Name + " says goodbye in character (a fond farewell, a sulk, storming out…), then leaves." };
-		leave.Click += delegate { _ = AskToLeaveAsync(g); };
+		leave.Click += delegate { Run(() => AskToLeaveAsync(g)); };
 		MenuItem remove = new MenuItem { Header = "Remove " + g.Name + " (no goodbye)", ToolTip = g.Name + " is simply gone from the chat; nobody's told they were asked to go." };
 		remove.Click += delegate { GuestLeaves(g); };
 		menu.Items.Add(talk);
@@ -470,6 +470,43 @@ public partial class MainWindow
 	/// only what was said out loud since they arrived. Runs on the engine's second slot, so her own place in the
 	/// conversation stays cached. Returns false if they stayed quiet or it failed.
 	/// </summary>
+	private bool avatarErrorLogged;
+
+	/// <summary>Runs an avatar step; if it fails, the details go to errors.log once and the reply carries on.</summary>
+	private void SafeAvatar(Action step)
+	{
+		try
+		{
+			step();
+		}
+		catch (Exception ex)
+		{
+			if (!avatarErrorLogged)
+			{
+				avatarErrorLogged = true;
+				App.LogError(ex);
+			}
+		}
+	}
+
+	/// <summary>Starts a button's work; anything that goes wrong is shown and logged instead of vanishing.</summary>
+	private async void Run(Func<Task> work)
+	{
+		try
+		{
+			await work();
+		}
+		catch (Exception ex)
+		{
+			string where = App.LogError(ex);
+			Notice("Something went wrong: " + ex.Message + where);
+			if (busy)
+			{
+				SetBusy(value: false);
+			}
+		}
+	}
+
 	private async Task<bool> GuestSpeakAsync(ChatSession session, Turn turn, ChatGuest guest, bool arriving, bool mayStayQuiet, string? cueOverride = null)
 	{
 		if (busy || !ReadSettings())
@@ -634,17 +671,21 @@ public partial class MainWindow
 					if (!string.IsNullOrEmpty(piece))
 					{
 						content.Append(piece);
-						gestures?.Feed(piece);
-						if (avatarState == "thinking")
+						// The avatar is a nicety: a problem with their animations must never stop them talking.
+						SafeAvatar(() =>
 						{
-							SetAvatarState("talking", turn.Id);
-						}
+							gestures?.Feed(piece);
+							if (avatarState == "thinking")
+							{
+								SetAvatarState("talking", turn.Id);
+							}
+						});
 						turn.Answer = ScenePrompt.CleanReply(content.ToString(), guest.Name);
 						dirtyRender = true;
 					}
 				}
 			}
-			gestures?.Flush();
+			SafeAvatar(() => gestures?.Flush());
 			MoodState? mood = MoodMarkup.Read(content.ToString(), DateTimeOffset.Now);
 			string reply = ScenePrompt.CleanReply(content.ToString(), guest.Name);
 			if (mayStayQuiet && GroupChat.IsQuiet(reply))
@@ -701,9 +742,18 @@ public partial class MainWindow
 			Notice(guest.Name + " couldn't answer: " + ex.Message);
 			StatusText.Text = "Ready · last reply failed";
 		}
+		catch (Exception ex)
+		{
+			// Anything unexpected: the reply ends as failed (never stuck on "talking"), and the details are kept so it can be fixed.
+			turn.Status = "error";
+			turn.Activity.Add("Error: " + ex.Message);
+			string where = App.LogError(ex);
+			Notice(guest.Name + " couldn't answer: " + ex.Message + where);
+			StatusText.Text = "Ready · last reply failed";
+		}
 		finally
 		{
-			SetAvatarState("idle");
+			SafeAvatar(() => SetAvatarState("idle"));
 			live?.SetGenerating(false);
 			RenderLive(final: true);
 			store.SaveChat(session);
@@ -906,11 +956,11 @@ public partial class MainWindow
 		}
 		speakBubbles.Visibility = Visibility.Visible;
 		speakBubbles.Children.Add(new TextBlock { Text = "Next to speak:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), Foreground = Ui.Brush("Text.Secondary"), FontSize = 12 });
-		speakBubbles.Children.Add(SpeakBubble(session.PersonaName, GuestPicture(session.PersonaId), delegate { _ = SpeakNextAsync(session, session.PersonaId); }));
+		speakBubbles.Children.Add(SpeakBubble(session.PersonaName, GuestPicture(session.PersonaId), delegate { Run(() => SpeakNextAsync(session, session.PersonaId)); }));
 		foreach (ChatGuest g in session.PresentGuests)
 		{
 			ChatGuest guest = g;
-			speakBubbles.Children.Add(SpeakBubble(guest.Name, GuestPicture(guest.PersonaId), delegate { _ = SpeakNextAsync(session, guest.PersonaId); }));
+			speakBubbles.Children.Add(SpeakBubble(guest.Name, GuestPicture(guest.PersonaId), delegate { Run(() => SpeakNextAsync(session, guest.PersonaId)); }));
 		}
 		foreach (UIElement child in speakBubbles.Children)
 		{

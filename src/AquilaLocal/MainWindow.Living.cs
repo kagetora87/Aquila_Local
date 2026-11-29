@@ -87,8 +87,9 @@ public partial class MainWindow
 	/// <summary>The personas who live: the chosen ones, or every persona that's set up.</summary>
 	private List<PersonaEntry> LivingPersonas()
 	{
-		List<PersonaEntry> all = companion.Registry.Load().Personas.Where((PersonaEntry p) => companion.IsSetUp(p.Id)).ToList();
-		return settings.Living.PersonaIds.Count == 0 ? all : all.Where((PersonaEntry p) => settings.Living.PersonaIds.Contains(p.Id)).ToList();
+		List<PersonaEntry> all = (companion?.Registry?.Load()?.Personas ?? new List<PersonaEntry>()).Where((PersonaEntry p) => p != null && companion!.IsSetUp(p.Id)).ToList();
+		List<string> chosen = settings?.Living?.PersonaIds ?? new List<string>();
+		return chosen.Count == 0 ? all : all.Where((PersonaEntry p) => chosen.Contains(p.Id)).ToList();
 	}
 
 	private DateTimeOffset? LastThoughtOf(string personaId)
