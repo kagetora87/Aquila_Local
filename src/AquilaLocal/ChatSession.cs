@@ -63,6 +63,15 @@ public class ChatSession
 
 	public string PersonaName { get; set; } = "";
 
+	/// <summary>People you invited into this chat (present or gone).</summary>
+	public List<AquilaLocal.Companion.Group.ChatGuest> Guests { get; set; } = new List<AquilaLocal.Companion.Group.ChatGuest>();
+
+	/// <summary>Who answers your next message in a group chat: a persona id, or "" for whoever fits best.</summary>
+	public string ReplyFrom { get; set; } = "";
+
+	[System.Text.Json.Serialization.JsonIgnore]
+	public List<AquilaLocal.Companion.Group.ChatGuest> PresentGuests => Guests.Where((AquilaLocal.Companion.Group.ChatGuest g) => g.Present).ToList();
+
 	/// <summary>A voice call with this persona (started with "Aquila, call ..."): her replies are always spoken.</summary>
 	public bool IsCall { get; set; }
 

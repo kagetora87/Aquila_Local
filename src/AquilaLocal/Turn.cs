@@ -28,6 +28,19 @@ public class Turn
 	/// <summary>Living mode: she wrote this message to you first, on her own (there's no message from you).</summary>
 	public bool Unprompted { get; set; }
 
+	/// <summary>Group chats: someone you invited answered this turn instead of her ("" = the chat's own companion).</summary>
+	public string SpeakerId { get; set; } = "";
+
+	public string SpeakerName { get; set; } = "";
+
+	/// <summary>Group chats: this turn only marks someone arriving (or leaving, with <see cref="Departure"/>).</summary>
+	public bool Arrival { get; set; }
+
+	public bool Departure { get; set; }
+
+	[System.Text.Json.Serialization.JsonIgnore]
+	public bool ByGuest => SpeakerId.Length > 0;
+
 	/// <summary>Why she spoke without a message from you (a new chat opening, a picture you had her draw).
 	/// It's her stage note for that turn, kept in the turn's context so later replies know what happened.</summary>
 	public string Cue { get; set; } = "";

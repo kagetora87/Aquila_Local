@@ -2430,6 +2430,14 @@ public partial class MainWindow : AquilaWindow
 		Welcome.Visibility = ((current.Turns.Count != 0) ? Visibility.Collapsed : Visibility.Visible);
 		foreach (Turn turn in current.Turns)
 		{
+			if (turn.Arrival || turn.Departure)
+			{
+				AddArrivalNote(turn);
+				if (turn.Answer.Trim().Length == 0 && turn.Status == "complete")
+				{
+					continue;
+				}
+			}
 			MessageView messageView = new MessageView("You");
 			messageView.ShowPictures(turn.Attachments);
 			messageView.Update(Attachments.VisibleText(turn), "", null, "", renderMarkdown: false);
@@ -2441,14 +2449,18 @@ public partial class MainWindow : AquilaWindow
 			}
 			Messages.Children.Add(messageView);
 			userViews[turn.Id] = messageView;
-			MessageView messageView2 = new MessageView(current.Speaker, animate: false, avatar);
+			MessageView messageView2 = turn.ByGuest ? new MessageView(turn.SpeakerName, animate: false, GuestPicture(turn.SpeakerId)) : new MessageView(current.Speaker, animate: false, avatar);
 			ShowReply(messageView2, turn, generating: false);
 			messageView2.SetReaction(turn.UserReaction, "You");
 			Messages.Children.Add(messageView2);
 			replyViews[turn.Id] = messageView2;
 			RefreshNotices(current, turn);
-			AddReplyActions(messageView2, current, turn);
+			if (!turn.ByGuest)
+			{
+				AddReplyActions(messageView2, current, turn);
+			}
 		}
+		RefreshGuests();
 		RefreshUsage();
 		followBottom = true;
 		ChatScroll.ScrollToEnd();
@@ -2776,6 +2788,19 @@ public partial class MainWindow : AquilaWindow
 			}
 			return;
 		}
+		if (!cued && again == null && current.IsCompanion && current.PresentGuests.Count > 0)
+		{
+			// Someone else is here: your message goes to whoever you picked, or whoever fits best.
+			ChatSession groupChat = current;
+			string answerer = await PickResponderAsync(groupChat, Composer.Text);
+			AquilaLocal.Companion.Group.ChatGuest? guestAnswers = groupChat.PresentGuests.FirstOrDefault((AquilaLocal.Companion.Group.ChatGuest g) => g.PersonaId == answerer);
+			if (guestAnswers != null && !busy && current == groupChat)
+			{
+				NoticeBox.Visibility = Visibility.Collapsed;
+				await GuestAnswerAsync(groupChat, guestAnswers);
+				return;
+			}
+		}
 		if (speech.Active || !settings.Voice.KeepLoaded)
 		{
 			speech.Stop();
@@ -2881,6 +2906,22 @@ public partial class MainWindow : AquilaWindow
 			{
 			}
 			(agent.ExtraInnerState, toldAbout) = MoodInnerState(session.PersonaId, session, turn);
+			agent.UserName = UserNameForCompanions();
+			if (session.PresentGuests.Count > 0)
+			{
+				string groupNote = "";
+				try
+				{
+					Relationships.Reload();
+					groupNote = AquilaLocal.Companion.Group.GroupChat.HostNote(session.PersonaName, agent.UserName, session.PresentGuests, Relationships, session.PersonaId);
+				}
+				catch (AquilaLocal.Companion.PersonaConfigException ex)
+				{
+					Notice(ex.Message);
+					groupNote = AquilaLocal.Companion.Group.GroupChat.HostNote(session.PersonaName, agent.UserName, session.PresentGuests, null, session.PersonaId);
+				}
+				agent.ExtraInnerState = (agent.ExtraInnerState + "\n" + groupNote).Trim();
+			}
 		}
 		if (settings.Pictures.Enabled && !quiet)
 		{
@@ -3025,6 +3066,10 @@ public partial class MainWindow : AquilaWindow
 			Composer.Focus();
 		}
 		await SendQueuedSpokenAsync();
+		if (session.IsCompanion && session.PresentGuests.Count > 0)
+		{
+			await AfterGroupReplyAsync(session, turn);
+		}
 	}
 
 	private void RenderLive(bool final)

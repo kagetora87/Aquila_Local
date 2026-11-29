@@ -137,8 +137,8 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 			turn.PersonalityId = "persona:" + session.PersonaId;
 			turn.PersonalityName = session.PersonaName;
 			turn.InnerState = "[Now: " + DateTime.Now.ToString("dddd d MMMM yyyy, h:mm tt") + "]\n" + LocationLine(session) + prepared.InnerState;
-			string balance = AquilaLocal.Companion.ConversationBalance.Cue(session.Turns.Where((Turn t) => t != turn && t.Status == "complete" && !t.Unprompted).TakeLast(AquilaLocal.Companion.ConversationBalance.Window).Select((Turn t) => t.Answer).ToList());
-			Turn? previous = session.Turns.LastOrDefault((Turn t) => t != turn && t.Status == "complete");
+			string balance = AquilaLocal.Companion.ConversationBalance.Cue(session.Turns.Where((Turn t) => t != turn && t.Status == "complete" && !t.Unprompted && !t.ByGuest).TakeLast(AquilaLocal.Companion.ConversationBalance.Window).Select((Turn t) => t.Answer).ToList());
+			Turn? previous = session.Turns.LastOrDefault((Turn t) => t != turn && t.Status == "complete" && !t.ByGuest);
 			if (previous != null && Companion != null)
 			{
 				try
@@ -369,13 +369,23 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 			Log(turn, "Omitted earlier history to bound the request size. Saved history is unchanged.");
 		}
 		recent.Reverse();
+		// Group chats: what the people you invited said (and what you said to them) isn't her own conversation turn,
+		// so it's put in front of the next message she answers, labelled with who said it.
+		List<Turn> carried = new List<Turn>();
 		foreach (Turn item in recent)
 		{
+			if (persona && item.ByGuest)
+			{
+				carried.Add(item);
+				continue;
+			}
 			// Her own openings have no message from you: their context says what prompted them.
-			messages.Add(Attachments.UserMessage(item, withContext: !persona || item.Unprompted));
+			JsonObject said = Attachments.UserMessage(item, withContext: !persona || item.Unprompted);
+			messages.Add(WithCarry(said, carried, session));
+			carried.Clear();
 			messages.Add(Message("assistant", persona ? WithMood(item) : item.Answer));
 		}
-		messages.Add(persona ? WithInnerState(Attachments.UserMessage(turn), turn.InnerState) : Attachments.UserMessage(turn));
+		messages.Add(persona ? WithInnerState(WithCarry(Attachments.UserMessage(turn), carried, session), turn.InnerState) : Attachments.UserMessage(turn));
 		int oldPairs = recent.Count;
 		int toolCount = 0;
 		// Tools she uses once per reply (a reaction, an outfit, a place, a picture) are taken away once used, a
@@ -973,6 +983,31 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 		}
 		string why = turn.MoodWhy.Replace("\"", "'");
 		return turn.Answer + "\n<mood strength=\"" + turn.MoodStrength.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + "\" why=\"" + why + "\">" + turn.Mood + "</mood>";
+	}
+
+	/// <summary>Your name as the companions know it (from About you), for labelling group chats.</summary>
+	public string UserName { get; set; } = "You";
+
+	private JsonObject WithCarry(JsonObject message, List<Turn> carried, ChatSession session)
+	{
+		if (carried.Count == 0)
+		{
+			return message;
+		}
+		string carry = AquilaLocal.Companion.Group.GroupChat.HostCarry(GroupTurns.Lines(carried, session.PersonaId, session.PersonaName, UserName), session.PersonaId);
+		if (carry.Length == 0)
+		{
+			return message;
+		}
+		if (message["content"] is JsonArray parts)
+		{
+			parts.Insert(0, new JsonObject { ["type"] = "text", ["text"] = carry });
+		}
+		else
+		{
+			message["content"] = carry + message["content"]?.GetValue<string>();
+		}
+		return message;
 	}
 
 	/// <summary>Set by the window before a persona reply: her mood coming in, and anything she's waiting to tell you.</summary>

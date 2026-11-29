@@ -214,8 +214,9 @@ public partial class MainWindow
 			return;
 		}
 		Turn? last = chat.Turns.LastOrDefault();
-		if (last == null || last.Status != "complete" || last.AnsweredAt == null || last.ReadAt == null)
+		if (last == null || last.Status != "complete" || last.AnsweredAt == null || last.ReadAt == null || last.ByGuest || chat.PresentGuests.Count > 0)
 		{
+			// Someone else is in the room: she doesn't chase you for an answer.
 			return;
 		}
 		int followUps = Enumerable.Reverse(chat.Turns).TakeWhile((Turn t) => t.FollowUp).Count();

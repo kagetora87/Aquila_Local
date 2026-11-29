@@ -1,0 +1,71 @@
+using AquilaLocal.Companion.Group;
+using Xunit;
+
+namespace AquilaLocal.Companion.Tests;
+
+public class GroupChatTests
+{
+    [Fact]
+    public void Relationships_are_one_way_with_a_shared_label()
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".json");
+        var book = new RelationshipBook(path);
+        book.Set("kayla", "vicki", 7, "best friend", DateTimeOffset.Now);
+        book.Set("vicki", "kayla", -3, "best friend", DateTimeOffset.Now);
+        book.Save();
+        var again = new RelationshipBook(path);
+        Assert.Equal(7, again.ScoreOf("kayla", "vicki"));
+        Assert.Equal(-3, again.ScoreOf("vicki", "kayla"));
+        Assert.Equal("best friend", again.LabelOf("vicki", "kayla"));
+        string ties = again.Render("kayla", "Kayla", new[] { ("vicki", "Vicki"), ("user", "Ru") });
+        Assert.Contains("Vicki (best friend): Kayla is very fond of Vicki (+7/10)", ties);
+        Assert.Contains("Vicki seems to dislike Kayla (-3/10)", ties);
+        Assert.DoesNotContain("Ru", ties);
+        File.Delete(path);
+    }
+
+    [Fact]
+    public void Scores_are_clamped()
+    {
+        var book = new RelationshipBook(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".json"));
+        book.Set("a", "b", 40, "", DateTimeOffset.Now);
+        Assert.Equal(10, book.ScoreOf("a", "b"));
+        Assert.Equal("adores", RelationshipBook.Feeling(10));
+        Assert.Equal("can't stand", RelationshipBook.Feeling(-10));
+    }
+
+    [Fact]
+    public void Others_thoughts_are_hidden_but_your_own_and_the_users_are_kept()
+    {
+        var lines = new[]
+        {
+            new GroupLine("user", "Ru", "Hi <thought>nervous</thought>"),
+            new GroupLine("vicki", "Vicki", "Hey <thought>secret</thought><mood strength=\"5\" why=\"x\">calm</mood>"),
+            new GroupLine("kayla", "Kayla", "", GroupLine.Arrived),
+        };
+        string t = GroupChat.Transcript(lines, "kayla");
+        Assert.Contains("nervous", t);
+        Assert.DoesNotContain("secret", t);
+        Assert.DoesNotContain("mood", t);
+        Assert.Contains("[Kayla arrives]", t);
+    }
+
+    [Fact]
+    public void Narrator_notes_reach_only_the_host()
+    {
+        var guest = new ChatGuest { PersonaId = "kayla", Name = "Kayla", Knows = "invited for movie night", NarratorNotes = "her ex is outside" };
+        string host = GroupChat.HostNote("Vicki", "Ru", new[] { guest }, null, "vicki");
+        Assert.Contains("her ex is outside", host);
+        Assert.Contains("movie night", host);
+        string brief = GroupChat.GuestBrief(guest, "Vicki", "Ru", "", "");
+        Assert.DoesNotContain("her ex", brief);
+        Assert.Contains("movie night", brief);
+    }
+
+    [Theory]
+    [InlineData("(quiet)", true)]
+    [InlineData("  (Quiet) ", true)]
+    [InlineData("<mood strength=\"3\" why=\"x\">calm</mood>", true)]
+    [InlineData("Quiet down, you two!", false)]
+    public void Quiet_is_detected(string reply, bool quiet) => Assert.Equal(quiet, GroupChat.IsQuiet(reply));
+}
