@@ -146,7 +146,7 @@ public partial class MainWindow
 		string extra;
 		try
 		{
-			extra = MoodMarkup.TurnLine(companion.Moods.Current(personaId), now);
+			extra = MoodMarkup.TurnLine(companion.Moods.Current(personaId), now, companion.Moods.Streak(personaId));
 		}
 		catch (PersonaConfigException ex)
 		{

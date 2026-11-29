@@ -42,22 +42,30 @@ public static class MoodMarkup
         "bored, restless, distracted, sleepy, drained, wistful, nostalgic, melancholy, lonely, homesick, vulnerable, shy, flustered, embarrassed, insecure, jealous, " +
         "nervous, anxious, overwhelmed, uneasy, wary, guarded, frustrated, irritated, grumpy, sulky, indignant, hurt, disappointed, bittersweet, conflicted, aroused, needy, smug, defiant (or any other word that fits better). " +
         "Say what you actually feel, in its own shade; a slight change of feeling deserves a new word. " +
-        "strength is 1 to 10; why is under 12 words, in your own voice. Moods shift gradually: keep the same one or move a little unless something really moves you. " +
+        "strength is 1 to 10: most moments sit around 4 to 7, and 9 or 10 are rare peaks that fade soon after. why is under 12 words, in your own voice. " +
+        "Moods carry from moment to moment, but they move with what's happening: when the moment changes (a new activity, a quieter beat, a tease, a worry, waking up, winding down), your feeling changes with it. Keep the same word only when it still fits exactly. " +
         "about: one to three short words for the parts of your own inner world this reply touched (like loneliness, wanting, work, your past), or empty when it was simply about the moment. " +
         "reading: your quick guess, under 12 words, at how they're feeling and what they want from you right now. " +
         "Nobody sees the tag; never mention it or your mood rating.";
 
     /// <summary>The short line on the current message: how she's feeling coming in, and the reminder.</summary>
-    public static string TurnLine(MoodState? current, DateTimeOffset now)
+    public static string TurnLine(MoodState? current, DateTimeOffset now, int streak = 0)
     {
         if (current == null)
         {
             return "[End this reply with your <mood> tag.]";
         }
         double strength = MoodRules.Decayed(current, now);
-        return "[Your mood coming into this: " + current.Word + ", " + strength.ToString("0", CultureInfo.InvariantCulture) + "/10" +
-            (current.Why.Length > 0 ? " (" + current.Why + ")" : "") + ". End this reply with your <mood> tag.]";
+        return "[How you were feeling a moment ago: " + current.Word + ", " + strength.ToString("0", CultureInfo.InvariantCulture) + "/10" +
+            (current.Why.Length > 0 ? " (" + current.Why + ")" : "") + ". That's where you start, not where you have to stay: let this moment decide your <mood> tag at the end of the reply." +
+            StreakNote(current.Word, streak) + "]";
     }
+
+    /// <summary>After a few moments with the same word, a nudge to look again at how she really feels now.</summary>
+    public static string StreakNote(string word, int streak) =>
+        streak >= MoodRules.StaleStreak
+            ? " You've been \"" + word + "\" for " + streak + " moments in a row; feelings rarely hold that still, so look for the word that fits right now (it may be close to it, or quite different)."
+            : "";
 
     /// <summary>The last mood tag in a reply, or null when she didn't write one.</summary>
     public static MoodState? Read(string reply, DateTimeOffset at, string source = MoodSources.Chat)
@@ -183,6 +191,9 @@ public static class MoodRules
     /// <summary>Where a mood settles back to (a calm baseline).</summary>
     public const double Baseline = 3;
 
+    /// <summary>This many moods in a row with the same word gets her a nudge to look again.</summary>
+    public const int StaleStreak = 3;
+
     /// <summary>How fast a mood fades toward the baseline, in points per hour.</summary>
     public const double FadePerHour = 0.5;
 
@@ -281,6 +292,42 @@ public sealed class MoodLog
         {
             throw new PersonaConfigException($"The last line of {path} is damaged ({ex.Message}). Fix or remove that line.", ex);
         }
+    }
+
+    /// <summary>How many of her latest moods in a row have the same word as the last one (0 before her first).</summary>
+    public int Streak(string personaId)
+    {
+        string path = PathOf(personaId);
+        List<string> lines;
+        lock (gate)
+        {
+            if (!File.Exists(path))
+            {
+                return 0;
+            }
+            lines = File.ReadLines(path).Where(l => l.Trim().Length > 0).TakeLast(30).ToList();
+        }
+        string? word = null;
+        int count = 0;
+        foreach (string line in Enumerable.Reverse(lines))
+        {
+            MoodState? m;
+            try
+            {
+                m = JsonSerializer.Deserialize<MoodState>(line, Json);
+            }
+            catch (JsonException)
+            {
+                break;
+            }
+            if (m == null || (word != null && !string.Equals(m.Word, word, StringComparison.OrdinalIgnoreCase)))
+            {
+                break;
+            }
+            word ??= m.Word;
+            count++;
+        }
+        return count;
     }
 
     /// <summary>Sets her mood if the rules let it change. Returns the mood she has afterwards.</summary>

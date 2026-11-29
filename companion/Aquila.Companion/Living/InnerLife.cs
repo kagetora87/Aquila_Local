@@ -402,7 +402,7 @@ public static class InnerLifePrompt
         sb.Append('\n').Append(Braces(input.DriveBlock.Trim())).Append('\n');
         if (input.Mood.Trim().Length > 0)
         {
-            sb.Append("{P} mood right now: ").Append(Braces(input.Mood.Trim())).Append('\n');
+            sb.Append("{P} mood before this (where {s} starts; this moment can change it): ").Append(Braces(input.Mood.Trim())).Append('\n');
         }
         List<Exchange> said = input.Recent.Where(e => !InnerLife.IsThought(e)).ToList();
         if (said.Count > 0)

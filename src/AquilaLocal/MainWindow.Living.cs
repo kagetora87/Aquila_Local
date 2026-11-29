@@ -433,7 +433,7 @@ public partial class MainWindow
 			List<JournalEntry> history = Journal.Read(personaId);
 			DateTimeOffset lastTalk = runtime.Store.LastInteraction;
 			MoodState? moodNow = companion.Moods.Current(personaId);
-			string moodText = moodNow == null ? "" : moodNow.Word + ", " + MoodRules.Decayed(moodNow, now).ToString("0") + "/10" + (moodNow.Why.Length > 0 ? " (" + moodNow.Why + ")" : "");
+			string moodText = moodNow == null ? "" : moodNow.Word + ", " + MoodRules.Decayed(moodNow, now).ToString("0") + "/10" + (moodNow.Why.Length > 0 ? " (" + moodNow.Why + ")" : "") + MoodMarkup.StreakNote(moodNow.Word, companion.Moods.Streak(personaId));
 			InnerLifeInput input = new InnerLifeInput(
 				name,
 				config.PersonalitySheet,
@@ -742,7 +742,7 @@ public partial class MainWindow
 			messages.Add(new JsonObject { ["role"] = "user", ["content"] = t.Unprompted ? t.Context : t.User });
 			messages.Add(new JsonObject { ["role"] = "assistant", ["content"] = t.Answer });
 		}
-		string moodLine = MoodMarkup.TurnLine(companion.Moods.Current(personaId), now);
+		string moodLine = MoodMarkup.TurnLine(companion.Moods.Current(personaId), now, companion.Moods.Streak(personaId));
 		messages.Add(new JsonObject { ["role"] = "user", ["content"] = context.InnerState + "\n" + moodLine + "\n\n" + (cue ?? InnerLifePrompt.ReachOutCue(thought, now, sinceTheyWrote)) });
 		JsonObject payload = new JsonObject
 		{
