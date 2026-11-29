@@ -190,7 +190,43 @@ public sealed class MarkupComposer : RichTextBox
 	/// <summary>Whether what you type next is speech, a thought or an action.</summary>
 	public MarkupKind Mode => mode;
 
-	public bool IsEmpty => Text.Length == 0;
+	public bool IsEmpty => !HasText;
+
+	/// <summary>Whether anything is typed: a quick look, without rebuilding the message (this runs on every key).</summary>
+	public bool HasText
+	{
+		get
+		{
+			foreach (Block block in Document.Blocks)
+			{
+				if (block is Paragraph p && HasRunText(p.Inlines))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+	}
+
+	private static bool HasRunText(InlineCollection inlines)
+	{
+		foreach (Inline inline in inlines)
+		{
+			if (inline is Run r && r.Text.Length > 0)
+			{
+				return true;
+			}
+			if (inline is Span span && HasRunText(span.Inlines))
+			{
+				return true;
+			}
+			if (inline is InlineUIContainer)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
 
 	/// <summary>The message, with thoughts and actions written as tags.</summary>
 	public string Text

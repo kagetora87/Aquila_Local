@@ -47,7 +47,11 @@ public static class ChatSampling
 			double already = (double?)payload["dry_multiplier"] ?? 0.0;
 			payload["dry_multiplier"] = System.Math.Max(already, strong ? 1.0 : 0.6);
 			payload["dry_base"] = 1.75;
-			payload["dry_allowed_length"] = strong ? 2 : 3;
+			payload["dry_allowed_length"] = strong ? 3 : 4;
+			// Tags (<action>, </thought>), sentence endings and line breaks are meant to repeat: they break up the
+			// matching, so the penalty only falls on repeated wording. Without these it pushed the model into
+			// "</saction>", dropped full stops and odd spellings to avoid repeating its own markup.
+			payload["dry_sequence_breakers"] = new JsonArray("\n", ":", "\"", "*", "<", ">", "/", ".", ",", "!", "?", "…");
 			// The whole conversation: the server takes a token count here, not -1.
 			payload["dry_penalty_last_n"] = System.Math.Max(4096, contextTokens);
 			payload["repeat_penalty"] = 1.0;

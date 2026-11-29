@@ -343,6 +343,33 @@ public partial class MainWindow
 		store.SaveChat(session);
 		AddArrivalNote(gone);
 		RefreshGuests();
+		// On the way out they go over what happened while they were here and keep what matters.
+		try
+		{
+			CompanionRuntime runtime = companion.Open(g.PersonaId);
+			pendingCompanion = AfterPending(pendingCompanion, () => SummarizeCompanionAsync(session, gone, runtime, notesOnly: true, who: g.Name));
+		}
+		catch (PersonaConfigException ex)
+		{
+			Notice(g.Name + " couldn't go over what happened before leaving: " + ex.Message);
+		}
+	}
+
+	/// <summary>Runs memory work after whatever memory work is already going, one at a time on the second slot.</summary>
+	private static async Task AfterPending(Task? before, Func<Task> next)
+	{
+		if (before != null)
+		{
+			try
+			{
+				await before;
+			}
+			catch (Exception)
+			{
+				// Its own failure was already reported.
+			}
+		}
+		await next();
 	}
 
 	/// <summary>"Kayla joined the chat" / "Kayla left", centred between the messages.</summary>
@@ -571,6 +598,9 @@ public partial class MainWindow
 			await engine.StartAsync(settings, ct);
 			int contextLimit = Math.Min(settings.Context, engine.SlotContext ?? settings.Context);
 			int replyLimit = Math.Clamp(contextLimit / 8, 384, 1536);
+			// They think first, like the main companion does (shown in the reply's Thinking section).
+			bool thinking = settings.Thinking;
+			int thinkLimit = thinking ? 2600 : 0;
 			CompanionRuntime runtime = companion.Open(guest.PersonaId);
 			runtime.AboutUser = companion.LoadAboutYou().Render();
 			string gesturePrompt = GesturePromptFor(guest.PersonaId);
@@ -614,7 +644,7 @@ public partial class MainWindow
 			string brief = GroupChat.GuestBrief(guest, session.PersonaName, userName, ties, session.Location);
 			string privatePart = brief + "\n[Private to you, " + guest.Name + ". Nobody else here sees this.]\n[Now: " + DateTime.Now.ToString("dddd d MMMM yyyy, h:mm tt") + "]\n" + prepared.InnerState + (prepared.RecalledText.Length > 0 ? "\n\n" + prepared.RecalledText : "") + "\nThere are no tools here: just speak and act." + (gesturePrompt.Length > 0 ? "\n[Avatar: if you visibly do something that's on your animation list in this reply, put its <gesture>name</gesture> where you do it, in the reply itself.]" : "") + "\n[End private]";
 			string cue = cueOverride ?? GroupChat.GuestCue(guest.Name, others.Select(((string Id, string Name) o) => o.Name), arriving, mayStayQuiet);
-			int budgetChars = Math.Max(4000, (contextLimit - replyLimit) * 3 - (prepared.SystemPrompt.Length + privatePart.Length + cue.Length) - 2000);
+			int budgetChars = Math.Max(4000, (contextLimit - replyLimit - thinkLimit) * 3 - (prepared.SystemPrompt.Length + privatePart.Length + cue.Length) - 2000);
 			List<string> rendered = lines.Select((GroupLine l) => GroupChat.Line(l, guest.PersonaId)).ToList();
 			int first = rendered.Count;
 			int used = 0;
@@ -634,8 +664,8 @@ public partial class MainWindow
 					new JsonObject { ["role"] = "user", ["content"] = user }
 				},
 				["stream"] = true,
-				["max_tokens"] = replyLimit,
-				["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false },
+				["max_tokens"] = replyLimit + thinkLimit,
+				["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = thinking },
 				["id_slot"] = 1,
 				["cache_prompt"] = true
 			};
@@ -667,7 +697,15 @@ public partial class MainWindow
 					{
 						throw new IOException("The model refused the request: " + error.ToJsonString());
 					}
-					string? piece = node?["choices"]?.AsArray().FirstOrDefault()?["delta"]?["content"]?.GetValue<string>();
+					JsonNode? delta = node?["choices"]?.AsArray().FirstOrDefault()?["delta"];
+					string? thought = (delta?["reasoning_content"] ?? delta?["reasoning"])?.GetValue<string>();
+					if (!string.IsNullOrEmpty(thought))
+					{
+						turn.Reasoning += thought;
+						SafeAvatar(() => gestures?.FeedReasoning(thought));
+						dirtyRender = true;
+					}
+					string? piece = delta?["content"]?.GetValue<string>();
 					if (!string.IsNullOrEmpty(piece))
 					{
 						content.Append(piece);
@@ -723,7 +761,13 @@ public partial class MainWindow
 			spoke = true;
 			store.SaveChat(session);
 			string context = "[In " + session.PersonaName + "'s chat with " + userName + "]\n" + GroupChat.Transcript(lines.TakeLast(6), guest.PersonaId);
-			await Task.Run(() => runtime.Complete(prepared, session.Id + ":with-" + session.PersonaId, turn.Id, context, reply, DateTimeOffset.Now), ct);
+			CompletedTurn done = await Task.Run(() => runtime.Complete(prepared, session.Id + ":with-" + session.PersonaId, turn.Id, context, reply, DateTimeOffset.Now), ct);
+			// Their long-term memory grows on the same schedule as anyone's: quick notes every few messages, a fold when due.
+			if (done.SummaryDue || done.NotesDue)
+			{
+				bool notesOnly = !done.SummaryDue;
+				pendingCompanion = AfterPending(pendingCompanion, () => SummarizeCompanionAsync(session, turn, runtime, notesOnly, guest.Name));
+			}
 			StatusText.Text = "Ready";
 			if (!settings.Voice.Enabled)
 			{

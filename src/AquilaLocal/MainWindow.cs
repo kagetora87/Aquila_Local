@@ -302,13 +302,16 @@ public partial class MainWindow : AquilaWindow
 
 	/// <summary>The composer's text when the avatar last reacted, so clicks and formatting (which also raise
 	/// TextChanged) don't count as typing.</summary>
-	private string lastTypedText = "";
 
 	/// <summary>Typing never changes her animation: whatever she's doing stays on screen, unchanged, until her next reply.
 	/// (Switching to "listening" and back on every pause in typing made her flicker.)</summary>
 	private void ComposerTyping()
 	{
-		lastTypedText = Composer.Text ?? "";
+		// Typing frees the graphics card: a companion thinking in the background stops and tries again later.
+		if (livingRunning && Composer.HasText)
+		{
+			livingCts?.Cancel();
+		}
 	}
 
 	private void AvatarPop_Click(object sender, RoutedEventArgs e)
@@ -2553,8 +2556,9 @@ public partial class MainWindow : AquilaWindow
 	}
 
 	/// <param name="notesOnly">The quick pass every few messages: she notes what's new, nothing is folded.</param>
-	private async Task SummarizeCompanionAsync(ChatSession session, Turn turn, AquilaLocal.Companion.CompanionRuntime runtime, bool notesOnly = false)
+	private async Task SummarizeCompanionAsync(ChatSession session, Turn turn, AquilaLocal.Companion.CompanionRuntime runtime, bool notesOnly = false, string? who = null)
 	{
+		string name = who ?? session.PersonaName;
 		try
 		{
 			AquilaLocal.Companion.Summarizer summarizer = CompanionHost.SummarizerFor(runtime, engine, Math.Min(settings.Context, engine.SlotContext ?? settings.Context));
@@ -2562,13 +2566,13 @@ public partial class MainWindow : AquilaWindow
 			if (result != null && notesOnly)
 			{
 				int n = result.Added + result.Corrected;
-				turn.Activity.Add(session.PersonaName + ": " + (n == 0 ? "looked over the last few messages; nothing new to remember." : n == 1 ? "noted 1 thing to remember from the last few messages." : $"noted {n} things to remember from the last few messages."));
+				turn.Activity.Add(name + ": " + (n == 0 ? "looked over the last few messages; nothing new to remember." : n == 1 ? "noted 1 thing to remember from the last few messages." : $"noted {n} things to remember from the last few messages."));
 				turn.CompanionMemoryIds = result.NewEntryIds.ToList();
 				RefreshNotices(session, turn);
 			}
 			else if (result != null)
 			{
-				turn.Activity.Add($"{session.PersonaName}: folded {result.FoldedExchanges} older exchange(s) into her long-term memory (about {result.Tokens:N0} tokens).");
+				turn.Activity.Add($"{name}: folded {result.FoldedExchanges} older exchange(s) into her long-term memory (about {result.Tokens:N0} tokens).");
 				turn.CompanionMemoryIds = result.NewEntryIds.ToList();
 				RefreshNotices(session, turn);
 			}
@@ -2578,9 +2582,9 @@ public partial class MainWindow : AquilaWindow
 		}
 		catch (Exception ex)
 		{
-			turn.Activity.Add($"{session.PersonaName}'s memory summary failed and will be retried next turn: {ex.Message}");
+			turn.Activity.Add($"{name}'s memory summary failed and will be retried next turn: {ex.Message}");
 			// Fail loud: without this, her long-term memory quietly stops growing.
-			Notice($"{session.PersonaName}'s long-term memory couldn't be updated (it will retry next message): {ex.Message}");
+			Notice($"{name}'s long-term memory couldn't be updated (it will retry next message): {ex.Message}");
 		}
 		try
 		{

@@ -150,7 +150,7 @@ public partial class MainWindow
 
 	private void UpdateSendEnabled()
 	{
-		SendButton.IsEnabled = !busy && !attaching && (Composer.Text.Trim().Length > 0 || pendingAttachments.Count > 0);
+		SendButton.IsEnabled = !busy && !attaching && (Composer.HasText || pendingAttachments.Count > 0);
 	}
 
 	// ---------------- Settings drawer ----------------
