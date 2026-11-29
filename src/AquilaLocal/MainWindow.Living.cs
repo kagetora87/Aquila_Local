@@ -135,7 +135,9 @@ public partial class MainWindow
 		{
 			lastActivity = DateTimeOffset.Now;
 		}
-		if (await MaybeSelfJournalAsync(DateTimeOffset.Now, DateTimeOffset.Now - lastActivity >= TimeSpan.FromMinutes(settings.Living.Policy().IdleMinutes)))
+		bool awayNow = DateTimeOffset.Now - lastActivity >= TimeSpan.FromMinutes(settings.Living.Policy().IdleMinutes);
+		// While your construct is still becoming you, it goes first and the companions wait.
+		if (await MaybeBuildSelfAsync(DateTimeOffset.Now, awayNow) || await MaybeSelfJournalAsync(DateTimeOffset.Now, awayNow))
 		{
 			return;
 		}

@@ -126,7 +126,19 @@ public sealed class PrimeWindow : AquilaWindow
 
 		// Who's who, when it's a conversation.
 		speakers = Speakers();
-		if (speakers.Count >= 2)
+		if (speakers.Count >= 2 && request.Self)
+		{
+			// Your Self Construct becomes you, so only "which one is you" matters; everyone else is your companions.
+			body.Children.Add(Ui.Section("Who's who"));
+			TextBlock selfWho = Ui.Text("This looks like a conversation between " + string.Join(", ", speakers) + ". Tell Aquila which one is you: your Self Construct learns to be that person, and the others are read as your companions.", "Type.Small");
+			selfWho.TextWrapping = TextWrapping.Wrap;
+			body.Children.Add(selfWho);
+			youBox = new ComboBox { ItemsSource = speakers, MinWidth = 220, HorizontalAlignment = HorizontalAlignment.Left };
+			youBox.SelectedItem = speakers.FirstOrDefault((string s) => s.Equals(request.CompanionName.Trim(), StringComparison.OrdinalIgnoreCase) || request.Aliases.Contains(s, StringComparer.OrdinalIgnoreCase)) ?? Guess(speakers).Item1;
+			themBox = null;
+			body.Children.Add(Ui.Field("Which one is you?", youBox));
+		}
+		else if (speakers.Count >= 2)
 		{
 			body.Children.Add(Ui.Section("Who's who"));
 			body.Children.Add(Ui.Text("This looks like a conversation between " + (speakers.Count == 2 ? string.Join(" and ", speakers) : string.Join(", ", speakers.Take(speakers.Count - 1)) + " and " + speakers[^1]) + ". Tell Aquila which one is you" + (speakers.Count > 2 ? " and which one becomes your companion; the others are read as other people in the story." : "."), "Type.Small"));
@@ -244,9 +256,18 @@ public sealed class PrimeWindow : AquilaWindow
 			ExistingSheet = request.ExistingSheet,
 			Notes = request.Notes,
 			Drives = request.Drives,
-			KnownMemories = request.KnownMemories
+			KnownMemories = request.KnownMemories,
+			Self = request.Self,
+			Aliases = request.Aliases
 		};
-		if (youBox?.SelectedItem is string you && themBox?.SelectedItem is string them && you != them)
+		if (request.Self)
+		{
+			if (youBox?.SelectedItem is string me)
+			{
+				r.CompanionSpeaker = me;
+			}
+		}
+		else if (youBox?.SelectedItem is string you && themBox?.SelectedItem is string them && you != them)
 		{
 			r.UserSpeaker = you;
 			r.CompanionSpeaker = them;
@@ -325,7 +346,9 @@ public sealed class PrimeWindow : AquilaWindow
 	}
 
 	/// <summary>Chat exports (.json, .jsonl) become a plain "You: … / Them: …" conversation; other files are read as text.</summary>
-	private string ReadFile(string path)
+	private string ReadFile(string path) => ReadFile(path, request.CompanionName.Trim().Length > 0 ? "Them" : "AI");
+
+	internal static string ReadFile(string path, string them)
 	{
 		string ext = Path.GetExtension(path).ToLowerInvariant();
 		if (ext == ".pdf")
@@ -352,7 +375,6 @@ public sealed class PrimeWindow : AquilaWindow
 			return SourceText.Read(path);
 		}
 		List<ImportedChat> chats = ChatImporter.Read(path);
-		string them = request.CompanionName.Trim().Length > 0 ? "Them" : "AI";
 		StringBuilder sb = new StringBuilder();
 		foreach (ImportedChat chat in chats)
 		{

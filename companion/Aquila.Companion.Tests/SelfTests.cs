@@ -1,4 +1,5 @@
 using AquilaLocal.Companion.Group;
+using AquilaLocal.Companion.Priming;
 using AquilaLocal.Companion.Self;
 using Xunit;
 
@@ -78,5 +79,44 @@ public class SelfTests
         var again = new SelfJournal(j.Path);
         Assert.Equal(2, again.All.Count);
         Assert.Equal("c", again.Newest()[0].Text);
+    }
+
+    private sealed class Capture : ITextGenerator
+    {
+        public List<string> Systems { get; } = new();
+
+        public Task<string> GenerateJsonAsync(string system, string user, int maxTokens, CancellationToken ct)
+        {
+            Systems.Add(system);
+            return Task.FromResult("{\"traits\":[\"calm\"]}");
+        }
+    }
+
+    [Fact]
+    public async Task Building_the_construct_learns_you_not_the_companion()
+    {
+        var gen = new Capture();
+        var request = new PrimeRequest
+        {
+            Self = true,
+            CompanionName = "Ru",
+            CompanionSpeaker = "Ru",
+            Aliases = new List<string> { "You" },
+            Sources = new List<PrimeSource> { new("chat", "Ru: hey Mae\nMae: hi Ru!\nRu: lunch?\nMae: yes") }
+        };
+        var primer = new Primer(gen);
+        Assert.Equal(1, primer.PartsFor(request));
+        string notes = await primer.ReadPartAsync(request, 0, CancellationToken.None);
+        Assert.Contains("calm", notes);
+        Assert.Contains("it is the user themself, Ru", gen.Systems[0]);
+        Assert.Contains("(Mae) are Ru's companions", gen.Systems[0]);
+    }
+
+    [Fact]
+    public void Chat_snapshots_label_you_by_name()
+    {
+        string text = SelfBuild.ChatText("My chat with Mae", new[] { new SelfLine(Noon, "Ru", "hi"), new SelfLine(Noon, "Mae", "hey") });
+        Assert.Contains("Ru: hi\nMae: hey", text);
+        Assert.Equal("002 Chat with Mae.txt", SelfBuild.FileName(2, "Chat with Mae"));
     }
 }

@@ -34,6 +34,15 @@ public sealed class PrimeRequest
 
     /// <summary>Her active long-term memory, so nothing she already knows is suggested again.</summary>
     public List<string> KnownMemories { get; set; } = new();
+
+    /// <summary>
+    /// Building the user's Self Construct: <see cref="CompanionSpeaker"/> is the user themself (the person the
+    /// construct becomes), and every other speaker is one of the user's companions.
+    /// </summary>
+    public bool Self { get; set; }
+
+    /// <summary>Other names the user goes by in the sources (Self Construct only).</summary>
+    public List<string> Aliases { get; set; } = new();
 }
 
 /// <summary>A suggested change to one of her drives: where it should start and how much it should matter.</summary>
@@ -138,6 +147,22 @@ public sealed class Primer(ITextGenerator generator)
             progress?.Report(parts.Count == 1 ? "Reading it…" : $"Reading part {i + 1} of {parts.Count}…");
             notes.Add(await NotesAsync(request, parts[i].Source, parts[i].Text, i + 1, parts.Count, ct));
         }
+        PrimeProposal proposal = await FinishAsync(request, notes, progress, ct);
+        proposal.PartsRead = parts.Count;
+        return proposal;
+    }
+
+    /// <summary>Reads one part (0-based) on its own, so a long read can be done a part at a time and picked up later.</summary>
+    public Task<string> ReadPartAsync(PrimeRequest request, int index, CancellationToken ct)
+    {
+        List<(string Source, string Text)> parts = Parts(request);
+        return NotesAsync(request, parts[index].Source, parts[index].Text, index + 1, parts.Count, ct);
+    }
+
+    /// <summary>Puts the notes from every part together into the profile.</summary>
+    public async Task<PrimeProposal> FinishAsync(PrimeRequest request, List<string> notes, IProgress<string>? progress, CancellationToken ct)
+    {
+        notes = notes.ToList();
         // Many parts make many notes: fold them together until they fit one request.
         while (notes.Count > 1 && notes.Sum(n => n.Length + 40) > MaxPartChars)
         {
@@ -170,7 +195,7 @@ public sealed class Primer(ITextGenerator generator)
         }
         progress?.Report("Writing the personality, drives and memories…");
         PrimeProposal proposal = await DraftAsync(request, notes, ct);
-        proposal.PartsRead = parts.Count;
+        proposal.PartsRead = notes.Count;
         return proposal;
     }
 
@@ -178,6 +203,10 @@ public sealed class Primer(ITextGenerator generator)
 
     private static string Who(PrimeRequest r)
     {
+        if (r.Self)
+        {
+            return SelfWho(r);
+        }
         string name = r.CompanionName.Trim().Length > 0 ? r.CompanionName.Trim() : "the companion";
         var sb = new StringBuilder();
         sb.Append($"The companion is {name} ({Genders.Subject(r.Gender)}/{Genders.Object(r.Gender)}), an adult. ");
@@ -202,6 +231,37 @@ public sealed class Primer(ITextGenerator generator)
         {
             sb.Append($"The user is called {user}. ");
         }
+        return sb.ToString();
+    }
+
+    /// <summary>For the Self Construct, the "companion" being learned is the user: a digital copy of them.</summary>
+    private static string SelfWho(PrimeRequest r)
+    {
+        string name = r.CompanionName.Trim().Length > 0 ? r.CompanionName.Trim() : "the user";
+        var labels = new List<string>();
+        if (r.CompanionSpeaker.Length > 0)
+        {
+            labels.Add(r.CompanionSpeaker);
+        }
+        labels.AddRange(r.Aliases.Where(a => a.Trim().Length > 0).Select(a => a.Trim()));
+        labels = labels.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var sb = new StringBuilder();
+        sb.Append($"IMPORTANT: this time the \"companion\" you are learning is not a character the user talks to: it is the user themself, {name} ({Genders.Subject(r.Gender)}/{Genders.Object(r.Gender)}), an adult, ");
+        sb.Append($"for {name}'s Self Construct, a digital copy of {name} that will think, feel and write the way {name} does. ");
+        if (labels.Count > 0)
+        {
+            sb.Append($"In the sources, {name} is the speaker labelled {string.Join(" or ", labels.Select(l => "\"" + l + "\""))}: learn from what {name} says and does. ");
+        }
+        List<string> others = r.Sources.SelectMany(x => SourceText.Speakers(x.Text))
+            .Where(x => !labels.Contains(x, StringComparer.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (others.Count > 0)
+        {
+            sb.Append($"The other speakers ({string.Join(", ", others)}) are {name}'s companions or other people in {name}'s life: never describe them as {name}, and keep their words theirs. ");
+        }
+        sb.Append($"Wherever the instructions say \"the companion\", that means {name}; \"the user\" also means {name}. ");
+        sb.Append($"\"relationship\" and the relationship parts of the sheet: how {name} relates to each of those companions. Memories: {name}'s own, in the first person (\"I…\"), naming the companions. ");
+        sb.Append($"Samples and writing style: {name}'s own messages only. ");
         return sb.ToString();
     }
 

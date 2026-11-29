@@ -302,3 +302,88 @@ public static class SelfPrompt
         return null;
     }
 }
+
+/// <summary>
+/// The construct building itself in the background: it reads your chats and files a part at a time while you're
+/// away (before the companions' thoughts, dreams and talks), then writes its own personality, drives and memories.
+/// Kept in Data\living\self\build.json so a build picks up where it stopped.
+/// </summary>
+public sealed class SelfBuild
+{
+    public const string Reading = "reading";
+    public const string Done = "done";
+    public const string Failed = "failed";
+
+    public string State { get; set; } = Reading;
+    /// <summary>Your label in the chats and files ("Ru"), and other names you go by.</summary>
+    public string Speaker { get; set; } = "";
+    public List<string> Aliases { get; set; } = new();
+    /// <summary>What you wrote about yourself in the six steps.</summary>
+    public string Notes { get; set; } = "";
+    /// <summary>The text files it reads (snapshots of your chats and the files you chose).</summary>
+    public List<string> Sources { get; set; } = new();
+    public int Total { get; set; }
+    /// <summary>Notes from each part read so far, in order.</summary>
+    public List<string> PartNotes { get; set; } = new();
+    public DateTimeOffset Started { get; set; }
+    public DateTimeOffset? Finished { get; set; }
+    public string Problem { get; set; } = "";
+    public int Failures { get; set; }
+    /// <summary>You asked it not to wait until you're away.</summary>
+    public bool Eager { get; set; }
+
+    public bool Active => State == Reading;
+
+    private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
+
+    public static SelfBuild? Load(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+        try
+        {
+            return JsonSerializer.Deserialize<SelfBuild>(File.ReadAllText(path));
+        }
+        catch (JsonException ex)
+        {
+            throw new PersonaConfigException("The Self Construct's build file (" + path + ") isn't valid: " + ex.Message, ex);
+        }
+    }
+
+    public void Save(string path)
+    {
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path))!);
+        string tmp = path + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(this, Options));
+        File.Move(tmp, path, overwrite: true);
+    }
+
+    /// <summary>"Ru: hi" lines for a chat, labelling you with your own name so it knows which side is you.</summary>
+    public static string ChatText(string title, IEnumerable<SelfLine> lines)
+    {
+        var sb = new StringBuilder();
+        sb.Append("--- ").Append(title).Append(" ---\n");
+        foreach (SelfLine l in lines)
+        {
+            string text = (l.Text ?? "").Replace("\r", "").Trim();
+            if (text.Length > 0)
+            {
+                sb.Append(l.Who).Append(": ").Append(text).Append('\n');
+            }
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>A safe file name for a source snapshot.</summary>
+    public static string FileName(int index, string name)
+    {
+        string clean = new string((name ?? "").Select(c => char.IsLetterOrDigit(c) || c == ' ' || c == '-' ? c : '_').ToArray()).Trim();
+        if (clean.Length > 40)
+        {
+            clean = clean[..40].Trim();
+        }
+        return index.ToString("000", CultureInfo.InvariantCulture) + " " + (clean.Length > 0 ? clean : "source") + ".txt";
+    }
+}

@@ -171,6 +171,22 @@ public sealed class PersonaRegistry
         return true;
     }
 
+    /// <summary>Takes a persona out of the registry. Her files are left where they are.</summary>
+    public bool Unregister(string id)
+    {
+        RegistryManifest m = Load();
+        if (m.Personas.RemoveAll(p => p.Id == id) == 0)
+        {
+            return false;
+        }
+        if (m.Active == id)
+        {
+            m.Active = m.Companions.FirstOrDefault()?.Id ?? "";
+        }
+        Save(m);
+        return true;
+    }
+
     public void SetActive(string id)
     {
         RegistryManifest m = Load();

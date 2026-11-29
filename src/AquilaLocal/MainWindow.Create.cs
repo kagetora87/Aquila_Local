@@ -39,6 +39,10 @@ public partial class MainWindow
 		createStep = 1;
 		createdId = "";
 		createStatusText = "";
+		selfLearnFiles.Clear();
+		selfLearnSpeaker = "";
+		selfLearnAliases = "";
+		selfLearnChats = true;
 	}
 
 	private int createStep = 1;
@@ -528,6 +532,10 @@ public partial class MainWindow
 		// Below: drives.
 		StackPanel all = new StackPanel();
 		all.Children.Add(PrimeBanner());
+		if (creatingSelf)
+		{
+			all.Children.Add(SelfLearnPanel());
+		}
 		all.Children.Add(columns);
 		all.Children.Add(Ui.Section("Drives", 28));
 		TextBlock drivesHint = Ui.Text("What moves " + Genders.Object(draft.Gender) + ". Every companion starts with these five; change the numbers, rename them, or add your own, just like in Companions settings.", "Type.Small");
@@ -587,7 +595,9 @@ public partial class MainWindow
 			CompanionName = draft.Name.Trim(),
 			Gender = draft.Gender.Length > 0 ? draft.Gender : Genders.Female,
 			Drives = draft.Drives,
-			Notes = draft.Personality.Trim()
+			Notes = draft.Personality.Trim(),
+			Self = creatingSelf,
+			Aliases = creatingSelf ? SelfAliases() : new List<string>()
 		};
 		PrimeWindow window = new PrimeWindow(PrimeKitNow(), request, existing: false, memoryCap: new MemorySettings().SummaryTokenCap, memoryUsed: 0) { Owner = this };
 		if (window.ShowDialog() != true || window.Result == null)
@@ -939,6 +949,11 @@ public partial class MainWindow
 			creatingSelf = false;
 			createdId = "";
 			EnsureRealities();
+			string? building = StartSelfBuild(config);
+			if (building != null)
+			{
+				warnings.Add(building);
+			}
 			if (warnings.Count > 0)
 			{
 				Notice(string.Join(" ", warnings));

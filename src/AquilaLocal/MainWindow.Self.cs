@@ -35,7 +35,7 @@ public partial class MainWindow
 	private SelfJournal SelfJournal => selfJournal ??= new SelfJournal(Path.Combine(companion.LivingRoot, "self", "journal.json"));
 
 	/// <summary>Whether the construct exists and is set up.</summary>
-	private bool SelfReady
+	private bool SelfExists
 	{
 		get
 		{
@@ -49,6 +49,9 @@ public partial class MainWindow
 			}
 		}
 	}
+
+	/// <summary>It exists and has manifested (isn't still building itself).</summary>
+	private bool SelfReady => SelfExists && CurrentSelfBuild()?.Active != true;
 
 	private static bool IsSelf(string personaId) => personaId == SelfConstruct.Id;
 
@@ -110,7 +113,12 @@ public partial class MainWindow
 	private FrameworkElement SelfPage()
 	{
 		DockPanel page = Page("Self Construct", "Your digital self. It learns how you think from your chats, answers for you when you ask, keeps a journal of your days, and talks with you honestly in its inner universe.", null);
-		if (!SelfReady)
+		if (SelfExists && CurrentSelfBuild() is SelfBuild { Active: true } building)
+		{
+			page.Children.Add(SelfBuildingPanel(building));
+			return page;
+		}
+		if (!SelfExists)
 		{
 			StackPanel make = new StackPanel { HorizontalAlignment = HorizontalAlignment.Left, MaxWidth = 640 };
 			TextBlock about = Ui.Text("You don't have a Self Construct yet. You make it the same way as a companion, in six steps, but describing yourself. It never thinks, dreams or meets the companions on its own, and it never flirts with you.", "Type.Body");
@@ -164,6 +172,9 @@ public partial class MainWindow
 			OpenCompanions(SelfConstruct.Id, null);
 			RefreshPage();
 		}));
+		Button over = Ui.Button(Ui.IconLabel("\uE72C", "Start over…"), "Btn.Ghost", delegate { StartSelfOver(); });
+		over.ToolTip = "Set this construct aside and make a new one. Nothing is deleted: its files are kept in a folder beside it.";
+		Add(over);
 		panel.Children.Add(buttons);
 		TextBlock how = Ui.Text("In a chat with a companion, press the Answer for me button (the person icon next to the message box). It writes what you'd say into the box, and nothing is sent until you press Send.", "Type.Small");
 		how.TextWrapping = TextWrapping.Wrap;
@@ -196,7 +207,8 @@ public partial class MainWindow
 		{
 			SwitchReality(inner.Id, pickChat: false);
 		}
-		ChatSession? chat = LatestChatWith(SelfConstruct.Id);
+		// Chats with a construct you set aside are archived; this one's are the others.
+		ChatSession? chat = chats.Where((ChatSession c) => IsSelf(c.PersonaId) && !c.Archived && !c.IsCall).OrderByDescending((ChatSession c) => c.Updated).FirstOrDefault();
 		if (chat != null)
 		{
 			ChatsList.SelectedItem = chat;
@@ -636,5 +648,62 @@ public partial class MainWindow
 		Button close = Ui.Button("Close", "Btn.Primary", delegate { window.Close(); });
 		window.Content = Ui.DialogScaffold("What it understands about you", "Rewritten every night from your day. Forget one and it starts that understanding fresh.", new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, null, close);
 		window.Show();
+	}
+
+	/// <summary>
+	/// Sets the construct aside so a new one can be made: its folder, journal and build are renamed (never deleted),
+	/// it leaves the registry, and its chats are archived.
+	/// </summary>
+	private void StartSelfOver()
+	{
+		if (busy || livingRunning)
+		{
+			Notice("Wait a moment: something is still running.");
+			return;
+		}
+		if (!AquilaDialog.Confirm(this, "Start your Self Construct over?", "This one is set aside and you make a new one in six steps. Nothing is deleted: its files, journal and chats are kept (its chats are archived).", "Start over", "Keep it"))
+		{
+			return;
+		}
+		string stamp = DateTime.Now.ToString("yyyyMMdd-HHmm", CultureInfo.InvariantCulture);
+		try
+		{
+			string folder = companion.Folder(SelfConstruct.Id);
+			companion.Forget(SelfConstruct.Id);
+			Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+			if (Realities.Active.Inner)
+			{
+				SwitchReality(Realities.Stories.First().Id);
+			}
+			companion.Registry.Unregister(SelfConstruct.Id);
+			if (Directory.Exists(folder))
+			{
+				Directory.Move(folder, folder + "-set-aside-" + stamp);
+			}
+			foreach (string path in new[] { SelfJournal.Path, SelfBuildPath })
+			{
+				if (File.Exists(path))
+				{
+					File.Move(path, Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + "-set-aside-" + stamp + ".json"));
+				}
+			}
+			selfJournal = null;
+			selfBuild = null;
+			selfBuildLoaded = false;
+			foreach (ChatSession c in chats.Where((ChatSession c) => IsSelf(c.PersonaId)))
+			{
+				c.Archived = true;
+				store.SaveChat(c);
+			}
+			EnsureRealities();
+			ApplyChatFilter();
+			RefreshChatRows();
+			ShowAnswerForMe();
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PersonaConfigException)
+		{
+			Notice("Your Self Construct couldn't be set aside: " + ex.Message);
+		}
+		RefreshPage();
 	}
 }
