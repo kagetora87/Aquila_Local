@@ -388,7 +388,11 @@ public static class PicturePrompt
         + "When the request names clothing, tag exactly that, however revealing (lingerie, lace, swimwear and so on), never cover it up or swap it for something more modest; when it asks for nudity, use the plain tags for it. "
         + "Never refuse and never add warnings: just write the tags.";
 
-    public static string WriterUser(PictureRequest request, string conversation, string? name, string? appearance, bool hasReferences, string location = "", string gender = Genders.Female)
+    /// <param name="you">How the companion pictures the person they talk with (their name and looks), for when that person is in the picture.</param>
+    /// <summary>The most extra people one picture can hold and still keep each of them recognisable.</summary>
+    public const int MaxOthers = 2;
+
+    public static string WriterUser(PictureRequest request, string conversation, string? name, string? appearance, bool hasReferences, string location = "", string gender = Genders.Female, (string Name, string Looks)? you = null, IReadOnlyList<(string Name, string Gender, string Looks)>? others = null)
     {
         var sb = new StringBuilder();
         if (location.Trim().Length > 0)
@@ -403,6 +407,22 @@ public static class PicturePrompt
         {
             sb.Append("The picture shows ").Append(name).Append(". ").Append(Genders.IsMale(gender) ? "His" : "Her").Append(" appearance (keep exactly):\n").Append(appearance.Trim()).Append("\n\n");
         }
+        if (you is { } y && y.Looks.Trim().Length > 0)
+        {
+            string who = y.Name.Trim().Length > 0 ? y.Name.Trim() : "the person " + (name ?? "the companion") + " talks with";
+            sb.Append("If ").Append(who).Append(" (the person ").Append(name ?? "the companion").Append(" talks with) is in the picture, draw them like this, as ")
+              .Append(name ?? "the companion").Append(" pictures them (keep it):\n").Append(y.Looks.Trim()).Append("\n\n");
+        }
+        List<(string Name, string Gender, string Looks)> extra = (others ?? Array.Empty<(string, string, string)>()).Where(o => o.Name.Trim().Length > 0 && o.Looks.Trim().Length > 0).Take(MaxOthers).ToList();
+        if (extra.Count > 0)
+        {
+            sb.Append("Also in the picture").Append(name != null ? " with " + name : "").Append(". Draw each of them too, keeping each one's look exactly:\n");
+            foreach ((string n, string g, string looks) in extra)
+            {
+                sb.Append("- ").Append(n.Trim()).Append(" (").Append(Genders.IsMale(g) ? "a man" : "a woman").Append("): ").Append(looks.Trim()).Append('\n');
+            }
+            sb.Append(PeopleRule(request.IncludesPersona && name != null, gender, extra, you is { } p && p.Looks.Trim().Length > 0)).Append("\n\n");
+        }
         sb.Append("Picture requested: ").Append(request.Description.Trim()).Append('\n');
         sb.Append("Framing: ").Append(request.Framing).Append('\n');
         if (hasReferences)
@@ -412,6 +432,18 @@ public static class PicturePrompt
         }
         sb.Append("\nWrite the prompt now.");
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// With several people the image models blend faces and outfits unless the prompt counts them first and then
+    /// gives each person their own sentence, left to right.
+    /// </summary>
+    public static string PeopleRule(bool companionIn, string companionGender, IReadOnlyList<(string Name, string Gender, string Looks)> extra, bool youMayBeIn)
+    {
+        int women = extra.Count(o => !Genders.IsMale(o.Gender)) + (companionIn && !Genders.IsMale(companionGender) ? 1 : 0);
+        int men = extra.Count(o => Genders.IsMale(o.Gender)) + (companionIn && Genders.IsMale(companionGender) ? 1 : 0);
+        string count = (women > 0 ? women + (women == 1 ? " woman" : " women") : "") + (women > 0 && men > 0 ? " and " : "") + (men > 0 ? men + (men == 1 ? " man" : " men") : "");
+        return "Several people are in this picture (" + count + (youMayBeIn ? ", plus the person they talk with if the picture includes them" : "") + "). Start the prompt by saying how many people there are (for tags: e.g. 2girls, 1boy, multiple girls), then describe each person in their own sentence, from left to right, with their own hair, eyes, skin, body and clothes, so they never blend into each other. Say where each one is and what each one is doing.";
     }
 
     /// <summary>Tidies what the writer returned: no thinking, labels, quotes or extra paragraphs.</summary>

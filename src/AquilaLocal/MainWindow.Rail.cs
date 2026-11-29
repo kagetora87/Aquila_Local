@@ -31,6 +31,8 @@ public partial class MainWindow
 		public const string Create = "create";
 		public const string Generate = "generate";
 		public const string Companions = "companions";
+		public const string Media = "media";
+		public const string Self = "self";
 	}
 
 	/// <summary>Which page is showing: the conversation (chats) or one that covers it.</summary>
@@ -38,6 +40,9 @@ public partial class MainWindow
 
 	/// <summary>The companion the Generate page was opened for ("" = none chosen yet).</summary>
 	private string generateFor = "";
+
+	/// <summary>Other companions to draw in the same Generate picture (right-click their chip).</summary>
+	private readonly List<string> generateAlso = new List<string>();
 
 	private readonly Dictionary<string, Button> railScreens = new Dictionary<string, Button>();
 
@@ -81,9 +86,22 @@ public partial class MainWindow
 		RailPanel.Children.Add(line);
 
 		Top(Screen(Screens.Create, "", "Create Companion", "Create a new companion, step by step"));
+		railScreens[Screens.Create].Click += delegate
+		{
+			// From the Self Construct's six steps back to making a companion.
+			if (creatingSelf)
+			{
+				creatingSelf = false;
+				ResetDraft();
+				ShowScreen(Screens.Create);
+			}
+		};
 		Top(Screen(Screens.Chats, "", "Chats", "Your conversations"));
 		Top(Screen(Screens.Generate, "", "Generate", "Make pictures and videos of your companions"));
+		railScreens[Screens.Media] = RailItem("\uE8B9", "My Media", "Every picture and video you've made, with favorites", delegate { ShowMediaFor(""); });
+		Top(railScreens[Screens.Media]);
 		Top(Screen(Screens.Companions, "", "My Companions", "See all your companions at once"));
+		Top(Screen(Screens.Self, "\uE77B", "Self Construct", "Your digital self: it answers for you, keeps a journal of your days, and talks with you honestly"));
 		Top(RailItem("", "Soundboard", "Sounds your companions can play", delegate { Soundboard_Click(this, new RoutedEventArgs()); }));
 		Top(RailItem("", "Avatars", "Change the avatar's pictures and gestures", delegate { Avatar_Click(this, new RoutedEventArgs()); }));
 		railVoices = RailItem("", "Voices", "How Aquila and your companions sound when replies are read aloud", delegate { Voice_Click(this, new RoutedEventArgs()); });
@@ -243,6 +261,8 @@ public partial class MainWindow
 		{
 			Screens.Companions => CompanionsPage(),
 			Screens.Generate => GeneratePage(),
+			Screens.Media => MediaPage(),
+			Screens.Self => SelfPage(),
 			_ => CreatePage()
 		};
 		PageHost.Visibility = Visibility.Visible;
@@ -282,14 +302,55 @@ public partial class MainWindow
 
 	private void ChatSearch_TextChanged(object sender, TextChangedEventArgs e)
 	{
+		ApplyChatFilter();
+	}
+
+	/// <summary>Whether archived chats are in the list now (the box icon beside the search).</summary>
+	private bool showArchived;
+
+	private void ArchivedToggle_Click(object sender, RoutedEventArgs e)
+	{
+		showArchived = !showArchived;
+		ArchivedToggle.Foreground = showArchived ? Ui.Brush("Accent") : Ui.Brush("Text.Secondary");
+		ArchivedToggle.ToolTip = showArchived ? "Hide archived chats" : "Show archived chats";
+		ApplyChatFilter();
+	}
+
+	/// <summary>The chat list shows what matches the search, and archived chats only when they're asked for.</summary>
+	private void ApplyChatFilter()
+	{
 		string q = ChatSearch.Text.Trim();
 		ICollectionView view = CollectionViewSource.GetDefaultView(ChatsList.ItemsSource);
 		if (view == null)
 		{
 			return;
 		}
-		view.Filter = q.Length == 0 ? null : (object o) => o is ChatSession c && Matches(c, q);
-		ChatSearchEmpty.Visibility = q.Length > 0 && view.IsEmpty ? Visibility.Visible : Visibility.Collapsed;
+		bool archived = showArchived;
+		view.Filter = (object o) => o is ChatSession c && (archived || !c.Archived || c == current) && (c == current || InActiveReality(c)) && (q.Length == 0 || Matches(c, q));
+		ChatSearchEmpty.Text = q.Length > 0 ? "No chats match." : "No archived chats.";
+		ChatSearchEmpty.Visibility = (q.Length > 0 || archived) && view.IsEmpty ? Visibility.Visible : Visibility.Collapsed;
+	}
+
+	/// <summary>Redraws the chat rows (unread badges, archived labels) without losing the selection.</summary>
+	private void RefreshChatRows()
+	{
+		if (companion != null)
+		{
+			Dictionary<string, string> away = new Dictionary<string, string>();
+			foreach (ChatSession c in chats)
+			{
+				if (c.IsCompanion && c.PersonaId.Length > 0)
+				{
+					if (!away.TryGetValue(c.PersonaId, out string? note))
+					{
+						note = OutStatus(c.PersonaId);
+						away[c.PersonaId] = note;
+					}
+					c.Away = note;
+				}
+			}
+		}
+		ChatsList.Items.Refresh();
 	}
 
 	/// <summary>A chat matches by its name, who it's with, or anything said in it.</summary>
@@ -324,13 +385,21 @@ public partial class MainWindow
 
 	private FrameworkElement CompanionsPage()
 	{
-		Button create = Ui.Button(Ui.IconLabel("", "Create companion"), "Btn.Primary", delegate { ShowScreen(Screens.Create); });
+		Button create = Ui.Button(Ui.IconLabel("", "Create companion"), "Btn.Primary", delegate
+		{
+			if (creatingSelf)
+			{
+				creatingSelf = false;
+				ResetDraft();
+			}
+			ShowScreen(Screens.Create);
+		});
 		DockPanel page = Page("My Companions", "Everyone you've brought to life. Message them, make pictures of them, or change who they are.", create);
 		WrapPanel cards = new WrapPanel { Margin = new Thickness(0, 0, 0, 28) };
 		List<PersonaEntry> entries;
 		try
 		{
-			entries = companion.Registry.Load().Personas;
+			entries = companion.Registry.Load().Companions.ToList();
 		}
 		catch (PersonaConfigException ex)
 		{
@@ -529,6 +598,11 @@ public partial class MainWindow
 				return;
 			}
 			companionDetail = null;
+			// Someone in a paused reality: that story comes back first.
+			if (!IsLive(entry.Id) && Realities.Of(entry.Id) is AquilaLocal.Companion.Group.Reality theirs)
+			{
+				SwitchReality(theirs.Id);
+			}
 			ShowScreen(Screens.Chats);
 			NewChat(entry.Id, name);
 		});
@@ -549,6 +623,17 @@ public partial class MainWindow
 		Grid.SetColumn(generate, 2);
 		buttons.Children.Add(generate);
 		body.Children.Add(buttons);
+		// Their journal, relationships and talks with the others, one click away.
+		WrapPanel extras = new WrapPanel { Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Center };
+		Button journal = Ui.Button(Ui.IconLabel("\uE736", "Dream journal"), "Btn.Ghost", delegate { OpenJournal(entry.Id, name); });
+		journal.ToolTip = "What " + name + " has dreamed and thought while you were away";
+		extras.Children.Add(journal);
+		Button ties = Ui.Button(Ui.IconLabel("\uE716", "Relationships"), "Btn.Ghost", delegate { OpenRelationships(entry.Id, name); });
+		ties.IsEnabled = setUp;
+		extras.Children.Add(ties);
+		Button talks = Ui.Button(Ui.IconLabel("\uE8BD", "Talks with others"), "Btn.Ghost", delegate { OpenTalks(entry.Id, name); });
+		extras.Children.Add(talks);
+		body.Children.Add(extras);
 
 		// Age and gender, then what they're like.
 		TextBlock facts = new TextBlock { Margin = new Thickness(0, 18, 0, 0), FontSize = 15 };
@@ -787,6 +872,88 @@ public partial class MainWindow
 			}
 		};
 		return cardBorder;
+	}
+
+	/// <summary>A companion card's "…" menu: her dream journal, her pictures and videos, and whether she lives.</summary>
+	private void CompanionMenu(Button anchor, string personaId, string name, bool setUp)
+	{
+		ContextMenu menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
+		menu.Items.Add(MenuEntry("\uE736", "Dream journal", "What " + name + " has dreamed and thought while you were away", true, delegate { OpenJournal(personaId, name); }));
+		menu.Items.Add(MenuEntry("\uE8B9", "Pictures and videos", "My Media, showing only " + name, true, delegate { ShowMediaFor(personaId); }));
+		int grown = 0;
+		try
+		{
+			grown = Growths.Unseen(personaId);
+		}
+		catch (PersonaConfigException)
+		{
+		}
+		string how = "How " + name + " has changed";
+		menu.Items.Add(MenuEntry("\uE81C", grown > 0 ? how + " (" + grown + " new)" : how, "Changes " + name + " made to " + Genders.Possessive(GenderOf(personaId)) + " own personality as " + Genders.Words("{s}", GenderOf(personaId)) + " grew: look them over, edit or undo them", setUp, delegate { OpenGrowth(personaId, name); }));
+		int storyNew = 0;
+		try
+		{
+			Changes.Reload();
+			storyNew = Changes.Story.Count((AquilaLocal.Companion.Group.StoryChange s) => !s.Seen && !s.Undone && s.PersonaIds.Contains(personaId));
+		}
+		catch (PersonaConfigException)
+		{
+		}
+		menu.Items.Add(MenuEntry("\uE716", "Relationships" + (storyNew > 0 ? " (" + storyNew + " new)" : "") + "…", "Who " + name + " knows and how they feel about each other: change, add or remove, and undo what changed on its own", setUp, delegate { OpenRelationships(personaId, name); }));
+		menu.Items.Add(MenuEntry("\uE8BD", "Talks with others", "Calls, texts and meetups with the other companions while you were away, by day (save as PDF)", true, delegate { OpenTalks(personaId, name); }));
+		menu.Items.Add(MenuEntry("\uE8D2", "Balance " + name + "'s personality…", "Adds the everyday side a personality sheet is often missing (tastes, humour, hobbies, habits); you look it over first", setUp, delegate { OpenBalance(personaId, name); }));
+		menu.Items.Add(new Separator());
+		bool lives = settings.Living.PersonaIds.Count == 0 || settings.Living.PersonaIds.Contains(personaId);
+		MenuItem living = MenuEntry("\uE945", "Lives while you're away", lives ? name + " thinks and dreams on " + Genders.Possessive(GenderOf(personaId)) + " own (click to stop)" : "Let " + name + " think and dream on " + Genders.Possessive(GenderOf(personaId)) + " own", setUp, delegate { SetLives(personaId, !lives); });
+		living.IsCheckable = true;
+		living.IsChecked = lives;
+		menu.Items.Add(living);
+		if (!settings.Living.Enabled)
+		{
+			menu.Items.Add(new MenuItem { Header = "Living mode is off for everyone (turn it on in Living)", IsEnabled = false });
+		}
+		menu.IsOpen = true;
+	}
+
+	/// <summary>Adds or takes one companion out of living mode (an empty list means everyone lives).</summary>
+	private void SetLives(string personaId, bool lives)
+	{
+		List<string> everyone;
+		try
+		{
+			everyone = companion.Registry.Load().Companions.Where((PersonaEntry p) => companion.IsSetUp(p.Id)).Select((PersonaEntry p) => p.Id).ToList();
+		}
+		catch (PersonaConfigException ex)
+		{
+			Notice(ex.Message);
+			return;
+		}
+		List<string> chosen = settings.Living.PersonaIds.Count == 0 ? new List<string>(everyone) : new List<string>(settings.Living.PersonaIds);
+		chosen.Remove(personaId);
+		if (lives)
+		{
+			chosen.Add(personaId);
+		}
+		if (chosen.Count == 0)
+		{
+			// Nobody left: turn living off rather than an empty list (which means everyone).
+			settings.Living.Enabled = false;
+			settings.Living.PersonaIds = new List<string>();
+		}
+		else
+		{
+			settings.Living.PersonaIds = everyone.All(chosen.Contains) ? new List<string>() : chosen;
+		}
+		try
+		{
+			store.SaveSettings(settings);
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+		{
+			Notice("Settings couldn't be saved: " + ex.Message);
+		}
+		ShowLivingButton();
+		LivingChanged?.Invoke();
 	}
 
 	private static Button CardAction(string glyph, string tip, RoutedEventHandler click)

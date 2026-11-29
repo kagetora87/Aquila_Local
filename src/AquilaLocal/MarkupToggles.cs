@@ -79,7 +79,7 @@ public sealed class MarkupToggles : StackPanel
 	{
 		ContextMenu menu = new ContextMenu { PlacementTarget = style, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
 		MenuItem first = new MenuItem { Header = "Her thoughts and actions in first person (\u201CI smile\u201D)", IsCheckable = true, IsChecked = ThoughtMarkup.Person == MarkupPerson.First };
-		MenuItem third = new MenuItem { Header = "Her thoughts and actions in third person (\u201CVicki smiles\u201D)", IsCheckable = true, IsChecked = ThoughtMarkup.Person == MarkupPerson.Third };
+		MenuItem third = new MenuItem { Header = "Thoughts and actions in third person (\u201CShe smiles\u201D, not \u201CI smile\u201D)", IsCheckable = true, IsChecked = ThoughtMarkup.Person == MarkupPerson.Third };
 		first.Click += delegate
 		{
 			ThoughtMarkup.Person = MarkupPerson.First;

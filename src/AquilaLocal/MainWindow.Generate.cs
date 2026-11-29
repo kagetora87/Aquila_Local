@@ -316,6 +316,7 @@ public partial class MainWindow
 		{
 			PersonaEntry e = entry;
 			bool on = e.Id == generateFor;
+			bool also = !on && generateAlso.Contains(e.Id);
 			Grid face = new Grid { Width = 34, Height = 34, Margin = new Thickness(0, 0, 10, 0) };
 			face.Children.Add(new System.Windows.Shapes.Ellipse { Fill = Ui.Brush("Accent.Subtle") });
 			face.Children.Add(new TextBlock { Text = e.Name.Length > 0 ? char.ToUpperInvariant(e.Name[0]).ToString() : "?", Foreground = Ui.Brush("Accent"), FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
@@ -333,15 +334,37 @@ public partial class MainWindow
 				Content = content,
 				Padding = new Thickness(6, 6, 16, 6),
 				Margin = new Thickness(0, 0, 8, 8),
-				BorderBrush = on ? Ui.Brush("Accent") : Ui.Brush("Stroke.Default"),
+				BorderBrush = on || also ? Ui.Brush("Accent") : Ui.Brush("Stroke.Default"),
 				BorderThickness = new Thickness(on ? 2 : 1),
 				Background = on ? Ui.Brush("Accent.Subtle") : Ui.Brush("Surface.2"),
-				ToolTip = "Make pictures of " + e.Name
+				ToolTip = on ? e.Name + " is who the picture is of. Right-click others to add them too." : also ? e.Name + " is in the picture too. Right-click to take them out." : "Click: make pictures of " + e.Name + ". Right-click: put " + e.Name + " in the picture too (up to " + PicturePrompt.MaxOthers + " more)."
+			};
+			if (also)
+			{
+				content.Children.Add(new TextBlock { Text = " +", VerticalAlignment = VerticalAlignment.Center, Foreground = Ui.Brush("Accent"), FontWeight = FontWeights.SemiBold });
+			}
+			chip.MouseRightButtonUp += delegate(object sender, System.Windows.Input.MouseButtonEventArgs args)
+			{
+				args.Handled = true;
+				if (e.Id == generateFor)
+				{
+					return;
+				}
+				if (!generateAlso.Remove(e.Id))
+				{
+					if (generateAlso.Count >= PicturePrompt.MaxOthers)
+					{
+						generateAlso.RemoveAt(0);
+					}
+					generateAlso.Add(e.Id);
+				}
+				FillCompanions(entries);
 			};
 			Ui.SetRadius(chip, new CornerRadius(24));
 			chip.Click += delegate
 			{
 				generateFor = e.Id;
+				generateAlso.Remove(e.Id);
 				FillCompanions(entries);
 				FillTiles();
 			};
@@ -555,36 +578,71 @@ public partial class MainWindow
 			_ = MakeTilesAsync(new List<GenPreset> { p });
 		};
 		face.Children.Add(redraw);
-		Button b = TileButton(face, p.Name, on, (on ? "Picked (click again to unpick): " : "") + p.Prompt + (p.Custom ? "\n\nOne of your own. Right-click to remove it." : ""));
+		Button b = TileButton(face, p.Name, on, (on ? "Picked (click again to unpick): " : "") + p.Prompt + "\n\nRight-click to edit or remove it.");
 		b.Click += delegate { Choose(p.Kind, p.Id); };
-		if (p.Custom)
+		ContextMenu menu = new ContextMenu();
+		MenuItem edit = new MenuItem { Header = "Edit…", Icon = Ui.Icon("\uE70F", 14) };
+		edit.Click += delegate { EditPreset(p); };
+		menu.Items.Add(edit);
+		MenuItem remove = new MenuItem { Header = "Remove this preset", Icon = Ui.Icon("\uE74D", 14, "Danger"), Foreground = Ui.Brush("Danger") };
+		remove.Click += delegate
 		{
-			ContextMenu menu = new ContextMenu();
-			MenuItem remove = new MenuItem { Header = "Remove this preset", Icon = Ui.Icon("", 14, "Danger"), Foreground = Ui.Brush("Danger") };
-			remove.Click += delegate
+			string message = p.Custom
+				? "Remove “" + p.Name + "” and its picture? This can't be undone."
+				: "Remove “" + p.Name + "” from the list? It's one of the built-in presets, so you can bring it back any time (right-click Custom).";
+			if (!AquilaDialog.Confirm(this, "Remove preset", message, "Remove", "Cancel", DialogKind.Danger))
 			{
-				if (!AquilaDialog.Confirm(this, "Remove preset", "Remove “" + p.Name + "” and its picture?", "Remove", "Cancel", DialogKind.Danger))
+				return;
+			}
+			try
+			{
+				Presets.Remove(p.Id);
+				if (ChosenFor(p.Kind) == p.Id)
 				{
-					return;
+					Choose(p.Kind, p.Id);
 				}
-				try
-				{
-					Presets.Remove(p.Id);
-					if (ChosenFor(p.Kind) == p.Id)
-					{
-						Choose(p.Kind, p.Id);
-					}
-				}
-				catch (Exception ex) when (ex is PersonaConfigException || ex is IOException || ex is UnauthorizedAccessException)
-				{
-					ShowGenStatus("The preset wasn't removed: " + ex.Message, bad: true);
-				}
-				FillTiles();
-			};
-			menu.Items.Add(remove);
-			b.ContextMenu = menu;
-		}
+			}
+			catch (Exception ex) when (ex is PersonaConfigException || ex is IOException || ex is UnauthorizedAccessException)
+			{
+				ShowGenStatus("The preset wasn't removed: " + ex.Message, bad: true);
+			}
+			FillTiles();
+		};
+		menu.Items.Add(remove);
+		b.ContextMenu = menu;
 		return b;
+	}
+
+	/// <summary>Edit on a preset: its words and its picture's prompt; draws its picture again when asked.</summary>
+	private void EditPreset(GenPreset p)
+	{
+		CustomPresetWindow window = new CustomPresetWindow(Presets, p.Kind, p, TilePromptWriter()) { Owner = this };
+		if (window.ShowDialog() == true && window.Added != null)
+		{
+			FillTiles();
+			if (window.DrawPicture)
+			{
+				_ = MakeTilesAsync(new List<GenPreset> { window.Added });
+			}
+		}
+	}
+
+	/// <summary>The chat model writing a preset picture's prompt from the standard one (null while no model is loaded).</summary>
+	private Func<string, string, CancellationToken, Task<string>>? TilePromptWriter()
+	{
+		if (!engine.Ready)
+		{
+			return null;
+		}
+		return async (string standard, string framing, CancellationToken ct) =>
+		{
+			if (!engine.Ready)
+			{
+				throw new InvalidOperationException("the chat model isn't loaded.");
+			}
+			string model = Presets.Style.Engine;
+			return await WritePicturePromptAsync(new PictureRequest("A small preview picture for a preset: " + standard, false, framing), "", null, null, false, "", ct, Genders.Female, model);
+		};
 	}
 
 	private Button CustomTile(string kind)
@@ -596,14 +654,55 @@ public partial class MainWindow
 		((Border)((StackPanel)b.Content).Children[0]).BorderBrush = Ui.Brush("Accent.SubtleStroke");
 		b.Click += delegate
 		{
-			CustomPresetWindow window = new CustomPresetWindow(Presets, kind) { Owner = this };
+			CustomPresetWindow window = new CustomPresetWindow(Presets, kind, null, TilePromptWriter()) { Owner = this };
 			if (window.ShowDialog() == true && window.Added != null)
 			{
 				Choose(kind, window.Added.Id);
-				_ = MakeTilesAsync(new List<GenPreset> { window.Added });
+				if (window.DrawPicture)
+				{
+					_ = MakeTilesAsync(new List<GenPreset> { window.Added });
+				}
 			}
 		};
+		List<GenPreset> removed;
+		try
+		{
+			removed = Presets.Removed(kind);
+		}
+		catch (PersonaConfigException)
+		{
+			removed = new List<GenPreset>();
+		}
+		if (removed.Count > 0)
+		{
+			ContextMenu menu = new ContextMenu();
+			MenuItem all = new MenuItem { Header = "Bring back all " + removed.Count + " removed" };
+			all.Click += delegate { RestorePresets(removed.Select((GenPreset r) => r.Id)); };
+			menu.Items.Add(all);
+			menu.Items.Add(new Separator());
+			foreach (GenPreset r in removed)
+			{
+				MenuItem one = new MenuItem { Header = "Bring back “" + r.Name + "”" };
+				one.Click += delegate { RestorePresets(new[] { r.Id }); };
+				menu.Items.Add(one);
+			}
+			b.ContextMenu = menu;
+			b.ToolTip += "\n\nRight-click to bring back presets you removed.";
+		}
 		return b;
+	}
+
+	private void RestorePresets(IEnumerable<string> ids)
+	{
+		try
+		{
+			Presets.Restore(ids);
+		}
+		catch (Exception ex) when (ex is PersonaConfigException || ex is IOException || ex is UnauthorizedAccessException)
+		{
+			ShowGenStatus("The presets weren't brought back: " + ex.Message, bad: true);
+		}
+		FillTiles();
 	}
 
 	/// <summary>A small picture read into memory (the file isn't kept open), or null.</summary>
@@ -677,10 +776,96 @@ public partial class MainWindow
 			Notice(ex.Message);
 			return;
 		}
+		string before = Presets.Style.Folder;
 		window.ShowDialog();
 		if (window.Saved)
 		{
 			RefreshPage();
+			if (Presets.Style.Folder != before)
+			{
+				_ = RestyleOwnTilePromptsAsync();
+			}
+		}
+	}
+
+	/// <summary>
+	/// Presets with their own picture prompt (often written by the AI) still describe the old look after a style
+	/// change; the chat model rewrites them for the new style, keeping each one's pose and details.
+	/// </summary>
+	private async Task RestyleOwnTilePromptsAsync()
+	{
+		List<GenPreset> own;
+		try
+		{
+			own = Presets.Load().Where((GenPreset p) => p.Tile.Trim().Length > 0).ToList();
+		}
+		catch (PersonaConfigException ex)
+		{
+			Notice(ex.Message);
+			return;
+		}
+		if (own.Count == 0)
+		{
+			return;
+		}
+		string names = string.Join(", ", own.Select((GenPreset p) => p.Name).Take(8)) + (own.Count > 8 ? " and " + (own.Count - 8) + " more" : "");
+		Func<string, string, CancellationToken, Task<string>>? writer = TilePromptWriter();
+		if (writer == null)
+		{
+			Notice(own.Count + (own.Count == 1 ? " preset has its own picture prompt" : " presets have their own picture prompts") + " written for the old style (" + names + "), so " + (own.Count == 1 ? "it keeps" : "they keep") + " the old look. Load the chat model, then right-click each one, choose Edit and press Write it with AI. Or clear its prompt there to use the standard one.");
+			return;
+		}
+		if (!AquilaDialog.Confirm(this, "Update their own picture prompts too?", own.Count + (own.Count == 1 ? " preset has its own picture prompt" : " presets have their own picture prompts") + " (" + names + "), still describing the old look. The chat model can rewrite " + (own.Count == 1 ? "it" : "them") + " for the new style, keeping each one's pose and details. Then " + (own.Count == 1 ? "its picture is" : "their pictures are") + " drawn again in the new style.", "Rewrite them", "Keep them as they are"))
+		{
+			return;
+		}
+		if (makingTiles || generating || busy)
+		{
+			Notice("Something else is being made right now. Change the style again later, or edit those presets one by one.");
+			return;
+		}
+		makingTiles = true;
+		int done = 0;
+		List<GenPreset> redraw = new List<GenPreset>();
+		try
+		{
+			foreach (GenPreset p in own)
+			{
+				ShowGenStatus("Rewriting picture prompts for the new style… " + (done + 1) + " of " + own.Count + " (" + p.Name + ")", bad: false);
+				string standard = PresetLibrary.TilePrompt(p, Presets.Style) + " Keep the pose, action, other people and details from its earlier prompt, but take the person's looks and the art style only from what comes before (they replace the old ones). Earlier prompt: " + p.Tile.Trim();
+				string framing = p.Framing.Length > 0 ? p.Framing : (p.Kind == PresetKinds.Scene ? "scene" : p.Kind == PresetKinds.Outfit ? "full body" : "half body");
+				string written = (await writer(standard, framing, CancellationToken.None)).Trim();
+				if (written.Length == 0)
+				{
+					continue;
+				}
+				if (written.Length > PresetLibrary.MaxTilePromptChars)
+				{
+					written = written.Substring(0, PresetLibrary.MaxTilePromptChars);
+				}
+				GenPreset now = Presets.Update(p.Id, p.Name, p.Prompt, p.Framing, p.Motion, written);
+				string tile = Presets.StyledTilePath(p.Id);
+				if (File.Exists(tile))
+				{
+					File.Delete(tile);
+				}
+				redraw.Add(now);
+				done++;
+			}
+			ShowGenStatus(done == 1 ? "Its picture prompt is rewritten for the new style." : done + " picture prompts are rewritten for the new style.", bad: false);
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException || ex is HttpRequestException || ex is PersonaConfigException)
+		{
+			ShowGenStatus("Rewriting the picture prompts stopped after " + done + ": " + ex.Message, bad: true);
+		}
+		finally
+		{
+			makingTiles = false;
+		}
+		RefreshPage();
+		if (redraw.Count > 0)
+		{
+			await MakeTilesAsync(redraw);
 		}
 	}
 
@@ -851,11 +1036,15 @@ public partial class MainWindow
 			{
 				ShowGenStatus("Writing the prompt from " + name + "'s looks and your picks…");
 				PictureStatus("Writing the picture prompt…");
-				prompt = await WritePicturePromptAsync(request, "", name, appearance, references.Count > 0, "", ct, gender, model);
+				prompt = await WritePicturePromptAsync(request, "", name, appearance, references.Count > 0, "", ct, gender, model, others: PeopleFor(generateAlso.Where((string id) => id != generateFor)));
 			}
 			else
 			{
 				prompt = recipe.DirectPrompt(name, gender, appearance);
+				foreach ((string otherName, string _, string otherLooks) in PeopleFor(generateAlso.Where((string id) => id != generateFor)))
+				{
+					prompt += " Also in the picture: " + otherName + ", " + otherLooks;
+				}
 			}
 			ShowGenStatus(video ? "Drawing the video's first frame…" : "Drawing…");
 			(int, int) size = video ? VideoRequest.StillSize : request.Size();

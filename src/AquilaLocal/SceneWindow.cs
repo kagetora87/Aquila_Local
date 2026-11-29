@@ -51,6 +51,9 @@ public sealed class SceneWindow : AquilaWindow
 
 	private Button sendButton = new Button();
 
+	/// <summary>Everyone's picture above Send: click one and they speak next (after what you typed, if anything).</summary>
+	private readonly WrapPanel speakBubbles = new WrapPanel();
+
 	private Button talkButton = new Button();
 
 	private Button stopButton = new Button();
@@ -173,7 +176,7 @@ public sealed class SceneWindow : AquilaWindow
 		List<PersonaEntry> personas;
 		try
 		{
-			personas = host.Registry.Load().Personas;
+			personas = host.Registry.Load().Companions.ToList();
 		}
 		catch (PersonaConfigException ex)
 		{
@@ -303,6 +306,8 @@ public sealed class SceneWindow : AquilaWindow
 			RenderAll();
 		};
 		bottom.Children.Add(markup);
+		speakBubbles.Margin = new Thickness(0, 8, 0, 0);
+		bottom.Children.Add(speakBubbles);
 		StackPanel controls = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
 		controls.Children.Add(new TextBlock { Text = "Who answers", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), Foreground = Ui.Brush("Text.Secondary") });
 		responder = new ComboBox { Width = 200, Margin = new Thickness(0, 0, 12, 0) };
@@ -426,6 +431,21 @@ public sealed class SceneWindow : AquilaWindow
 		{
 			castBar.Children.Add(CastChip(m));
 		}
+		speakBubbles.Children.Clear();
+		if (scene.Manifest.Cast.Count > 0)
+		{
+			speakBubbles.Children.Add(new TextBlock { Text = "Next to speak:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), Foreground = Ui.Brush("Text.Secondary") });
+		}
+		foreach (SceneMember m in scene.Manifest.Cast)
+		{
+			SceneMember member = m;
+			Button bubble = MainWindow.SpeakBubble(member.Name, host.ProfilePicture(member.PersonaId), delegate
+			{
+				_ = SpeakNextAsync(member);
+			});
+			bubble.IsEnabled = !busy;
+			speakBubbles.Children.Add(bubble);
+		}
 		CastChanged?.Invoke(scene.Manifest.Cast.Select((SceneMember m) => (m.PersonaId, m.Name)).ToList());
 		Button add = Ui.Button(Ui.IconLabel(Ui.Glyph.Add, "Add someone"), "Btn.Ghost");
 		add.Margin = new Thickness(0, 0, 8, 6);
@@ -436,7 +456,7 @@ public sealed class SceneWindow : AquilaWindow
 			List<PersonaEntry> all;
 			try
 			{
-				all = host.Registry.Load().Personas;
+				all = host.Registry.Load().Companions.ToList();
 			}
 			catch (PersonaConfigException ex)
 			{
@@ -599,6 +619,32 @@ public sealed class SceneWindow : AquilaWindow
 			return;
 		}
 		await RunAsync(() => SpeakOneAsync(member.PersonaId, member.Name, "you called on her"));
+	}
+
+	/// <summary>A bubble was clicked: what you typed (if anything) goes in first, then they speak.</summary>
+	private async Task SpeakNextAsync(SceneMember member)
+	{
+		if (scene == null || busy)
+		{
+			return;
+		}
+		string text = composer.Text.Trim();
+		if (text.Length > 0)
+		{
+			try
+			{
+				long id = scene.Say(SceneLog.UserId, userName, text, DateTimeOffset.Now);
+				Render(scene.Log.All().Last((SceneEvent e) => e.Id == id));
+				composer.Clear();
+				scroll.ScrollToEnd();
+			}
+			catch (Exception ex) when (ex is SceneException || ex is IOException || ex is Microsoft.Data.Sqlite.SqliteException)
+			{
+				Problem(ex.Message);
+				return;
+			}
+		}
+		await RunAsync(() => SpeakOneAsync(member.PersonaId, member.Name, text.Length > 0 ? "you spoke to her" : "you asked her to speak next"));
 	}
 
 	private async Task AutoAsync(bool forceFirst)

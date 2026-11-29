@@ -15,7 +15,8 @@ public sealed record PreparedTurn(
     AppearanceCard Appearance);
 
 /// <param name="SelfChanges">Wardrobe changes she made herself during this turn (also handed to the satisfaction loop).</param>
-public sealed record CompletedTurn(LoopResult Loop, long ExchangeId, bool SummaryDue, IReadOnlyList<WardrobeEntry> SelfChanges);
+/// <param name="NotesDue">Not time for the summary pass yet, but enough new messages for a quick note-taking pass.</param>
+public sealed record CompletedTurn(LoopResult Loop, long ExchangeId, bool SummaryDue, IReadOnlyList<WardrobeEntry> SelfChanges, bool NotesDue = false);
 
 /// <summary>
 /// The persona-agnostic pipeline for one persona: tick drives, apply message events, build her context,
@@ -43,6 +44,9 @@ public sealed class CompanionRuntime
     /// <summary>The soundboard list she may cue sounds from (empty when the soundboard is off or has no sounds).</summary>
     public string Soundboard { get; set; } = "";
 
+    /// <summary>What she's told about her avatar's animations (GestureCues.Prompt), or "". Goes beside the soundboard in her stable prompt.</summary>
+    public string Gestures { get; set; } = "";
+
     private CompanionRuntime(PersonaConfig config, PersonaStore store, IEmbedder embedder, ISatisfactionScorer scorer)
     {
         Config = config;
@@ -63,7 +67,7 @@ public sealed class CompanionRuntime
         PersonaStore store = registry.OpenStore(personaId);
         store.ReadDrives(config.Drives.Select(d => d.Name));
         store.ReadAppearance();
-        return new CompanionRuntime(config, store, embedder, scorer ?? new HeuristicScorer());
+        return new CompanionRuntime(config, store, embedder, scorer ?? new HeuristicScorer()) { Chance = Random.Shared };
     }
 
     public static CompanionRuntime ForTests(PersonaConfig config, PersonaStore store, IEmbedder embedder) =>
@@ -71,7 +75,8 @@ public sealed class CompanionRuntime
 
     /// <param name="verbatimTurnIds">Turns already in the prompt word for word, so recall doesn't repeat them.</param>
     /// <param name="sameSession">True when this isn't the first message of the chat.</param>
-    public PreparedTurn Prepare(string userText, ISet<string> verbatimTurnIds, bool sameSession, DateTimeOffset now)
+    /// <param name="withUser">False when she's talking with another companion: it doesn't count as you talking to her.</param>
+    public PreparedTurn Prepare(string userText, ISet<string> verbatimTurnIds, bool sameSession, DateTimeOffset now, bool withUser = true)
     {
         using IDisposable connection = Store.Hold();
         string[] names = Config.Drives.Select(d => d.Name).ToArray();
@@ -103,17 +108,31 @@ public sealed class CompanionRuntime
         }
         changes.AddRange(eventChanges);
 
-        Store.Apply(changes, now, meta: new Dictionary<string, string>
+        var meta = new Dictionary<string, string> { ["last_tick"] = PersonaStore.Iso(now) };
+        if (withUser)
         {
-            ["last_tick"] = PersonaStore.Iso(now),
-            ["last_interaction"] = PersonaStore.Iso(now)
-        });
+            meta["last_interaction"] = PersonaStore.Iso(now);
+        }
+        Store.Apply(changes, now, meta: meta);
 
         (InjectedContext context, string top, card) = Assemble();
         // Only moments that are really about the same thing come to mind (0.2 let nearly anything in).
         List<Recalled> recalled = Memory.Search(q, Config.Memory.RetrieveTopK, verbatimTurnIds, RecallAbove);
+        string recalledText = ContextInjector.RecalledBlock(recalled, now);
+        // Now and then a looser association drifts up, the way one thing reminds a person of another.
+        if (Chance != null && Chance.NextDouble() < AssociationChance)
+        {
+            Recalled? loose = Memory.Search(q, 8, verbatimTurnIds, AssociateAbove)
+                .Where(r => r.Similarity < RecallAbove && now - r.Exchange.At > TimeSpan.FromDays(1) && recalled.All(x => x.Exchange.Id != r.Exchange.Id))
+                .OrderBy(_ => Chance.Next()).FirstOrDefault();
+            if (loose != null)
+            {
+                string assoc = ContextInjector.AssociationBlock(loose, now);
+                recalledText = recalledText.Length > 0 ? recalledText + "\n" + assoc : assoc;
+            }
+        }
         return new PreparedTurn(Config.Id, context.SystemPrompt, context.InnerState,
-            ContextInjector.RecalledBlock(recalled, now), top, events, changes, recalled, context, card);
+            recalledText, top, events, changes, recalled, context, card);
     }
 
     /// <summary>
@@ -128,7 +147,43 @@ public sealed class CompanionRuntime
         AppearanceCard card = Store.ReadAppearance();
         string top = DriveEngine.TopDrive(Config, drives);
         string achievements = ContextInjector.AchievementsBlock(Store.Achievements(ContextInjector.AchievementsShown), Store.AchievementCount());
-        return (ContextInjector.Assemble(Config, Store.ReadSummary(), drives, top, card, achievements, AboutUser, Soundboard), top, card);
+        (StateBlock summary, string fresh) = PinnedSummary();
+        return (ContextInjector.Assemble(Config, summary, drives, top, card, achievements, AboutUser, Gestures.Trim().Length > 0 ? (Soundboard.Trim() + "\n" + Gestures.Trim()).Trim() : Soundboard, fresh), top, card);
+    }
+
+    /// <summary>
+    /// Set by the app to the chat and how much of it is folded into her memory. While it stays the same, the
+    /// long-term memory in her system prompt stays exactly as it was, so the model can reuse what it already read
+    /// of the conversation; memories added meanwhile (quick notes, reflections) go on the current message instead.
+    /// Empty: always the latest memory in the system prompt.
+    /// </summary>
+    public string PinKey { get; set; } = "";
+
+    private string pinnedFor = "";
+
+    private HashSet<long> pinnedIds = new();
+
+    /// <summary>At most this many memories newer than the pinned ones are shown on the current message.</summary>
+    public const int MaxFreshMemories = 15;
+
+    private (StateBlock Summary, string Fresh) PinnedSummary()
+    {
+        List<MemoryEntry> active = Store.ActiveMemory();
+        if (PinKey.Length == 0 || PinKey != pinnedFor)
+        {
+            pinnedFor = PinKey;
+            pinnedIds = active.Select(e => e.Id).ToHashSet();
+        }
+        List<MemoryEntry> pinned = active.Where(e => pinnedIds.Contains(e.Id)).ToList();
+        List<MemoryEntry> newer = active.Where(e => !pinnedIds.Contains(e.Id)).TakeLast(MaxFreshMemories).ToList();
+        var summary = new StateBlock
+        {
+            Facts = pinned.Where(e => e.Layer == MemoryLayers.Facts).Select(e => e.Text).ToList(),
+            Feelings = pinned.Where(e => e.Layer == MemoryLayers.Feelings).Select(e => e.Text).ToList(),
+            Hooks = pinned.Where(e => e.Layer == MemoryLayers.Hooks).Select(e => e.Text).ToList()
+        };
+        string fresh = newer.Count == 0 ? "" : "[Newly in your long-term memory (since this chat's memory was pinned)]\n" + string.Join("\n", newer.Select(e => "- " + e.Text)) + "\n[End new memories]";
+        return (summary, fresh);
     }
 
     /// <summary>
@@ -171,6 +226,14 @@ public sealed class CompanionRuntime
     /// <summary>How close (cosine, MiniLM) a past moment must be to the new message to be recalled.</summary>
     public const double RecallAbove = 0.38;
 
+    /// <summary>How often a loose association is offered ("that reminds me…"), and how loose it may be.</summary>
+    public const double AssociationChance = 0.25;
+
+    public const double AssociateAbove = 0.25;
+
+    /// <summary>Chance for associations: null (tests) offers none; the app's Open passes Random.Shared.</summary>
+    public Random? Chance { get; init; }
+
     public CompletedTurn Complete(PreparedTurn prepared, string chatId, string turnId, string userText, string reply, DateTimeOffset now, bool spoken = false)
     {
         if (prepared.PersonaId != Config.Id)
@@ -188,8 +251,19 @@ public sealed class CompanionRuntime
         LoopResult result = loop.Run(new TurnObservation(userText, reply, prepared.TopDrive, similarity, mine), now);
         // She remembers what you said and did, never what you only thought.
         long id = Memory.Add(chatId, turnId, now, ThoughtMarkup.StripThoughts(userText), Sounds.SoundCues.Strip(reply), spoken);
-        return new CompletedTurn(result, id, Store.TurnsSinceSummary >= Config.Memory.SummarizeEveryTurns, mine);
+        bool summaryDue = Store.TurnsSinceSummary >= Config.Memory.SummarizeEveryTurns;
+        bool notesDue = !summaryDue && new Summarizer(Config, Store, NoGenerator.Instance).NotesDue;
+        return new CompletedTurn(result, id, summaryDue, mine, notesDue);
     }
 
     public Summarizer Summarizer(ITextGenerator generator) => new(Config, Store, generator);
+}
+
+/// <summary>Stands in where only a summarizer's bookkeeping is needed, never its model.</summary>
+internal sealed class NoGenerator : ITextGenerator
+{
+    public static readonly NoGenerator Instance = new();
+
+    public Task<string> GenerateJsonAsync(string system, string user, int maxTokens, CancellationToken ct) =>
+        throw new InvalidOperationException("No model is connected here.");
 }

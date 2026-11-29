@@ -14,6 +14,7 @@ using System.Windows.Media;
 using AquilaLocal.Companion;
 using AquilaLocal.Companion.Pictures;
 using AquilaLocal.Companion.Priming;
+using AquilaLocal.Companion.Self;
 
 namespace AquilaLocal;
 
@@ -24,6 +25,25 @@ namespace AquilaLocal;
 public partial class MainWindow
 {
 	private CompanionDraft draft = new CompanionDraft();
+
+	/// <summary>The six steps are making your Self Construct (your digital self), not a companion.</summary>
+	private bool creatingSelf;
+
+	private void ResetDraft()
+	{
+		draft = new CompanionDraft();
+		draftPortrait = "";
+		draftPortraitExtra = "";
+		draftDrives = null;
+		draftDriveEditor = null;
+		createStep = 1;
+		createdId = "";
+		createStatusText = "";
+		selfLearnFiles.Clear();
+		selfLearnSpeaker = "";
+		selfLearnAliases = "";
+		selfLearnChats = true;
+	}
 
 	private int createStep = 1;
 
@@ -61,7 +81,13 @@ public partial class MainWindow
 
 		// Title and the six steps.
 		StackPanel head = new StackPanel { Margin = new Thickness(0, 0, 0, 18) };
-		head.Children.Add(Ui.Text("Create a companion", "Type.Display"));
+		head.Children.Add(Ui.Text(creatingSelf ? "Create your Self Construct" : "Create a companion", "Type.Display"));
+		if (creatingSelf && createdId.Length == 0)
+		{
+			TextBlock selfHint = Ui.Text("Describe yourself: how you look, how you talk and who you are. Your construct starts from this and keeps learning from your chats.", "Type.Small");
+			selfHint.Margin = new Thickness(0, 4, 0, 8);
+			head.Children.Add(selfHint);
+		}
 		if (createdId.Length == 0)
 		{
 			head.Children.Add(StepBar());
@@ -437,7 +463,10 @@ public partial class MainWindow
 		nameAge.Children.Add(ageField);
 		who.Children.Add(nameAge);
 		who.Children.Add(Ui.Field("Occupation (optional)", Box(draft.Occupation, CompanionDraft.MaxShortChars * 2, "For example: a nurse, a jazz pianist, a student", (string v) => draft.Occupation = v)));
-		who.Children.Add(Ui.Field("How " + they + " knows you (optional)", Box(draft.Relationship, CompanionDraft.MaxShortChars * 2, "For example: your neighbour, an old friend, your partner of two years", (string v) => draft.Relationship = v)));
+		if (!creatingSelf)
+		{
+			who.Children.Add(Ui.Field("How " + they + " knows you (optional)", Box(draft.Relationship, CompanionDraft.MaxShortChars * 2, "For example: your neighbour, an old friend, your partner of two years", (string v) => draft.Relationship = v)));
+		}
 		TextBox personality = new TextBox { Text = draft.Personality, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 180, VerticalContentAlignment = VerticalAlignment.Top, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxLength = CompanionDraft.MaxPersonalityChars };
 		Ui.SetPlaceholder(personality, "Personality, how " + they + " talks, what " + they + " loves, " + their + " history… A few lines is enough; more makes " + Genders.Object(draft.Gender) + " richer.");
 		personality.TextChanged += delegate { draft.Personality = personality.Text; };
@@ -503,6 +532,10 @@ public partial class MainWindow
 		// Below: drives.
 		StackPanel all = new StackPanel();
 		all.Children.Add(PrimeBanner());
+		if (creatingSelf)
+		{
+			all.Children.Add(SelfLearnPanel());
+		}
 		all.Children.Add(columns);
 		all.Children.Add(Ui.Section("Drives", 28));
 		TextBlock drivesHint = Ui.Text("What moves " + Genders.Object(draft.Gender) + ". Every companion starts with these five; change the numbers, rename them, or add your own, just like in Companions settings.", "Type.Small");
@@ -562,7 +595,9 @@ public partial class MainWindow
 			CompanionName = draft.Name.Trim(),
 			Gender = draft.Gender.Length > 0 ? draft.Gender : Genders.Female,
 			Drives = draft.Drives,
-			Notes = draft.Personality.Trim()
+			Notes = draft.Personality.Trim(),
+			Self = creatingSelf,
+			Aliases = creatingSelf ? SelfAliases() : new List<string>()
 		};
 		PrimeWindow window = new PrimeWindow(PrimeKitNow(), request, existing: false, memoryCap: new MemorySettings().SummaryTokenCap, memoryUsed: 0) { Owner = this };
 		if (window.ShowDialog() != true || window.Result == null)
@@ -605,7 +640,8 @@ public partial class MainWindow
 			throw new InvalidOperationException("Load the chat model first (Settings), then try again.");
 		}
 		string they = Genders.Subject(d.Gender);
-		string system = "You write personality sheets for companion characters in a private chat app. Write in the second person (\"You are…\"), 180 to 320 words, plain prose in two to four short paragraphs, no headings or lists. "
+		string system = (creatingSelf ? "You write the personality sheet for the user's Self Construct, a digital copy of the user, from the user's own notes about themselves. " : "You write personality sheets for companion characters in a private chat app. ")
+			+ "Write in the second person (\"You are…\"), 180 to 320 words, plain prose in two to four short paragraphs, no headings or lists. "
 			+ "Cover personality, how they talk, what they love and dislike, a little history, and quirks. Keep every detail the notes give and stay true to them; invent the rest so it fits. The character is an adult. Output only the sheet.";
 		string user = "Name: " + d.Name.Trim() + "\nAge: " + d.Age + "\nGender: " + d.Word + " (" + they + ")\n"
 			+ (d.Option(CreatorKinds.Ethnicity) != null ? "Ethnicity: " + d.Option(CreatorKinds.Ethnicity)!.Text + "\n" : "")
@@ -839,7 +875,7 @@ public partial class MainWindow
 		PersonaConfig config;
 		try
 		{
-			id = CompanionDraft.NewId(draft.Name, companion.Registry.Load().Personas.Select((PersonaEntry p) => p.Id));
+			id = creatingSelf ? SelfConstruct.Id : CompanionDraft.NewId(draft.Name, companion.Registry.Load().Personas.Select((PersonaEntry p) => p.Id).Append(SelfConstruct.Id));
 			config = draft.Build(id, DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
 		}
 		catch (PersonaConfigException ex)
@@ -847,9 +883,10 @@ public partial class MainWindow
 			ShowCreateStatus(ex.Message, bad: true);
 			return;
 		}
-		if (!companion.Registry.Register(config, id, makeActive: false))
+		bool self = creatingSelf;
+		if (!companion.Registry.Register(config, id, makeActive: false, self))
 		{
-			ShowCreateStatus("A companion with the id “" + id + "” already exists. Nothing was changed.", bad: true);
+			ShowCreateStatus(self ? "You already have a Self Construct. Nothing was changed." : "A companion with the id “" + id + "” already exists. Nothing was changed.", bad: true);
 			return;
 		}
 		List<string> warnings = new List<string>();
@@ -907,6 +944,23 @@ public partial class MainWindow
 		draftDriveEditor = null;
 		createStep = 1;
 		ChatsList.Items.Refresh();
+		if (self)
+		{
+			creatingSelf = false;
+			createdId = "";
+			EnsureRealities();
+			string? building = StartSelfBuild(config);
+			if (building != null)
+			{
+				warnings.Add(building);
+			}
+			if (warnings.Count > 0)
+			{
+				Notice(string.Join(" ", warnings));
+			}
+			ShowScreen(Screens.Self);
+			return;
+		}
 		ShowScreen(Screens.Create);
 	}
 

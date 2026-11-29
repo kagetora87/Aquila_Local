@@ -46,7 +46,7 @@ public sealed class VoiceCommandsWindow : AquilaWindow
 		}
 		StackPanel body = new StackPanel();
 		TextBox wake = new TextBox { Text = set.WakeWord, MaxLength = 40 };
-		body.Children.Add(Ui.Field("Wake word", wake, "Say it first to get Aquila's attention, for example \"Aquila, call Vicki\".", 0));
+		body.Children.Add(Ui.Field("Wake word", wake, "Say it first to get Aquila's attention, for example \"Aquila, call\" and a companion's name.", 0));
 		TextBox soundsLike = Box(set.WakeSoundsLike, 70);
 		body.Children.Add(Ui.Field("Also counts as the wake word", soundsLike, "How the recognizer sometimes writes it. One per line."));
 		Dictionary<string, TextBox> boxes = new Dictionary<string, TextBox>();

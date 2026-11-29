@@ -41,6 +41,9 @@ public partial class MainWindow
 		RefreshShell();
 		UpdateSendEnabled();
 		InitializeReceipts();
+		InitializeGuests();
+		InitializeRealities();
+		InitializeSelf();
 	}
 
 	/// <summary>The avatar fills its pane's width at a portrait shape, but never taller than the window allows.</summary>
@@ -149,7 +152,7 @@ public partial class MainWindow
 
 	private void UpdateSendEnabled()
 	{
-		SendButton.IsEnabled = !busy && !attaching && (Composer.Text.Trim().Length > 0 || pendingAttachments.Count > 0);
+		SendButton.IsEnabled = !busy && !attaching && (Composer.HasText || pendingAttachments.Count > 0);
 	}
 
 	// ---------------- Settings drawer ----------------

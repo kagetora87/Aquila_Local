@@ -261,12 +261,12 @@ public sealed class SpriteAvatarView : Grid
 		{
 			baseState = spriteKind;
 			SpriteAnimation? target = ForState(spriteKind);
-			// A repeating gesture keeps going until she does something new that has its own animation
-			// (thinking, talking); you typing, going back to idle, or a state that would only fall back to idle, doesn't stop it.
+			// A repeating gesture is the animation she chose: it keeps going while she writes, speaks and rests,
+			// until she picks another one or starts thinking about her next reply. You typing doesn't stop it.
 			bool repeatingGesture = playingGesture && playing != null && playing.Kind == SpriteKind.Gesture && playing.Loops;
 			if (repeatingGesture)
 			{
-				if ((spriteKind == SpriteKind.Thinking || spriteKind == SpriteKind.Talking) && target != null && target.Kind == spriteKind)
+				if (spriteKind == SpriteKind.Thinking && target != null && target.Kind == spriteKind)
 				{
 					queued.Clear();
 					StartBase();
@@ -383,7 +383,7 @@ public sealed class SpriteAvatarView : Grid
 		{
 			video.Stop();
 			video.Visibility = Visibility.Collapsed;
-			timer.Interval = TimeSpan.FromSeconds(1.0 / animation.Fps);
+			timer.Interval = TimeSpan.FromSeconds(1.0 / Math.Clamp((double)animation.Fps, 1.0, 120.0));
 			Show();
 			timer.Start();
 		}

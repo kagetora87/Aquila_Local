@@ -44,6 +44,7 @@ public partial class MainWindow
 			await FollowUpTickAsync();
 		};
 		followUpTimer.Start();
+		StartPromiseTimer();
 		AddReceiptsMenuItem();
 	}
 
@@ -74,6 +75,7 @@ public partial class MainWindow
 			{
 				Notice("The chat couldn't be saved: " + ex.Message);
 			}
+			RefreshChatRows();
 		}
 	}
 
@@ -212,12 +214,18 @@ public partial class MainWindow
 			return;
 		}
 		Turn? last = chat.Turns.LastOrDefault();
-		if (last == null || last.Status != "complete" || last.AnsweredAt == null || last.ReadAt == null)
+		if (last == null || last.Status != "complete" || last.AnsweredAt == null || last.ReadAt == null || last.ByGuest || chat.PresentGuests.Count > 0)
 		{
+			// Someone else is in the room: she doesn't chase you for an answer.
 			return;
 		}
 		int followUps = Enumerable.Reverse(chat.Turns).TakeWhile((Turn t) => t.FollowUp).Count();
 		DateTimeOffset now = DateTimeOffset.Now;
+		if (HasOpenPromise(chat, now))
+		{
+			// She said she'd get back to you: she will, at that time, so no "you there?" before it.
+			return;
+		}
 		if (!ReadReceipts.Due(last.ReadAt, followUps, last.FollowUpChecks, last.FollowUpSettled, now))
 		{
 			return;

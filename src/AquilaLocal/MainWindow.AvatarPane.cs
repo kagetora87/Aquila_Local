@@ -19,7 +19,8 @@ public partial class MainWindow
 	private void RefreshAvatarIdentity()
 	{
 		bool persona = current != null && current.IsCompanion && current.PersonaId.Length > 0;
-		string key = persona ? current!.PersonaId : "";
+		// In a group chat the avatar is whoever spoke last (you aside).
+		string key = persona ? AvatarPersonaFor(current!) : "";
 		ShowAvatarStatus();
 		ShowMood();
 		RefreshJournalButton();
@@ -28,7 +29,8 @@ public partial class MainWindow
 			ClearDaydream();
 		}
 		PictureMomentButton.Visibility = (persona && settings.Pictures.Enabled) ? Visibility.Visible : Visibility.Collapsed;
-		AvatarName.Text = persona ? current!.PersonaName : "Aquila";
+		ShowAnswerForMe();
+		AvatarName.Text = persona ? AvatarNameFor(current!, key) : "Aquila";
 		AvatarName.Foreground = Ui.Brush("Accent");
 		if (!persona)
 		{
@@ -45,7 +47,7 @@ public partial class MainWindow
 		}
 		catch (Exception ex) when (ex is PersonaConfigException || ex is System.IO.IOException || ex is UnauthorizedAccessException)
 		{
-			SayColourProblem("Couldn't read " + current!.PersonaName + "'s settings for her colour and avatar: " + ex.Message);
+			SayColourProblem("Couldn't read " + AvatarNameFor(current!, key) + "'s settings for their colour and avatar: " + ex.Message);
 			return;
 		}
 		UseSpriteRoot(companion.AvatarFolder(avatarSetting) ?? sharedSpriteRoot);
@@ -59,9 +61,43 @@ public partial class MainWindow
 		}
 		else
 		{
-			SayColourProblem(current!.PersonaName + "'s favourite colour \u201C" + colour + "\u201D isn't a colour Aquila knows. Use a name like teal or a code like #4FC3F7 (Companions \u2192 Settings).");
+			SayColourProblem(AvatarNameFor(current!, key) + "'s favourite colour \u201C" + colour + "\u201D isn't a colour Aquila knows. Use a name like teal or a code like #4FC3F7 (Companions \u2192 Settings).");
 		}
 	}
+
+	/// <summary>Who the avatar shows for a chat: the companion or guest who spoke last, or the chat's own companion.</summary>
+	private static string AvatarPersonaFor(ChatSession session)
+	{
+		if (session.PresentGuests.Count == 0)
+		{
+			return session.PersonaId;
+		}
+		for (int i = session.Turns.Count - 1; i >= 0; i--)
+		{
+			Turn t = session.Turns[i];
+			if (t.Arrival && t.Answer.Trim().Length == 0 && t.Status == "complete")
+			{
+				continue;
+			}
+			if (t.Departure)
+			{
+				continue;
+			}
+			if (t.ByGuest)
+			{
+				if (session.PresentGuests.Any((AquilaLocal.Companion.Group.ChatGuest g) => g.PersonaId == t.SpeakerId))
+				{
+					return t.SpeakerId;
+				}
+				continue;
+			}
+			return session.PersonaId;
+		}
+		return session.PersonaId;
+	}
+
+	private static string AvatarNameFor(ChatSession session, string personaId) =>
+		personaId == session.PersonaId ? session.PersonaName : session.Guests.LastOrDefault((AquilaLocal.Companion.Group.ChatGuest g) => g.PersonaId == personaId)?.Name ?? session.PersonaName;
 
 	private void SayColourProblem(string problem)
 	{
@@ -132,6 +168,14 @@ public partial class MainWindow
 			"interrupted" => "Interrupted",
 			_ => "Idle",
 		};
+		if (avatarState == "idle" && current != null && current.IsCompanion && companion != null)
+		{
+			string outNow = OutStatus(AvatarPersonaFor(current));
+			if (outNow.Length > 0)
+			{
+				AvatarStatus.Text = outNow;
+			}
+		}
 	}
 
 	/// <summary>Everyone else in the open group scene, first to arrive on the left.</summary>

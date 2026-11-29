@@ -143,4 +143,18 @@ public class MoodTests
         Assert.Contains("<mood strength=", MoodMarkup.Guidance);
         Assert.Contains("wistful, 6/10", MoodMarkup.TurnLine(new MoodState("wistful", 6, "rain", Now), Now));
     }
+
+    [Fact]
+    public void A_mood_that_holds_still_gets_a_nudge()
+    {
+        var log = new MoodLog(Path.Combine(Path.GetTempPath(), "ml-" + Guid.NewGuid().ToString("N")));
+        Assert.Equal(0, log.Streak("vicki"));
+        log.Append("vicki", new MoodState("smitten", 8, "", Now));
+        log.Append("vicki", new MoodState("cozy", 7, "", Now));
+        log.Append("vicki", new MoodState("Cozy", 6, "", Now));
+        log.Append("vicki", new MoodState("cozy", 6, "", Now));
+        Assert.Equal(3, log.Streak("vicki"));
+        Assert.Contains("3 moments in a row", MoodMarkup.TurnLine(new MoodState("cozy", 6, "", Now), Now, 3));
+        Assert.DoesNotContain("in a row", MoodMarkup.TurnLine(new MoodState("cozy", 6, "", Now), Now, 2));
+    }
 }

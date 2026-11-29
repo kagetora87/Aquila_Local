@@ -13,7 +13,7 @@ public partial class App : Application
 {
 
 	/// <summary>Writes the whole error (with where it happened) to Data\errors.log, so it can be fixed. Returns a line for the message.</summary>
-	private static string LogError(Exception ex)
+	internal static string LogError(Exception ex)
 	{
 		try
 		{

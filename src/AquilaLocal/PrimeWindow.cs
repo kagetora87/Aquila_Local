@@ -99,7 +99,7 @@ public sealed class PrimeWindow : AquilaWindow
 		{
 			old.Children.Remove(paste);
 		}
-		Ui.SetPlaceholder(paste, "Paste a conversation here, for example:\n\nMe: hey, how was your day?\nSophia: Long, but better now that you're here…\n\nOr paste anything that describes " + W("{o}") + ": a character sheet, notes, a story.");
+		Ui.SetPlaceholder(paste, "Paste a conversation here, for example:\n\nMe: hey, how was your day?\n" + (request.CompanionName.Trim().Length > 0 ? request.CompanionName.Trim() : "Them") + ": Long, but better now that you're here…\n\nOr paste anything that describes " + W("{o}") + ": a character sheet, notes, a story.");
 		body.Children.Add(Ui.Field("Paste a conversation or notes", paste, "", 0));
 
 		Button add = Ui.Button(Ui.IconLabel(Ui.Glyph.Attach, "Add a file…"), "Btn.Secondary", delegate { AddFiles(); });
@@ -126,10 +126,22 @@ public sealed class PrimeWindow : AquilaWindow
 
 		// Who's who, when it's a conversation.
 		speakers = Speakers();
-		if (speakers.Count >= 2)
+		if (speakers.Count >= 2 && request.Self)
+		{
+			// Your Self Construct becomes you, so only "which one is you" matters; everyone else is your companions.
+			body.Children.Add(Ui.Section("Who's who"));
+			TextBlock selfWho = Ui.Text("This looks like a conversation between " + string.Join(", ", speakers) + ". Tell Aquila which one is you: your Self Construct learns to be that person, and the others are read as your companions.", "Type.Small");
+			selfWho.TextWrapping = TextWrapping.Wrap;
+			body.Children.Add(selfWho);
+			youBox = new ComboBox { ItemsSource = speakers, MinWidth = 220, HorizontalAlignment = HorizontalAlignment.Left };
+			youBox.SelectedItem = speakers.FirstOrDefault((string s) => s.Equals(request.CompanionName.Trim(), StringComparison.OrdinalIgnoreCase) || request.Aliases.Contains(s, StringComparer.OrdinalIgnoreCase)) ?? Guess(speakers).Item1;
+			themBox = null;
+			body.Children.Add(Ui.Field("Which one is you?", youBox));
+		}
+		else if (speakers.Count >= 2)
 		{
 			body.Children.Add(Ui.Section("Who's who"));
-			body.Children.Add(Ui.Text("This looks like a conversation between " + string.Join(" and ", speakers.Take(2)) + (speakers.Count > 2 ? " (and others)" : "") + ". Tell Aquila which one is you.", "Type.Small"));
+			body.Children.Add(Ui.Text("This looks like a conversation between " + (speakers.Count == 2 ? string.Join(" and ", speakers) : string.Join(", ", speakers.Take(speakers.Count - 1)) + " and " + speakers[^1]) + ". Tell Aquila which one is you" + (speakers.Count > 2 ? " and which one becomes your companion; the others are read as other people in the story." : "."), "Type.Small"));
 			youBox = new ComboBox { ItemsSource = speakers, MinWidth = 220, HorizontalAlignment = HorizontalAlignment.Left };
 			themBox = new ComboBox { ItemsSource = speakers, MinWidth = 220, HorizontalAlignment = HorizontalAlignment.Left };
 			(string you, string them) = Guess(speakers);
@@ -207,7 +219,7 @@ public sealed class PrimeWindow : AquilaWindow
 	/// <summary>Speakers across everything added, most lines first.</summary>
 	private List<string> Speakers()
 	{
-		return Sources().SelectMany((PrimeSource s) => SourceText.Speakers(s.Text)).GroupBy((string s) => s, StringComparer.OrdinalIgnoreCase).OrderByDescending((IGrouping<string, string> g) => g.Count()).Select((IGrouping<string, string> g) => g.First()).Take(6).ToList();
+		return Sources().SelectMany((PrimeSource s) => SourceText.Speakers(s.Text)).GroupBy((string s) => s, StringComparer.OrdinalIgnoreCase).OrderByDescending((IGrouping<string, string> g) => g.Count()).Select((IGrouping<string, string> g) => g.First()).Take(SourceText.MaxSpeakers).ToList();
 	}
 
 	private static readonly string[] YouWords = { "you", "me", "user", "human", "i" };
@@ -244,9 +256,18 @@ public sealed class PrimeWindow : AquilaWindow
 			ExistingSheet = request.ExistingSheet,
 			Notes = request.Notes,
 			Drives = request.Drives,
-			KnownMemories = request.KnownMemories
+			KnownMemories = request.KnownMemories,
+			Self = request.Self,
+			Aliases = request.Aliases
 		};
-		if (youBox?.SelectedItem is string you && themBox?.SelectedItem is string them && you != them)
+		if (request.Self)
+		{
+			if (youBox?.SelectedItem is string me)
+			{
+				r.CompanionSpeaker = me;
+			}
+		}
+		else if (youBox?.SelectedItem is string you && themBox?.SelectedItem is string them && you != them)
 		{
 			r.UserSpeaker = you;
 			r.CompanionSpeaker = them;
@@ -257,7 +278,7 @@ public sealed class PrimeWindow : AquilaWindow
 	private void Refresh()
 	{
 		List<string> now = Speakers();
-		bool changed = now.Count >= 2 ? (speakers.Count < 2 || !new HashSet<string>(now.Take(2), StringComparer.OrdinalIgnoreCase).SetEquals(speakers.Take(2))) : speakers.Count >= 2;
+		bool changed = now.Count >= 2 ? (speakers.Count < 2 || !new HashSet<string>(now, StringComparer.OrdinalIgnoreCase).SetEquals(speakers)) : speakers.Count >= 2;
 		if (changed && howText != null)
 		{
 			// The conversation's speakers changed (something new was pasted): rebuild so who's who matches.
@@ -325,7 +346,9 @@ public sealed class PrimeWindow : AquilaWindow
 	}
 
 	/// <summary>Chat exports (.json, .jsonl) become a plain "You: … / Them: …" conversation; other files are read as text.</summary>
-	private string ReadFile(string path)
+	private string ReadFile(string path) => ReadFile(path, request.CompanionName.Trim().Length > 0 ? "Them" : "AI");
+
+	internal static string ReadFile(string path, string them)
 	{
 		string ext = Path.GetExtension(path).ToLowerInvariant();
 		if (ext == ".pdf")
@@ -352,7 +375,6 @@ public sealed class PrimeWindow : AquilaWindow
 			return SourceText.Read(path);
 		}
 		List<ImportedChat> chats = ChatImporter.Read(path);
-		string them = request.CompanionName.Trim().Length > 0 ? "Them" : "AI";
 		StringBuilder sb = new StringBuilder();
 		foreach (ImportedChat chat in chats)
 		{
@@ -499,6 +521,33 @@ public sealed class PrimeWindow : AquilaWindow
 		body.Children.Add(useSheet);
 		body.Children.Add(sheet);
 
+		// How they write: the style, and real lines to show it.
+		TextBox styleBox = new TextBox { Text = p.WritingStyle, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 90, VerticalContentAlignment = VerticalAlignment.Top, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxLength = Primer.MaxStyleChars };
+		CheckBox useStyle = new CheckBox { Content = W("Add how {s} writes to {p} personality sheet"), IsChecked = p.WritingStyle.Trim().Length > 0 || p.Samples.Count > 0, Margin = new Thickness(0, 0, 0, 8) };
+		List<CheckBox> sampleBoxes = new List<CheckBox>();
+		if (p.WritingStyle.Trim().Length > 0 || p.Samples.Count > 0)
+		{
+			body.Children.Add(Ui.Section(W("How {s} writes")));
+			TextBlock styleNote = Ui.Text(W("The style of {p} messages (length, actions, emoji, punctuation), plus real lines from the chat for {o} to imitate. Tick the lines that sound most like {o}; 3 to 5 is best."), "Type.Small");
+			styleNote.TextWrapping = TextWrapping.Wrap;
+			styleNote.Margin = new Thickness(0, 0, 0, 6);
+			body.Children.Add(styleNote);
+			body.Children.Add(useStyle);
+			body.Children.Add(styleBox);
+			for (int i = 0; i < p.Samples.Count; i++)
+			{
+				CheckBox sample = new CheckBox
+				{
+					Content = new TextBlock { Text = "\u201C" + p.Samples[i] + "\u201D", TextWrapping = TextWrapping.Wrap },
+					Tag = p.Samples[i],
+					IsChecked = i < 5,
+					Margin = new Thickness(0, 6, 0, 0)
+				};
+				sampleBoxes.Add(sample);
+				body.Children.Add(sample);
+			}
+		}
+
 		// Drives.
 		driveRows.Clear();
 		if (p.Drives.Count > 0)
@@ -516,7 +565,7 @@ public sealed class PrimeWindow : AquilaWindow
 					: was != null
 					? d.Name + ":  " + (existing ? "set to " : "starts at ") + d.Level.ToString("0.0") + (was.Initial is double i && !existing ? " (was " + i.ToString("0.0") + ")" : "") + ",  weight " + d.Weight.ToString("0.0") + " (was " + (was.Weight ?? 1).ToString("0.0") + ")"
 					: "New drive “" + d.Name + "”" + (d.New!.Description.Length > 0 ? " (" + d.New.Description.TrimEnd('.') + ")" : "") + ":  starts at " + d.Level.ToString("0.0") + ",  weight " + d.Weight.ToString("0.0");
-				CheckBox useDrive = new CheckBox { Content = what, IsChecked = was != null && !d.Remove, FontWeight = FontWeights.SemiBold };
+				CheckBox useDrive = new CheckBox { Content = what, IsChecked = true, FontWeight = FontWeights.SemiBold };
 				line.Children.Add(useDrive);
 				if (d.Why.Length > 0)
 				{
@@ -527,7 +576,7 @@ public sealed class PrimeWindow : AquilaWindow
 				}
 				if (d.Remove)
 				{
-					TextBlock extra = Ui.Text(W("Takes this drive away from {o}. Its history stays in the log. Leave it unticked to keep it."), "Type.Small");
+					TextBlock extra = Ui.Text(W("Suggested: takes this drive away from {o}. Its history stays in the log. Untick it to keep the drive."), "Type.Small");
 					extra.Margin = new Thickness(24, 2, 0, 0);
 					extra.TextWrapping = TextWrapping.Wrap;
 					extra.Foreground = Ui.Brush("Text.Tertiary");
@@ -535,7 +584,7 @@ public sealed class PrimeWindow : AquilaWindow
 				}
 				else if (was == null)
 				{
-					TextBlock extra = Ui.Text("Adds a new drive (you can rename or remove it later in settings). Low: " + d.New!.Guidance.Low + "  Middle: " + d.New.Guidance.Mid + "  High: " + d.New.Guidance.High, "Type.Small");
+					TextBlock extra = Ui.Text("Suggested: adds a new drive (untick to skip it; you can rename or remove it later in settings). Low: " + d.New!.Guidance.Low + "  Middle: " + d.New.Guidance.Mid + "  High: " + d.New.Guidance.High, "Type.Small");
 					extra.Margin = new Thickness(24, 2, 0, 0);
 					extra.TextWrapping = TextWrapping.Wrap;
 					extra.Foreground = Ui.Brush("Text.Tertiary");
@@ -614,7 +663,9 @@ public sealed class PrimeWindow : AquilaWindow
 				Personality = useSheet.IsChecked == true ? sheet.Text.Trim() : "",
 				Drives = driveRows.Where(((DriveSuggestion Drive, CheckBox Use) d) => d.Use.IsChecked == true).Select(((DriveSuggestion Drive, CheckBox Use) d) => d.Drive).ToList(),
 				Memories = memoryRows.Where((MemoryRow m) => m.Keep == true && m.Box.Text.Trim().Length > 0).Select((MemoryRow m) => new MemorySuggestion { Layer = m.Memory.Layer, Text = m.Box.Text.Trim(), Why = m.Memory.Why }).ToList(),
-				Recall = recall.IsChecked == true ? pairs : new List<(string, string)>()
+				Recall = recall.IsChecked == true ? pairs : new List<(string, string)>(),
+				WritingStyle = useStyle.IsChecked == true ? styleBox.Text.Trim() : "",
+				Samples = useStyle.IsChecked == true ? sampleBoxes.Where((CheckBox b) => b.IsChecked == true).Select((CheckBox b) => (string)b.Tag).ToList() : new List<string>()
 			};
 			if (!existing)
 			{
@@ -629,7 +680,7 @@ public sealed class PrimeWindow : AquilaWindow
 				c.Relationship = relBox!.Text.Trim();
 				c.Tagline = tagBox!.Text.Trim();
 			}
-			if (existing && c.Personality.Length == 0 && c.Drives.Count == 0 && c.Memories.Count == 0 && c.Recall.Count == 0)
+			if (existing && c.Personality.Length == 0 && c.Drives.Count == 0 && c.Memories.Count == 0 && c.Recall.Count == 0 && c.WritingStyle.Length == 0 && c.Samples.Count == 0)
 			{
 				Say("Nothing is chosen to save yet.", bad: true);
 				return;
@@ -652,6 +703,10 @@ public sealed class PrimeWindow : AquilaWindow
 		if (c.Personality.Length > 0)
 		{
 			parts.Add(W("replaces {p} personality sheet"));
+		}
+		if (c.WritingStyle.Length > 0 || c.Samples.Count > 0)
+		{
+			parts.Add(W("adds how {s} writes to {p} sheet"));
 		}
 		if (c.Drives.Count > 0)
 		{

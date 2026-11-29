@@ -28,6 +28,19 @@ public class Turn
 	/// <summary>Living mode: she wrote this message to you first, on her own (there's no message from you).</summary>
 	public bool Unprompted { get; set; }
 
+	/// <summary>Group chats: someone you invited answered this turn instead of her ("" = the chat's own companion).</summary>
+	public string SpeakerId { get; set; } = "";
+
+	public string SpeakerName { get; set; } = "";
+
+	/// <summary>Group chats: this turn only marks someone arriving (or leaving, with <see cref="Departure"/>).</summary>
+	public bool Arrival { get; set; }
+
+	public bool Departure { get; set; }
+
+	[System.Text.Json.Serialization.JsonIgnore]
+	public bool ByGuest => SpeakerId.Length > 0;
+
 	/// <summary>Why she spoke without a message from you (a new chat opening, a picture you had her draw).
 	/// It's her stage note for that turn, kept in the turn's context so later replies know what happened.</summary>
 	public string Cue { get; set; } = "";
@@ -38,6 +51,12 @@ public class Turn
 	public double MoodStrength { get; set; }
 
 	public string MoodWhy { get; set; } = "";
+
+	/// <summary>The parts of her inner world this reply touched (from her mood tag), so themes can rest when they keep coming back.</summary>
+	public List<string> About { get; set; } = new List<string>();
+
+	/// <summary>Her quick read on how you felt and what you wanted, when she wrote this reply.</summary>
+	public string Reading { get; set; } = "";
 
 	/// <summary>You said this aloud (it was transcribed from the microphone) rather than typed it.</summary>
 	public bool Spoken { get; set; }

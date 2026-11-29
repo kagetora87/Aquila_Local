@@ -63,6 +63,15 @@ public class ChatSession
 
 	public string PersonaName { get; set; } = "";
 
+	/// <summary>People you invited into this chat (present or gone).</summary>
+	public List<AquilaLocal.Companion.Group.ChatGuest> Guests { get; set; } = new List<AquilaLocal.Companion.Group.ChatGuest>();
+
+	/// <summary>Who answers your next message in a group chat: a persona id, or "" for whoever fits best.</summary>
+	public string ReplyFrom { get; set; } = "";
+
+	[System.Text.Json.Serialization.JsonIgnore]
+	public List<AquilaLocal.Companion.Group.ChatGuest> PresentGuests => Guests.Where((AquilaLocal.Companion.Group.ChatGuest g) => g.Present).ToList();
+
 	/// <summary>A voice call with this persona (started with "Aquila, call ..."): her replies are always spoken.</summary>
 	public bool IsCall { get; set; }
 
@@ -106,5 +115,56 @@ public class ChatSession
 		}
 	}
 
-	public string Subtitle => (IsCompanion ? PersonaName + " · " : "") + Updated.LocalDateTime.ToString("MMM d · h:mm tt");
+	/// <summary>The page she starts this chat with: what she carried over from an earlier chat ("" for none).</summary>
+	public string CarryOver { get; set; } = "";
+
+	/// <summary>The title of the chat it was carried over from.</summary>
+	public string CarriedFrom { get; set; } = "";
+
+	/// <summary>Put away: hidden from the chat list unless archived chats are shown. Nothing is deleted.</summary>
+	public bool Archived { get; set; }
+
+	/// <summary>Replies answered after this count toward unread markers (set once by the main window).</summary>
+	[System.Text.Json.Serialization.JsonIgnore]
+	public static DateTimeOffset UnreadSince { get; set; } = DateTimeOffset.MaxValue;
+
+	/// <summary>Her replies you haven't seen yet: the newest ones, after your last message, not yet read.</summary>
+	[System.Text.Json.Serialization.JsonIgnore]
+	public int Unread
+	{
+		get
+		{
+			if (!IsCompanion)
+			{
+				return 0;
+			}
+			int n = 0;
+			for (int i = Turns.Count - 1; i >= 0; i--)
+			{
+				Turn t = Turns[i];
+				if (t.ReadAt != null || t.Status != "complete" || t.AnsweredAt == null || t.AnsweredAt < UnreadSince || string.IsNullOrWhiteSpace(t.Answer))
+				{
+					break;
+				}
+				n++;
+			}
+			return n;
+		}
+	}
+
+	[System.Text.Json.Serialization.JsonIgnore]
+	public bool HasUnread => Unread > 0;
+
+	[System.Text.Json.Serialization.JsonIgnore]
+	public string UnreadText => Unread > 9 ? "9+" : Unread.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+	[System.Text.Json.Serialization.JsonIgnore]
+	public string ArchiveLabel => Archived ? "Unarchive" : "Archive";
+
+	[System.Text.Json.Serialization.JsonIgnore]
+	public string Subtitle => (IsCompanion ? PersonaName + " · " : "") + (Away.Length > 0 ? Away : Updated.LocalDateTime.ToString("MMM d · h:mm tt"));
+
+	/// <summary>"Out with Tanya until 1:30 PM" while she is (set by the app, not saved).</summary>
+	[System.Text.Json.Serialization.JsonIgnore]
+	public string Away { get; set; } = "";
 }

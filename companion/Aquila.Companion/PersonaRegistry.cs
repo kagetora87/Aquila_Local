@@ -11,6 +11,8 @@ public sealed class PersonaEntry
     public string ConfigPath { get; set; } = "";
     /// <summary>Path of the persona's private SQLite store (drives, log, vectors, summary), relative or absolute.</summary>
     public string MemoryPath { get; set; } = "";
+    /// <summary>The Self Construct (your digital self), not a companion: it never lives, dreams or meets the others.</summary>
+    public bool Self { get; set; }
 }
 
 public sealed class RegistryManifest
@@ -18,6 +20,13 @@ public sealed class RegistryManifest
     public int Version { get; set; } = 1;
     public string Active { get; set; } = "";
     public List<PersonaEntry> Personas { get; set; } = new();
+
+    /// <summary>Everyone but the Self Construct.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IEnumerable<PersonaEntry> Companions => Personas.Where(p => !p.Self);
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public PersonaEntry? SelfEntry => Personas.FirstOrDefault(p => p.Self);
 }
 
 public sealed record PersonaStatus(PersonaEntry Entry, bool Ready, bool StoreExists, List<string> Problems);
@@ -132,7 +141,7 @@ public sealed class PersonaRegistry
     }
 
     /// <summary>Adds a persona (writing her config) if her id isn't registered yet. Returns false if she already was.</summary>
-    public bool Register(PersonaConfig config, string folder, bool makeActive)
+    public bool Register(PersonaConfig config, string folder, bool makeActive, bool self = false)
     {
         config.ValidateShape();
         RegistryManifest m = Load();
@@ -145,7 +154,8 @@ public sealed class PersonaRegistry
             Id = config.Id,
             Name = config.Name,
             ConfigPath = Path.Combine(folder, "persona.json"),
-            MemoryPath = Path.Combine(folder, "memory.db")
+            MemoryPath = Path.Combine(folder, "memory.db"),
+            Self = self
         };
         string configPath = Resolve(entry.ConfigPath);
         if (!File.Exists(configPath))
@@ -153,9 +163,25 @@ public sealed class PersonaRegistry
             config.Save(configPath);
         }
         m.Personas.Add(entry);
-        if (makeActive || m.Active.Length == 0)
+        if (!self && (makeActive || m.Active.Length == 0))
         {
             m.Active = config.Id;
+        }
+        Save(m);
+        return true;
+    }
+
+    /// <summary>Takes a persona out of the registry. Her files are left where they are.</summary>
+    public bool Unregister(string id)
+    {
+        RegistryManifest m = Load();
+        if (m.Personas.RemoveAll(p => p.Id == id) == 0)
+        {
+            return false;
+        }
+        if (m.Active == id)
+        {
+            m.Active = m.Companions.FirstOrDefault()?.Id ?? "";
         }
         Save(m);
         return true;
