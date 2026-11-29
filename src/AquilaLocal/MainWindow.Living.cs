@@ -89,6 +89,8 @@ public partial class MainWindow
 	{
 		List<PersonaEntry> all = (companion?.Registry?.Load()?.Personas ?? new List<PersonaEntry>()).Where((PersonaEntry p) => p != null && companion!.IsSetUp(p.Id)).ToList();
 		List<string> chosen = settings?.Living?.PersonaIds ?? new List<string>();
+		// Companions in a paused reality are frozen in time.
+		all = all.Where((PersonaEntry p) => IsLive(p.Id)).ToList();
 		return chosen.Count == 0 ? all : all.Where((PersonaEntry p) => chosen.Contains(p.Id)).ToList();
 	}
 

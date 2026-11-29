@@ -96,3 +96,37 @@ public class MeetupTests
         Assert.Equal(0, c.ChangedToday("b", "a", Noon));
     }
 }
+
+public class RealityTests
+{
+    [Fact]
+    public void Everyone_starts_in_one_main_reality()
+    {
+        var book = new RealityBook(Path.Combine(Path.GetTempPath(), "rb-" + Guid.NewGuid().ToString("N") + ".json"));
+        Assert.True(book.Ensure(new[] { "kayla", "tanya" }));
+        Assert.Single(book.All);
+        Assert.Equal(RealityBook.DefaultName, book.Active.Name);
+        Assert.True(book.IsLive("kayla"));
+        Assert.False(book.Ensure(new[] { "kayla", "tanya" }));
+    }
+
+    [Fact]
+    public void Others_freeze_and_come_back_with_the_pause_measured()
+    {
+        var book = new RealityBook(Path.Combine(Path.GetTempPath(), "rb-" + Guid.NewGuid().ToString("N") + ".json"));
+        book.Ensure(new[] { "kayla", "tanya", "mae" });
+        Reality beach = book.Create("Beach house");
+        book.Move("mae", beach.Id);
+        Assert.False(book.IsLive("mae"));
+        DateTimeOffset t0 = DateTimeOffset.Now;
+        string main = book.ActiveId;
+        book.Switch(beach.Id, t0);
+        Assert.True(book.IsLive("mae"));
+        Assert.False(book.IsLive("kayla"));
+        TimeSpan pause = book.Switch(main, t0.AddHours(5));
+        Assert.Equal(TimeSpan.FromHours(5), pause);
+        Assert.Contains("kayla", book.Active.ToTell);
+        Assert.True(book.Remove(beach.Id));
+        Assert.True(book.IsLive("mae"));
+    }
+}

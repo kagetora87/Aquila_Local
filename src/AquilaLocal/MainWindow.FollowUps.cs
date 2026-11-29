@@ -164,7 +164,7 @@ public partial class MainWindow
 			return;
 		}
 		DateTimeOffset now = DateTimeOffset.Now;
-		foreach (ChatSession chat in chats.Where((ChatSession c) => c.IsCompanion && !c.IsCall && c.PersonaId.Length > 0).GroupBy((ChatSession c) => c.PersonaId).Select((IGrouping<string, ChatSession> g) => g.First()).ToList())
+		foreach (ChatSession chat in chats.Where((ChatSession c) => c.IsCompanion && !c.IsCall && c.PersonaId.Length > 0 && IsLive(c.PersonaId)).GroupBy((ChatSession c) => c.PersonaId).Select((IGrouping<string, ChatSession> g) => g.First()).ToList())
 		{
 			List<FollowUp> due;
 			try

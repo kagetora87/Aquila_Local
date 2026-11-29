@@ -237,7 +237,7 @@ public partial class MainWindow
 		{
 			foreach (PersonaEntry p in companion.Registry.Load().Personas)
 			{
-				if (p.Id != session.PersonaId && !session.PresentGuests.Any((ChatGuest g) => g.PersonaId == p.Id) && companion.IsSetUp(p.Id))
+				if (p.Id != session.PersonaId && !session.PresentGuests.Any((ChatGuest g) => g.PersonaId == p.Id) && companion.IsSetUp(p.Id) && IsLive(p.Id))
 				{
 					invitable.Add((p.Id, p.Name));
 				}
@@ -642,7 +642,7 @@ public partial class MainWindow
 				Notice(ex.Message);
 			}
 			string brief = GroupChat.GuestBrief(guest, session.PersonaName, userName, ties, session.Location);
-			string meetupNote = MeetupNoteFor(session, guest.PersonaId, turn);
+			string meetupNote = (RealityNoteFor(guest.PersonaId) + "\n" + MeetupNoteFor(session, guest.PersonaId, turn)).Trim();
 			string privatePart = brief + (meetupNote.Length > 0 ? "\n" + meetupNote : "") + "\n[Private to you, " + guest.Name + ". Nobody else here sees this.]\n[Now: " + DateTime.Now.ToString("dddd d MMMM yyyy, h:mm tt") + "]\n" + prepared.InnerState + (prepared.RecalledText.Length > 0 ? "\n\n" + prepared.RecalledText : "") + "\nThere are no tools here: just speak and act." + (gesturePrompt.Length > 0 ? "\n[Avatar: if you visibly do something that's on your animation list in this reply, put its <gesture>name</gesture> where you do it, in the reply itself.]" : "") + "\n[End private]";
 			string cue = cueOverride ?? GroupChat.GuestCue(guest.Name, others.Select(((string Id, string Name) o) => o.Name), arriving, mayStayQuiet);
 			int budgetChars = Math.Max(4000, (contextLimit - replyLimit - thinkLimit) * 3 - (prepared.SystemPrompt.Length + privatePart.Length + cue.Length) - 2000);

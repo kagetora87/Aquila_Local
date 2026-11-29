@@ -436,6 +436,13 @@ public sealed partial class PersonaStore
 
     public int TurnsSinceSummary => int.Parse(RequireMeta("turns_since_summary"), CultureInfo.InvariantCulture);
 
+    /// <summary>Her story was paused this long: her drive clock and "last talked" move on by it, as if no time passed.</summary>
+    public void ShiftClocks(TimeSpan by)
+    {
+        SetMeta("last_tick", Iso(LastTick + by));
+        SetMeta("last_interaction", Iso(LastInteraction + by));
+    }
+
     public void SetMeta(string key, string value)
     {
         using SqliteConnection c = Connect();

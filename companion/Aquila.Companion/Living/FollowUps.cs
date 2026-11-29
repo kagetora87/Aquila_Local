@@ -295,6 +295,25 @@ public sealed class FollowUpStore(string livingRoot)
         }
     }
 
+    /// <summary>Moves everything not yet asked later by <paramref name="by"/> (her story was paused that long).</summary>
+    public void Shift(string personaId, TimeSpan by)
+    {
+        lock (Gate)
+        {
+            List<FollowUp> all = Load(personaId);
+            if (all.Count == 0)
+            {
+                return;
+            }
+            foreach (FollowUp f in all.Where(f => f.Asked == null))
+            {
+                f.At += by;
+                f.Due += by;
+            }
+            Save(personaId, all);
+        }
+    }
+
     public void MarkAsked(string personaId, IEnumerable<string> ids, DateTimeOffset at)
     {
         HashSet<string> set = ids.ToHashSet();

@@ -313,7 +313,7 @@ public partial class MainWindow
 			return;
 		}
 		bool archived = showArchived;
-		view.Filter = (object o) => o is ChatSession c && (archived || !c.Archived || c == current) && (q.Length == 0 || Matches(c, q));
+		view.Filter = (object o) => o is ChatSession c && (archived || !c.Archived || c == current) && (c == current || InActiveReality(c)) && (q.Length == 0 || Matches(c, q));
 		ChatSearchEmpty.Text = q.Length > 0 ? "No chats match." : "No archived chats.";
 		ChatSearchEmpty.Visibility = (q.Length > 0 || archived) && view.IsEmpty ? Visibility.Visible : Visibility.Collapsed;
 	}
@@ -577,6 +577,11 @@ public partial class MainWindow
 				return;
 			}
 			companionDetail = null;
+			// Someone in a paused reality: that story comes back first.
+			if (!IsLive(entry.Id) && Realities.Of(entry.Id) is AquilaLocal.Companion.Group.Reality theirs)
+			{
+				SwitchReality(theirs.Id);
+			}
 			ShowScreen(Screens.Chats);
 			NewChat(entry.Id, name);
 		});
@@ -597,6 +602,17 @@ public partial class MainWindow
 		Grid.SetColumn(generate, 2);
 		buttons.Children.Add(generate);
 		body.Children.Add(buttons);
+		// Their journal, relationships and talks with the others, one click away.
+		WrapPanel extras = new WrapPanel { Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Center };
+		Button journal = Ui.Button(Ui.IconLabel("\uE736", "Dream journal"), "Btn.Ghost", delegate { OpenJournal(entry.Id, name); });
+		journal.ToolTip = "What " + name + " has dreamed and thought while you were away";
+		extras.Children.Add(journal);
+		Button ties = Ui.Button(Ui.IconLabel("\uE716", "Relationships"), "Btn.Ghost", delegate { OpenRelationships(entry.Id, name); });
+		ties.IsEnabled = setUp;
+		extras.Children.Add(ties);
+		Button talks = Ui.Button(Ui.IconLabel("\uE8BD", "Talks with others"), "Btn.Ghost", delegate { OpenTalks(entry.Id, name); });
+		extras.Children.Add(talks);
+		body.Children.Add(extras);
 
 		// Age and gender, then what they're like.
 		TextBlock facts = new TextBlock { Margin = new Thickness(0, 18, 0, 0), FontSize = 15 };
