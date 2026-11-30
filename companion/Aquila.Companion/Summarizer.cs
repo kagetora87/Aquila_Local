@@ -25,7 +25,45 @@ public sealed class Summarizer(PersonaConfig config, PersonaStore store, ITextGe
     /// <summary>The app lowers this for small context windows.</summary>
     public int MaxSourceChars { get; init; } = DefaultMaxSourceChars;
 
-    public bool IsDue => store.TurnsSinceSummary >= config.Memory.SummarizeEveryTurns;
+    /// <summary>
+    /// The app's share-out of the context window. With it, older messages are folded only when the conversation
+    /// kept word for word outgrows its share (then down to <see cref="ContextBudget.FoldTo"/>), so a big window
+    /// keeps far more of the chat verbatim. Without it (tests, tools), the old rule: every N turns, keep the last few.
+    /// </summary>
+    public ContextBudget? Budget { get; init; }
+
+    public bool IsDue
+    {
+        get
+        {
+            if (Budget is not ContextBudget b)
+            {
+                return store.TurnsSinceSummary >= config.Memory.SummarizeEveryTurns;
+            }
+            List<Exchange> unfolded = store.UnfoldedExchanges();
+            return unfolded.Count > config.Memory.KeepVerbatimTurns && UnfoldedTokens(unfolded) > b.History;
+        }
+    }
+
+    public static int UnfoldedTokens(IEnumerable<Exchange> unfolded) => unfolded.Sum(ContextBudget.ExchangeTokens);
+
+    /// <summary>The oldest exchanges to fold now: all but the last few (turn rule), or enough to bring the rest down to the budget's fold point.</summary>
+    public List<Exchange> FoldCandidates(List<Exchange> unfolded)
+    {
+        int keep = config.Memory.KeepVerbatimTurns;
+        if (Budget is not ContextBudget b)
+        {
+            return unfolded.Take(Math.Max(0, unfolded.Count - keep)).ToList();
+        }
+        int total = UnfoldedTokens(unfolded);
+        int take = 0;
+        while (take < unfolded.Count - keep && total > b.FoldTo)
+        {
+            total -= ContextBudget.ExchangeTokens(unfolded[take]);
+            take++;
+        }
+        return unfolded.Take(take).ToList();
+    }
 
     /// <summary>Enough messages since her last note-taking (or summary) for a quick look at the latest ones.</summary>
     public bool NotesDue => config.Memory.NoteEveryTurns > 0 && ToNote().Count >= config.Memory.NoteEveryTurns;
@@ -63,14 +101,14 @@ public sealed class Summarizer(PersonaConfig config, PersonaStore store, ITextGe
         batch = batch.Skip(from).ToList();
         (List<(string, string)> adds, List<(long, string, string)> fixes) = await FoldAsync(store.ActiveMemory(), batch, ct);
         List<long> ids = store.ApplyNotesPass(adds, fixes, batch[^1].Id, now);
-        StateBlock block = store.ReadSummary().CappedTo(config.Memory.SummaryTokenCap);
+        StateBlock block = store.ReadSummary().CappedTo(Budget?.Memory ?? config.Memory.SummaryTokenCap);
         return new SummaryResult(0, TokenEstimate.Of(block.Render()), block, adds.Count, fixes.Count, ids);
     }
 
     public async Task<SummaryResult?> RunAsync(DateTimeOffset now, CancellationToken ct)
     {
         List<Exchange> unfolded = store.UnfoldedExchanges();
-        List<Exchange> tail = unfolded.Take(Math.Max(0, unfolded.Count - config.Memory.KeepVerbatimTurns)).ToList();
+        List<Exchange> tail = FoldCandidates(unfolded);
         if (tail.Count == 0)
         {
             return null;
@@ -98,7 +136,7 @@ public sealed class Summarizer(PersonaConfig config, PersonaStore store, ITextGe
             corrected += fixes.Count;
             tail.RemoveRange(0, batch.Count);
         }
-        StateBlock block = store.ReadSummary().CappedTo(config.Memory.SummaryTokenCap);
+        StateBlock block = store.ReadSummary().CappedTo(Budget?.Memory ?? config.Memory.SummaryTokenCap);
         return new SummaryResult(folded, TokenEstimate.Of(block.Render()), block, added, corrected, newIds);
     }
 

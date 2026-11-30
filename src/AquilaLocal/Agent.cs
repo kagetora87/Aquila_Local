@@ -93,6 +93,9 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 			}
 			AquilaLocal.Companion.CompanionRuntime runtime = Companion.Open(session.PersonaId);
 			CompanionRuntime = runtime;
+			// Her share-out of the window the engine really has: a bigger window (a bigger context setting, or the
+			// shared model across PCs) gives her more memory and more of the conversation word for word.
+			runtime.Budget = AquilaLocal.Companion.ContextBudget.For(contextLimit, replyLimit);
 			runtime.AboutUser = Companion.LoadAboutYou().Render();
 			runtime.Gestures = GesturePrompt?.Invoke(session.PersonaId) ?? "";
 			try
@@ -188,6 +191,12 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 				Log(turn, session.PersonaName + ": she's been asking a lot of questions, so this time she shares instead");
 			}
 			Log(turn, $"{session.PersonaName}: top drive {prepared.TopDrive}" + (prepared.Recalled.Count > 0 ? $" · recalled {prepared.Recalled.Count} past moment(s)" : ""));
+			if (runtime.LastPin.Total > 0)
+			{
+				Log(turn, runtime.LastPin.Pinned == runtime.LastPin.Total
+					? $"{session.PersonaName}'s long-term memory: all {runtime.LastPin.Total} memories in view."
+					: $"{session.PersonaName}'s long-term memory: {runtime.LastPin.Pinned} of {runtime.LastPin.Total} memories in view (picked for what you've been talking about; the rest come back when something you say matches them).");
+			}
 			system = prepared.SystemPrompt;
 		}
 		else
