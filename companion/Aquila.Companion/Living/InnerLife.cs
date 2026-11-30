@@ -18,10 +18,20 @@ public static class InnerLife
 
     public static bool IsThought(Exchange e) => e.ChatId == ChatId;
 
+    /// <summary>Something she really did on her own time (an outing), not a thought.</summary>
+    public static bool IsDeed(Exchange e) => IsThought(e) && (e.Reply ?? "").StartsWith(OwnDays.DeedMark, StringComparison.Ordinal);
+
+    /// <summary>The memory text without its mark.</summary>
+    public static string Unmarked(string reply) => (reply ?? "").StartsWith(OwnDays.DeedMark, StringComparison.Ordinal) ? reply![OwnDays.DeedMark.Length..] : reply ?? "";
+
     /// <summary>Remembers a thought in her vector memory as her own (not something said to them).</summary>
     public static long Remember(VectorMemory memory, JournalEntry entry)
     {
         string text = entry.Kind == ThoughtKinds.Dream ? "(A dream I had) " + entry.Text : entry.Text;
+        if (entry.Kind == ThoughtKinds.Outing)
+        {
+            return memory.Add(ChatId, "outing-" + entry.Id, entry.At, "", OwnDays.DeedMark + entry.Text);
+        }
         if (entry.Lookups.Count > 0)
         {
             JournalLookup first = entry.Lookups[0];
@@ -173,6 +183,9 @@ public static class ThoughtKinds
     public const string Memory = "memory";
     public const string Dream = "dream";
 
+    /// <summary>Something she went and did (her own day), not a thought. Not a kind the thought writer can pick.</summary>
+    public const string Outing = "outing";
+
     public static readonly IReadOnlyList<string> All = new[] { Daydream, Thought, Curiosity, Feeling, Memory, Dream };
 
     public static string Icon(string kind) => kind switch
@@ -182,6 +195,7 @@ public static class ThoughtKinds
         Feeling => "♡",
         Memory => "↺",
         Dream => "🌙",
+        Outing => "👣",
         _ => "💭"
     };
 }

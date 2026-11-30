@@ -1,0 +1,338 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using AquilaLocal.Companion;
+using AquilaLocal.Companion.Group;
+using AquilaLocal.Companion.Living;
+
+namespace AquilaLocal;
+
+/// <summary>
+/// Their own days: while you're away, a companion goes after what she wants (her pursuits, drawn from her drives,
+/// personality, interests and what's come up in talks). An outing is planned, rolled for how it goes, and written as
+/// a real event with consequences: progress, drives met, mood, people and places she'll remember, new interests.
+/// Changes apply by themselves and show up in "Her life" on her card, with an undo.
+/// </summary>
+public partial class MainWindow
+{
+	private LifeStore Life => new LifeStore(companion.LivingRoot);
+
+	/// <summary>Night outings are rare: of the night turns, this share checks whether she wakes and gets up.</summary>
+	private const double NightOutingShare = 0.2;
+
+	/// <summary>Her life book, with her old projects brought in the first time.</summary>
+	private LifeBook LoadLife(string personaId)
+	{
+		LifeBook book = Life.Load(personaId);
+		if (!book.ProjectsImported)
+		{
+			OwnDays.ImportProjects(book, ProjectStore.Load(personaId));
+			Life.Save(personaId, book);
+		}
+		return book;
+	}
+
+	/// <summary>The lines about her own life for her next message (or a talk with another companion), or "".</summary>
+	private string OwnLifeLine(string personaId)
+	{
+		if (!settings.Living.OwnDays)
+		{
+			return "";
+		}
+		try
+		{
+			DateTimeOffset now = DateTimeOffset.Now;
+			return OwnDays.ChatLine(LoadLife(personaId), Life.Recent(personaId, now, 2), now);
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PersonaConfigException || ex is JsonException)
+		{
+			return "";
+		}
+	}
+
+	/// <summary>True if this turn of hers went to an outing (or tried to, and the reason is in the status).</summary>
+	private async Task<bool> MaybeOutingAsync(string personaId, string name, bool away, bool night, DateTimeOffset now)
+	{
+		if (!settings.Living.OwnDays || livingRunning)
+		{
+			return false;
+		}
+		List<Outing> recent;
+		try
+		{
+			recent = Life.Recent(personaId, now, 2);
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PersonaConfigException)
+		{
+			LivingProblem(ex.Message);
+			return false;
+		}
+		if (!OwnDays.Due(recent, now, night) || Random.Shared.NextDouble() >= (night ? OwnDays.NightChance : OwnDays.DayChance))
+		{
+			return false;
+		}
+		await OutingAsync(personaId, name, away, night);
+		return true;
+	}
+
+	private async Task<Outing?> OutingAsync(string personaId, string name, bool away, bool night)
+	{
+		if (livingRunning)
+		{
+			return null;
+		}
+		livingRunning = true;
+		livingCts = new CancellationTokenSource();
+		CancellationToken ct = livingCts.Token;
+		DateTimeOffset now = DateTimeOffset.Now;
+		try
+		{
+			CompanionRuntime runtime = companion.Open(personaId);
+			PersonaConfig config = runtime.Config;
+			string gender = config.Gender;
+			SetLivingStatus(night ? name + " woke up in the night…" : name + " is deciding what to do with " + Genders.Possessive(gender) + " day…");
+			if (!night)
+			{
+				await EnsureTodayAsync(personaId, ct);
+			}
+			Dictionary<string, DriveValue> drives = runtime.Store.ReadDrives(config.Drives.Select((DriveSpec d) => d.Name));
+			foreach (DriveChange change in DriveEngine.Tick(config, drives, runtime.Store.LastTick, now))
+			{
+				drives[change.Drive] = drives[change.Drive] with { Value = change.New };
+			}
+			string top = DriveEngine.TopDrive(config, drives);
+			LifeBook book = LoadLife(personaId);
+			List<Outing> recent = Life.Recent(personaId, now, 4);
+			DailyState? today = Today.Load(personaId, now);
+			MoodState? moodNow = companion.Moods.Current(personaId);
+			string moodText = moodNow == null ? "" : moodNow.Word + ", " + MoodRules.Decayed(moodNow, now).ToString("0") + "/10" + (moodNow.Why.Length > 0 ? " (" + moodNow.Why + ")" : "");
+			List<string> thoughts = Journal.Read(personaId).Where((JournalEntry e) => e.Kind != ThoughtKinds.Outing && now - e.At < TimeSpan.FromDays(2)).Select((JournalEntry e) => e.Text).TakeLast(4).ToList();
+			List<string> talks = new List<string>();
+			try
+			{
+				Meetups.Reload();
+				talks = Meetups.All.Where((Meetup m) => m.Has(personaId) && m.Summary.Length > 0 && now - m.LastAt < TimeSpan.FromDays(3)).OrderBy((Meetup m) => m.LastAt)
+					.Select((Meetup m) => "With " + m.NameOf(m.Other(personaId)) + ": " + m.Summary).ToList();
+			}
+			catch (PersonaConfigException)
+			{
+			}
+			List<string> withYou = runtime.Store.RecentExchanges(10).Where((Exchange e) => !InnerLife.IsThought(e)).TakeLast(6)
+				.Select((Exchange e) => "They said: " + e.User.Truncate(220) + " / You said: " + ThoughtMarkup.Plain(e.Reply).Truncate(220)).ToList();
+			string context = OwnDays.Context(config.PersonalitySheet, ContextInjector.DriveBlock(config, drives, top), top, today?.Line(now) ?? "", moodText, book, recent,
+				thoughts, talks, withYou, Whereabouts.Get(personaId)?.Line(now) ?? "", now);
+			bool canLookUp = settings.Living.WebLookups && !night;
+
+			OutingPlan plan = OwnDays.ParsePlan(await AskInnerLifeAsync(OwnDays.PlanPrompt(name, night, canLookUp, gender), context + "\nReturn the JSON now.", ct, 500, 0.95), book, now)
+				?? throw new InvalidDataException("the chat model's plan for " + name + "'s day wasn't usable.");
+			Outing outing = new Outing
+			{
+				PersonaId = personaId,
+				At = now,
+				Night = night,
+				Intent = plan.Intent,
+				Place = plan.Place,
+				Outcome = Outcomes.Roll(Random.Shared.NextDouble(), today?.Energy ?? 5),
+				Surprise = Random.Shared.NextDouble() < OwnDays.SurpriseChance
+			};
+			Pursuit? pursuit = plan.NewPursuit ?? book.Find(plan.PursuitId);
+			string found = "";
+			if (canLookUp && plan.LookUp.Length > 0)
+			{
+				SetLivingStatus(name + " is looking up “" + plan.LookUp + "”…");
+				(string text, string problem) = await LivingLookUpAsync(plan.LookUp, outing.Lookups, ct);
+				found = text;
+				if (text.Length == 0)
+				{
+					outing.Note = "The lookup didn't work: " + problem;
+				}
+			}
+			SetLivingStatus(name + (night ? " is up in the night: " : " is out: ") + plan.Intent.Truncate(80));
+			// Where she is while it happens, so a call or a chat finds her there.
+			try
+			{
+				Whereabouts.Set(OwnDays.Whereabouts(personaId, outing, plan.With, now));
+			}
+			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+			{
+			}
+			string liveUser = OwnDays.LiveUser(context, plan, pursuit, found);
+			string livePrompt = OwnDays.LivePrompt(name, night, outing.Outcome, outing.Surprise, gender);
+			OutingResult result = OwnDays.ParseResult(await AskInnerLifeAsync(livePrompt, liveUser, ct, 1400, 0.95), now)
+				?? OwnDays.ParseResult(await AskInnerLifeAsync(livePrompt, liveUser, ct, 1400, 0.8), now)
+				?? throw new InvalidDataException("the chat model's account of " + name + "'s outing wasn't usable.");
+			outing.Scene = result.Scene;
+			outing.Summary = result.Summary;
+			outing.MoodWord = result.MoodWord;
+			outing.MoodStrength = result.MoodStrength;
+			outing.MoodWhy = result.MoodWhy;
+			ct.ThrowIfCancellationRequested();
+
+			// From here on it's real.
+			List<LifeChange> changes = OwnDays.Apply(book, plan, result, outing, now, name);
+			pursuit = book.Find(outing.PursuitId);
+			if (result.DriveMet && outing.Outcome != Outcomes.Setback && pursuit != null && config.Drives.FirstOrDefault((DriveSpec d) => string.Equals(d.Name, pursuit.Drive, StringComparison.OrdinalIgnoreCase)) is DriveSpec spec)
+			{
+				DriveValue before = runtime.Store.ReadDrives(new[] { spec.Name })[spec.Name];
+				double after = DriveEngine.Satisfied(spec, before.Value);
+				if (Math.Abs(after - before.Value) > 1e-9)
+				{
+					runtime.Store.Apply(new[] { new DriveChange(spec.Name, before.Value, after, "her own day: " + result.Summary.Truncate(120)) }, now);
+					outing.Consequences.Add(spec.Name + " met");
+				}
+			}
+			foreach (LifeChange c in changes.Where((LifeChange c) => c.Kind != LifeChanges.InterestFaded))
+			{
+				c.MemoryId = runtime.Store.AddMemory(MemoryLayers.Facts, "My own life, " + now.ToLocalTime().ToString("MMM d") + ": " + c.Text, MemoryAuthors.Persona, "her own day", now);
+			}
+			Life.Save(personaId, book);
+			if (result.MoodWord.Length > 0)
+			{
+				companion.Moods.Offer(personaId, new MoodState(result.MoodWord, result.MoodStrength, result.MoodWhy, now, MoodSources.Thought), now);
+			}
+			JournalEntry entry = new JournalEntry
+			{
+				PersonaId = personaId,
+				At = now,
+				Kind = ThoughtKinds.Outing,
+				Text = result.Scene,
+				Urge = result.Urge,
+				MoodWord = result.MoodWord,
+				MoodStrength = result.MoodStrength,
+				MoodWhy = result.MoodWhy,
+				Lookups = outing.Lookups,
+				Note = (Outcomes.Words(outing.Outcome) + (outing.Surprise ? ", with a surprise" : "") + (outing.Consequences.Count > 0 ? ". " + string.Join("; ", outing.Consequences) : "") + ". " + outing.Note).Trim()
+			};
+			// A good or surprising outing gets a picture (one a day), painted only while you're away.
+			if (away && settings.Living.DrawDreams && result.PictureMoment.Length > 0 && (outing.Surprise || outing.Outcome is Outcomes.Good or Outcomes.Great or Outcomes.Setback)
+				&& !recent.Any((Outing o) => o.Picture.Length > 0 && OwnDays.Day(o.At) == OwnDays.Day(now)))
+			{
+				try
+				{
+					outing.Picture = await DrawOutingAsync(runtime, personaId, name, result, outing, ct);
+					entry.Picture = outing.Picture;
+				}
+				catch (Exception ex) when (ex is IOException || ex is PersonaConfigException || ex is HttpRequestException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
+				{
+					outing.Note = (outing.Note + " The picture didn't work: " + ex.Message.Truncate(200)).Trim();
+				}
+				finally
+				{
+					PictureStatus(null);
+				}
+			}
+			if (settings.Living.MessageFirst && away && result.Urge >= settings.Living.Policy().ReachOutAbove && WhyNotTell(personaId, now, settings.Living.Policy()) == null)
+			{
+				SetLivingStatus(name + " is writing to you…");
+				InnerThought told = new InnerThought(ThoughtKinds.Thought, result.Summary, "", result.Urge, result.MessageIdea);
+				string cue = "[No new message from them. It's " + now.ToString("dddd h:mm tt") + ". Something just happened in your own day: " + result.Summary
+					+ (result.MessageIdea.Length > 0 ? " You want to tell them: " + result.MessageIdea + "." : "")
+					+ " You decide to message them about it. Write only the message you send now: natural, in your usual style, the way you'd text someone about your day. Don't mention being prompted.]";
+				(ChatSession into, Turn turn) = await MessageFirstAsync(runtime, personaId, name, LatestChatWith(personaId), told, now - runtime.Store.LastInteraction, ct, cue,
+					"[No message from them: you messaged them first, at " + now.ToString("h:mm tt") + ", about your day: " + result.Summary + "]");
+				outing.Message = turn.Answer;
+				outing.ChatId = into.Id;
+				entry.Message = turn.Answer;
+				entry.ChatId = into.Id;
+			}
+			Life.Append(outing);
+			InnerLife.Remember(runtime.Memory, entry);
+			Journal.Append(entry);
+			lastThought[personaId] = now;
+			livingJitter.Remove(personaId);
+			lastLivingProblem = "";
+			ShowMood();
+			List<LifeChange> shown = changes.Where((LifeChange c) => c.Kind is LifeChanges.NewInterest or LifeChanges.NewPursuit or LifeChanges.PursuitDone or LifeChanges.PursuitDropped).ToList();
+			if (shown.Count > 0)
+			{
+				Notice(string.Join(" ", shown.Select((LifeChange c) => c.Text)) + " Look it over or undo it on " + Genders.Possessive(gender) + " card: " + name + "'s life.");
+			}
+			SetLivingStatus(name + (night ? " was up in the night at " : " went out at ") + now.ToString("h:mm tt") + ": " + result.Summary.Truncate(90));
+			LivingChanged?.Invoke();
+			return outing;
+		}
+		catch (OperationCanceledException)
+		{
+			SetLivingStatus(name + "'s outing was set aside because you came back.");
+			return null;
+		}
+		catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is PersonaConfigException || ex is HttpRequestException || ex is UnauthorizedAccessException || ex is InvalidOperationException || ex is JsonException || ex is DriveStateUnavailableException || ex is AppearanceCardUnavailableException || ex is ArgumentException)
+		{
+			lastThought[personaId] = now;
+			LivingProblem(ex.Message);
+			return null;
+		}
+		finally
+		{
+			livingRunning = false;
+			livingCts?.Dispose();
+			livingCts = null;
+		}
+	}
+
+	/// <summary>Paints the most vivid moment of her outing, with her appearance and reference pictures.</summary>
+	private async Task<string> DrawOutingAsync(CompanionRuntime runtime, string personaId, string name, OutingResult result, Outing outing, CancellationToken ct)
+	{
+		string model = settings.Pictures.Model;
+		(bool ready, string problem) = PictureDrawer.Kit.Check(model);
+		if (!ready)
+		{
+			throw new InvalidOperationException(problem);
+		}
+		SetLivingStatus(name + "'s day: painting a moment from it.");
+		string? appearance;
+		try
+		{
+			appearance = AppearanceCaption.For(name, runtime.Store.ReadAppearance());
+		}
+		catch (AppearanceCardUnavailableException)
+		{
+			appearance = CompanionHost.Looks(runtime);
+		}
+		List<string> references = settings.Pictures.UseReferences
+			? AquilaLocal.Companion.Pictures.PictureFiles.References(companion.Folder(personaId)).Take(AquilaLocal.Companion.Pictures.PictureCommand.MaxReferences).ToList()
+			: new List<string>();
+		AquilaLocal.Companion.Pictures.PictureRequest request = new AquilaLocal.Companion.Pictures.PictureRequest(
+			"A moment from " + name + "'s own day" + (outing.Place.Length > 0 ? " at " + outing.Place : "") + ": " + result.PictureMoment
+			+ (result.MoodWord.Length > 0 ? " The feeling: " + result.MoodWord + "." : "") + " Realistic and true to the moment, as a photo of it would show it. The person " + name + " talks with is not there.",
+			true, "scene");
+		string prompt = await WritePicturePromptAsync(request, "", name, appearance, references.Count > 0, "during " + Genders.Possessive(runtime.Config.Gender) + " own day", ct, runtime.Config.Gender, model, null, PeopleFor(new List<string>()));
+		return await DrawAsync(model, AquilaLocal.Companion.Pictures.PicturePrompt.WithReferences(prompt, references.Count), request.Size(), references, name + " day", ct);
+	}
+
+	private void OpenLife(string personaId, string name)
+	{
+		if (companion == null)
+		{
+			return;
+		}
+		try
+		{
+			LoadLife(personaId);
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PersonaConfigException)
+		{
+			Notice(ex.Message);
+			return;
+		}
+		new LifeWindow(Life, personaId, name, GenderOf(personaId), delegate(long memoryId)
+		{
+			try
+			{
+				companion.Open(personaId).Store.Supersede(memoryId, "", MemoryAuthors.Operator, "undone by you in " + name + "'s life", DateTimeOffset.Now);
+			}
+			catch (Exception ex) when (ex is IOException || ex is PersonaConfigException || ex is InvalidOperationException || ex is Microsoft.Data.Sqlite.SqliteException)
+			{
+				Notice("The change was undone, but its memory couldn't be withdrawn: " + ex.Message);
+			}
+		})
+		{
+			Owner = this
+		}.ShowDialog();
+	}
+}

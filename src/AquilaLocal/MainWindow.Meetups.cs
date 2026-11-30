@@ -310,6 +310,11 @@ public partial class MainWindow
 		Whereabouts? theirs = Whereabouts.Get(otherId);
 		string brief = MeetupPrompt.Brief(name, other, userName, m.Mode, m.Place, mine?.Line(now) ?? "", m.Together ? "" : theirs?.Line(now) ?? "", ties, why, opening);
 		string youLately = string.Join("\n", LastMoments(speakerId, name, 4));
+		string ownLife = OwnLifeLine(speakerId);
+		if (ownLife.Length > 0)
+		{
+			youLately = (youLately + "\n" + ownLife).Trim();
+		}
 		string privatePart = brief
 			+ (youLately.Length > 0 ? "\n[Your latest moments before this, for what you know and where you left off]\n" + youLately + "\n[End]" : "")
 			+ "\n[Private to you, " + name + ". " + other + " doesn't see this.]\n[Now: " + now.ToLocalTime().ToString("dddd d MMMM yyyy, h:mm tt", CultureInfo.InvariantCulture) + "]\n"

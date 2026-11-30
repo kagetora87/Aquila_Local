@@ -125,7 +125,9 @@ public static class ContextInjector
     public static string AssociationBlock(Recalled loose, DateTimeOffset? now = null)
     {
         Exchange e = loose.Exchange;
-        string what = Living.InnerLife.IsThought(e)
+        string what = Living.InnerLife.IsDeed(e)
+            ? "something you did on your own time, away from them: \"" + Clip(Living.InnerLife.Unmarked(e.Reply), 300) + "\""
+            : Living.InnerLife.IsThought(e)
             ? "something you once thought to yourself: \"" + Clip(e.Reply, 300) + "\""
             : "a moment between you: they said \"" + Clip(e.User, 200) + "\" and you said \"" + Clip(e.Reply, 240) + "\"";
         return "A loose association drifted up (" + When(e.At, now) + ", " + what + "). If it genuinely connects to what's happening, you might bring it up the way people do (\"that reminds me…\"); if not, let it go.";
@@ -143,6 +145,13 @@ public static class ContextInjector
         foreach (Recalled r in recalled.OrderBy(r => r.Exchange.At))
         {
             string when = When(r.Exchange.At, now);
+            if (Living.InnerLife.IsDeed(r.Exchange))
+            {
+                // Her own day: it really happened, away from them (they only know if she told them).
+                sb.Append("- ").Append(when)
+                  .Append(" this really happened in your own life, away from them (they only know if you told them): \"").Append(Clip(Living.InnerLife.Unmarked(r.Exchange.Reply), 500)).Append("\"\n");
+                continue;
+            }
             if (Living.InnerLife.IsThought(r.Exchange))
             {
                 // Her own thought from living mode: something she thought, never something said to them.

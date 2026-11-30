@@ -138,7 +138,7 @@ public sealed class Summarizer(PersonaConfig config, PersonaStore store, ITextGe
             {
                 when = e.At.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
                 user = Clip(e.User, 1500),
-                how = Living.InnerLife.IsThought(e) ? "no message from them: this was " + Genders.Possessive(config.Gender) + " own private thought, never said to them" : e.Spoken ? "said aloud" : "typed",
+                how = Living.InnerLife.IsDeed(e) ? "no message from them: this really happened in " + Genders.Possessive(config.Gender) + " own life while they were apart (not something said to them)" : Living.InnerLife.IsThought(e) ? "no message from them: this was " + Genders.Possessive(config.Gender) + " own private thought, never said to them" : e.Spoken ? "said aloud" : "typed",
                 her_reply = Clip(e.Reply, 2000)
             })
         }, PersonaConfig.Json);

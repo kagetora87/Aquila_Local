@@ -1,7 +1,7 @@
 name: build
 on:
   push:
-    branches: ['claude/project-thread-g009h2', 'claude/project-thread-juwf6c', 'main']
+    branches: ['claude/project-thread-g009h2', 'claude/project-thread-juwf6c', 'claude/project-thread-b2boe2', 'main']
     paths: ['src/**', 'companion/**', '.github/workflows/**']
   workflow_dispatch:
 permissions:

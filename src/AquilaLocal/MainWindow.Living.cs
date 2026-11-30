@@ -223,8 +223,13 @@ public partial class MainWindow
 				SetLivingStatus(next.Name + ": " + (away ? why : why.Replace("waiting until you've been away " + policy.IdleMinutes + " minutes", "waiting for a pause in your chat")) + ".");
 				return;
 			}
-			// Now and then, by day, her free time goes to a project of her own instead of a passing thought.
-			if (!night && await MaybeWorkOnProjectAsync(next.Id, next.Name, away, now))
+			// Her own day: by day she often goes and does something she wants; at night she now and then wakes and gets up.
+			if ((!night || Random.Shared.NextDouble() < NightOutingShare) && await MaybeOutingAsync(next.Id, next.Name, away, night, now))
+			{
+				return;
+			}
+			// Without her own days, her free time now and then goes to a project of her own instead of a passing thought.
+			if (!night && !settings.Living.OwnDays && await MaybeWorkOnProjectAsync(next.Id, next.Name, away, now))
 			{
 				return;
 			}

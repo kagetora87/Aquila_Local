@@ -57,7 +57,7 @@ public partial class MainWindow
 		}
 		try
 		{
-			string projects = Projects.ChatLine(ProjectStore.Load(personaId), now);
+			string projects = settings.Living.OwnDays ? OwnLifeLine(personaId) : Projects.ChatLine(ProjectStore.Load(personaId), now);
 			if (projects.Length > 0)
 			{
 				lines.Add(projects);

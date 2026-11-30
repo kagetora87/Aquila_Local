@@ -266,6 +266,9 @@ public sealed class LivingOptions
 	/// <summary>Companions who know each other call, text and meet up while you're away.</summary>
 	public bool Meetups { get; set; } = true;
 
+	/// <summary>They live their own days: go after what they want, with real outcomes, new people and new interests.</summary>
+	public bool OwnDays { get; set; } = true;
+
 	/// <summary>She only thinks after you've left Aquila alone this long.</summary>
 	public int IdleMinutes { get; set; } = 10;
 

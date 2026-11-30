@@ -633,6 +633,10 @@ public partial class MainWindow
 		extras.Children.Add(ties);
 		Button talks = Ui.Button(Ui.IconLabel("\uE8BD", "Talks with others"), "Btn.Ghost", delegate { OpenTalks(entry.Id, name); });
 		extras.Children.Add(talks);
+		Button life = Ui.Button(Ui.IconLabel("\uE7C1", name + "'s life"), "Btn.Ghost", delegate { OpenLife(entry.Id, name); });
+		life.ToolTip = "What " + name + " goes after, did, met and got into while you were away, with undo";
+		life.IsEnabled = setUp;
+		extras.Children.Add(life);
 		body.Children.Add(extras);
 
 		// Age and gender, then what they're like.
@@ -900,6 +904,7 @@ public partial class MainWindow
 		{
 		}
 		menu.Items.Add(MenuEntry("\uE716", "Relationships" + (storyNew > 0 ? " (" + storyNew + " new)" : "") + "…", "Who " + name + " knows and how they feel about each other: change, add or remove, and undo what changed on its own", setUp, delegate { OpenRelationships(personaId, name); }));
+		menu.Items.Add(MenuEntry("\uE7C1", name + "'s life", "What " + name + " goes after, did, met and got into on " + Genders.Possessive(GenderOf(personaId)) + " own days while you were away; undo any change", setUp, delegate { OpenLife(personaId, name); }));
 		menu.Items.Add(MenuEntry("\uE8BD", "Talks with others", "Calls, texts and meetups with the other companions while you were away, by day (save as PDF)", true, delegate { OpenTalks(personaId, name); }));
 		menu.Items.Add(MenuEntry("\uE8D2", "Balance " + name + "'s personality…", "Adds the everyday side a personality sheet is often missing (tastes, humour, hobbies, habits); you look it over first", setUp, delegate { OpenBalance(personaId, name); }));
 		menu.Items.Add(new Separator());
