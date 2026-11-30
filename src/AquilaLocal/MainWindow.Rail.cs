@@ -33,6 +33,7 @@ public partial class MainWindow
 		public const string Companions = "companions";
 		public const string Media = "media";
 		public const string Self = "self";
+		public const string Playground = "playground";
 	}
 
 	/// <summary>Which page is showing: the conversation (chats) or one that covers it.</summary>
@@ -102,6 +103,7 @@ public partial class MainWindow
 		Top(railScreens[Screens.Media]);
 		Top(Screen(Screens.Companions, "", "My Companions", "See all your companions at once"));
 		Top(Screen(Screens.Self, "\uE77B", "Self Construct", "Your digital self: it answers for you, keeps a journal of your days, and talks with you honestly"));
+		Top(Screen(Screens.Playground, "\uE8F1", "Playground", "Leave reading for your companions, and find what they leave for you"));
 		Top(RailItem("", "Soundboard", "Sounds your companions can play", delegate { Soundboard_Click(this, new RoutedEventArgs()); }));
 		Top(RailItem("", "Avatars", "Change the avatar's pictures and gestures", delegate { Avatar_Click(this, new RoutedEventArgs()); }));
 		railVoices = RailItem("", "Voices", "How Aquila and your companions sound when replies are read aloud", delegate { Voice_Click(this, new RoutedEventArgs()); });
@@ -123,6 +125,10 @@ public partial class MainWindow
 		NewButton.Click += delegate { ShowScreen(Screens.Chats); };
 		SetRailExpanded(settings.RailExpanded, save: false);
 		HighlightRail();
+		if (companion != null)
+		{
+			ShowPlaygroundBadge();
+		}
 	}
 
 	private void Top(Button button)
@@ -263,6 +269,7 @@ public partial class MainWindow
 			Screens.Generate => GeneratePage(),
 			Screens.Media => MediaPage(),
 			Screens.Self => SelfPage(),
+			Screens.Playground => PlaygroundPage(),
 			_ => CreatePage()
 		};
 		PageHost.Visibility = Visibility.Visible;

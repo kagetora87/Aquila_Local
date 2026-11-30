@@ -275,6 +275,18 @@ memory, the last things you said to each other and her recent thoughts (so she d
 - **Journal:** `Data\living\<persona>\journal.jsonl`, one line per thought, appended. A damaged line is reported
   by number, never skipped. The Living mode window shows it newest first and has "Have a thought now".
 
+## Playground (reading for them, things from them)
+
+A rail tab of its own: an in and out tray between you and them.
+
+- **Leave something to read** (left side): paste text or a web link, or add a file (text/Markdown, Word .docx, PDF with real text, a saved web page, an EPUB without DRM; up to about a long novel). Add a note if you like, tick who it's for (any companions, and your Self Construct once it's ready), and press *Leave it for them*.
+- **They read in their own time**, a sitting (about 6,000 characters) at a time: by day, on a companion's free Living-mode turn, when something is waiting (more likely when it's fresh); at most 4 sittings a day, 90 minutes apart. The Self Construct reads while you're away, any hour, even with Living mode off. Each sitting is read as themselves: their sheet, mood, interests and pursuits decide how they take it, and they may honestly put it down.
+- **It changes them**: each sitting is a memory of something they really did; finishing it (or putting it down) leaves a lasting memory of what they took from it; it can give them a new interest, a step on a pursuit (never finishing one by itself), or a new pursuit, all shown in *Her life* with undo. They bring it up in chats and in talks with each other, and the planner of their days knows what's waiting.
+- **They leave things for you** (right side, *Left for you*): a reply, an essay, an idea, a poem when reading moves them to write back, and any piece of their Work they want you to see. A dot on the rail button means something new. Open one to read, copy or save it, or *Talk with them about it*.
+- *What you've left them* shows each reader's progress, every sitting (where they read, what they thought, the line that struck them, what it changed) and what they took from it.
+
+Files: `Data\living\playground\<id>.json` (who it's for, bookmarks, sittings) and `<id>.txt` (the text). Library `Living/Playground.cs`; app `MainWindow.Playground.cs`, `PlaygroundWindow.cs`, `ReadingFiles.cs`.
+
 ## Start from a saved chat (priming)
 
 You can teach a companion from a conversation you had with an AI somewhere else, or from any document that

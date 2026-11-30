@@ -32,6 +32,10 @@ public static class InnerLife
         {
             return memory.Add(ChatId, "outing-" + entry.Id, entry.At, "", OwnDays.DeedMark + entry.Text);
         }
+        if (entry.Kind == ThoughtKinds.Reading)
+        {
+            return memory.Add(ChatId, "reading-" + entry.Id, entry.At, "", OwnDays.DeedMark + entry.Text);
+        }
         if (entry.Lookups.Count > 0)
         {
             JournalLookup first = entry.Lookups[0];
@@ -186,6 +190,9 @@ public static class ThoughtKinds
     /// <summary>Something she went and did (her own day), not a thought. Not a kind the thought writer can pick.</summary>
     public const string Outing = "outing";
 
+    /// <summary>A sitting with something you left for her in the Playground. Not a kind the thought writer can pick.</summary>
+    public const string Reading = "reading";
+
     public static readonly IReadOnlyList<string> All = new[] { Daydream, Thought, Curiosity, Feeling, Memory, Dream };
 
     public static string Icon(string kind) => kind switch
@@ -196,6 +203,7 @@ public static class ThoughtKinds
         Memory => "↺",
         Dream => "🌙",
         Outing => "👣",
+        Reading => "📖",
         _ => "💭"
     };
 }

@@ -129,7 +129,7 @@ public partial class MainWindow
 			List<string> withYou = runtime.Store.RecentExchanges(10).Where((Exchange e) => !InnerLife.IsThought(e)).TakeLast(6)
 				.Select((Exchange e) => "They said: " + e.User.Truncate(220) + " / You said: " + ThoughtMarkup.Plain(e.Reply).Truncate(220)).ToList();
 			string context = OwnDays.Context(config.PersonalitySheet, ContextInjector.DriveBlock(config, drives, top), top, today?.Line(now) ?? "", moodText, book, recent,
-				thoughts, talks, withYou, Whereabouts.Get(personaId)?.Line(now) ?? "", now);
+				thoughts, talks, withYou, Whereabouts.Get(personaId)?.Line(now) ?? "", now, ReadingPlanLine(personaId));
 			bool canLookUp = settings.Living.WebLookups && !night;
 
 			OutingPlan plan = OwnDays.ParsePlan(await AskInnerLifeAsync(OwnDays.PlanPrompt(name, night, canLookUp, gender), context + "\nReturn the JSON now.", ct, 500, 0.95), book, now)
@@ -212,6 +212,12 @@ public partial class MainWindow
 						piece = Works.Add(work, made, now);
 						WorkShelf.Save(personaId, work);
 						outing.Consequences.Add((made.Revises.Length > 0 ? "Reworked " : "Made ") + "“" + piece.Heading + "” for “" + work.Title + "”");
+						if (made.Share)
+						{
+							// What she wants you to see also waits for you in the Playground, whether or not she can message you now.
+							LeaveWorkForYou(personaId, name, work, piece, made.ShareWhy);
+							outing.Consequences.Add("Left it for you in the Playground");
+						}
 					}
 				}
 				catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PersonaConfigException || ex is JsonException || ex is HttpRequestException || ex is InvalidOperationException)

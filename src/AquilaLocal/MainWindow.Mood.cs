@@ -66,6 +66,11 @@ public partial class MainWindow
 		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PersonaConfigException)
 		{
 		}
+		string playground = ReadingLine(personaId);
+		if (playground.Length > 0)
+		{
+			lines.Add(playground);
+		}
 		try
 		{
 			string onMind = Presence.OnMindCue(Journal.Read(personaId), now);

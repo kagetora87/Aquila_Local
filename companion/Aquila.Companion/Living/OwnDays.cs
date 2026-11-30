@@ -375,7 +375,7 @@ public static class OwnDays
 
     /// <summary>What the planner and writer are shown about her.</summary>
     public static string Context(string sheet, string driveBlock, string topDrive, string today, string mood, LifeBook book, IReadOnlyList<Outing> recent,
-        IEnumerable<string> thoughts, IEnumerable<string> talks, IEnumerable<string> withUser, string whereNow, DateTimeOffset now)
+        IEnumerable<string> thoughts, IEnumerable<string> talks, IEnumerable<string> withUser, string whereNow, DateTimeOffset now, string reading = "")
     {
         var sb = new StringBuilder();
         sb.Append("It's ").Append(now.ToLocalTime().ToString("dddd, MMMM d, h:mm tt", CultureInfo.InvariantCulture)).Append(".\n\n");
@@ -435,6 +435,10 @@ public static class OwnDays
         if (places.Count > 0)
         {
             sb.Append("Places you go: ").Append(string.Join("; ", places.Select(p => p.Name + (p.What.Length > 0 ? " (" + p.What + ")" : "")))).Append('\n');
+        }
+        if (reading.Length > 0)
+        {
+            sb.Append(reading).Append('\n');
         }
         List<Outing> lately = recent.OrderBy(o => o.At).TakeLast(6).ToList();
         if (lately.Count > 0)
@@ -818,7 +822,8 @@ public static class OwnDays
         return change;
     }
 
-    private static Pursuit Start(LifeBook book, Pursuit fresh, DateTimeOffset now, List<LifeChange> changes, string name)
+    /// <summary>Starts a new pursuit (the stalest is set aside when there are already three). Returns the pursuit (an active one with the same title if there is one).</summary>
+    public static Pursuit Start(LifeBook book, Pursuit fresh, DateTimeOffset now, List<LifeChange> changes, string name)
     {
         Pursuit? same = book.Find(fresh.Title);
         if (same is { Status: Active })

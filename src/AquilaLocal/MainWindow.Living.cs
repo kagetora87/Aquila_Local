@@ -137,7 +137,7 @@ public partial class MainWindow
 		}
 		bool awayNow = DateTimeOffset.Now - lastActivity >= TimeSpan.FromMinutes(settings.Living.Policy().IdleMinutes);
 		// While your construct is still becoming you, it goes first and the companions wait.
-		if (await MaybeBuildSelfAsync(DateTimeOffset.Now, awayNow) || await MaybeSelfJournalAsync(DateTimeOffset.Now, awayNow))
+		if (await MaybeBuildSelfAsync(DateTimeOffset.Now, awayNow) || await MaybeSelfJournalAsync(DateTimeOffset.Now, awayNow) || await MaybeSelfReadAsync(DateTimeOffset.Now, awayNow))
 		{
 			return;
 		}
@@ -221,6 +221,11 @@ public partial class MainWindow
 			if (why != null)
 			{
 				SetLivingStatus(next.Name + ": " + (away ? why : why.Replace("waiting until you've been away " + policy.IdleMinutes + " minutes", "waiting for a pause in your chat")) + ".");
+				return;
+			}
+			// Something you left her in the Playground: by day she now and then sits down and reads some of it.
+			if (await MaybeReadAsync(next.Id, next.Name, away, night, now))
+			{
 				return;
 			}
 			// Her own day: by day she often goes and does something she wants; at night she now and then wakes and gets up.
