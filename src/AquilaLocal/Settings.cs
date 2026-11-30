@@ -262,6 +262,12 @@ public sealed class HelperOptions
 	/// over Wi-Fi). While it's on, the helpers lend their whole card, so pictures and chores go back to the laptop.
 	/// </summary>
 	public bool Pool { get; set; }
+
+	/// <summary>
+	/// The sharper copy of the chat model used only while the model is shared (Other PCs › Get the sharper model).
+	/// Empty: the shared mode loads the usual model. When the model ends up on this laptop alone, the usual model loads.
+	/// </summary>
+	public string PoolModelPath { get; set; } = "";
 }
 
 /// <summary>One paired helper PC.</summary>

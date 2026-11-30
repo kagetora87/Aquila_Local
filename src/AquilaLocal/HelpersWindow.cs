@@ -133,6 +133,7 @@ public sealed class HelpersWindow : AquilaWindow
 			}
 		};
 		poolPanel.Children.Add(reload);
+		poolPanel.Children.Add(SharpModelPanel());
 		pool.Checked += delegate
 		{
 			settings.Helpers.Pool = true;
@@ -162,7 +163,7 @@ public sealed class HelpersWindow : AquilaWindow
 		};
 		base.Closing += delegate(object? _, System.ComponentModel.CancelEventArgs e)
 		{
-			if (copying.Count > 0 && !AquilaDialog.Confirm(this, "Stop copying?", "Files are still being copied to another PC. If you close this window the copy stops, and it carries on from where it stopped the next time you press Set up.", "Stop and close", "Keep copying"))
+			if (copying.Count > 0 && !AquilaDialog.Confirm(this, "Stop copying?", "Files are still being copied or downloaded. If you close this window it stops, and it carries on from where it stopped the next time you press the button again.", "Stop and close", "Keep copying"))
 			{
 				e.Cancel = true;
 			}
@@ -178,9 +179,113 @@ public sealed class HelpersWindow : AquilaWindow
 	{
 		if (engine.PooledWith.Count > 0)
 		{
-			return "Right now the model is shared with " + string.Join(" and ", engine.PooledWith.Select((PoolMember m) => m.Name)) + ".";
+			string which = engine.LoadedModelPath.Length > 0 && engine.LoadedModelPath == settings.Helpers.PoolModelPath ? "The sharper model" : "The model";
+			return "Right now " + which.ToLowerInvariant() + " is shared with " + string.Join(" and ", engine.PooledWith.Select((PoolMember m) => m.Name)) + ".";
 		}
 		return engine.Ready ? "Right now the model runs on this laptop alone." : "The model isn't loaded right now.";
+	}
+
+	/// <summary>
+	/// The sharper copy of the chat model for the shared mode: download it once (about 26 GB, resumable, checked
+	/// against its fingerprint), then it's used whenever the model is shared, and the usual one otherwise.
+	/// </summary>
+	private UIElement SharpModelPanel()
+	{
+		StackPanel panel = new StackPanel { Margin = new Thickness(26.0, 16.0, 0.0, 0.0) };
+		panel.Children.Add(Ui.Text("Sharper model for sharing", "Type.Body"));
+		TextBlock about = Ui.Text(
+			"The same Gemma 4 31B ARA-heretic your companions use now, stored with more detail (Q6_K, about 26 GB instead of 17). Same voice, better at nuance and at staying in character. " +
+			"It's too big for this laptop alone, so it's only used while the model is shared; when it isn't, the usual model loads.",
+			"Type.Small");
+		about.Margin = new Thickness(0.0, 4.0, 0.0, 0.0);
+		panel.Children.Add(about);
+		TextBlock state = Ui.Text("", "Type.Caption");
+		state.Margin = new Thickness(0.0, 8.0, 0.0, 0.0);
+		panel.Children.Add(state);
+		Button get = Ui.Button("Download the sharper model (about 26 GB)", "Btn.Secondary");
+		get.HorizontalAlignment = HorizontalAlignment.Left;
+		get.Margin = new Thickness(0.0, 10.0, 0.0, 0.0);
+		panel.Children.Add(get);
+		void Show()
+		{
+			string? sharp = Engine.SharpModel(settings);
+			if (sharp != null)
+			{
+				state.Text = "Ready: " + Path.GetFileName(sharp) + ". It loads the next time the model is shared.";
+				get.Visibility = Visibility.Collapsed;
+			}
+			else
+			{
+				state.Text = settings.Helpers.Pool ? "Not downloaded yet, so sharing uses the usual model." : "Not downloaded yet.";
+				get.Visibility = Visibility.Visible;
+			}
+		}
+		Show();
+		get.Click += async delegate
+		{
+			string folder = SharpModelFolder();
+			get.IsEnabled = false;
+			copying["sharp-model"] = "downloading";
+			try
+			{
+				Directory.CreateDirectory(folder);
+				using System.Net.Http.HttpClient http = new System.Net.Http.HttpClient { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+				http.DefaultRequestHeaders.UserAgent.ParseAdd("AquilaLocal/2.1");
+				state.Text = "Asking Hugging Face for the file…";
+				HubFile file = await BigModelDownload.FindAsync(http, closing.Token);
+				string target = Path.Combine(folder, Path.GetFileName(file.Name));
+				string part = target + ".part";
+				long have = File.Exists(target) ? new FileInfo(target).Length : (File.Exists(part) ? new FileInfo(part).Length : 0);
+				long free = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(folder))!).AvailableFreeSpace;
+				if (free < file.Bytes - have + BigModelDownload.SpareBytes)
+				{
+					state.Text = $"Not enough free space on that drive: it needs {HelperSetup.Size(file.Bytes - have + BigModelDownload.SpareBytes)} free and has {HelperSetup.Size(free)}. Free some space, then try again.";
+					return;
+				}
+				DateTime started = DateTime.UtcNow;
+				long startedAt = have;
+				Progress<DownloadProgress> progress = new Progress<DownloadProgress>(delegate(DownloadProgress p)
+				{
+					if (p.Checking)
+					{
+						state.Text = "Downloaded. Checking the file's fingerprint (a minute or two)…";
+						return;
+					}
+					double seconds = (DateTime.UtcNow - started).TotalSeconds;
+					double rate = seconds > 3 ? (p.Done - startedAt) / seconds : 0;
+					string left = rate > 0 ? $", about {Math.Max(1, (int)Math.Ceiling((p.Total - p.Done) / rate / 60)):N0} min left" : "";
+					state.Text = $"Downloading: {HelperSetup.Size(p.Done)} of {HelperSetup.Size(p.Total)} ({p.Done * 100 / Math.Max(1, p.Total)}%{left}). You can keep chatting.";
+				});
+				string path = await BigModelDownload.DownloadAsync(http, BigModelDownload.FileUrl(file), file, folder, progress, closing.Token);
+				settings.Helpers.PoolModelPath = path;
+				main.SaveHelperSettings();
+				Show();
+				Say(settings.Helpers.Pool
+					? "The sharper model is ready. Press Reload the model now to load it across your PCs."
+					: "The sharper model is ready. Switch on sharing above to use it.");
+			}
+			catch (OperationCanceledException)
+			{
+				state.Text = "Download stopped. Press the button again and it carries on from where it stopped.";
+			}
+			catch (Exception ex) when (ex is IOException || ex is System.Net.Http.HttpRequestException || ex is UnauthorizedAccessException || ex is System.Text.Json.JsonException || ex is ArgumentException)
+			{
+				state.Text = "The download didn't finish: " + ex.Message + " Press the button again to carry on.";
+			}
+			finally
+			{
+				copying.Remove("sharp-model");
+				get.IsEnabled = true;
+			}
+		};
+		return panel;
+	}
+
+	/// <summary>Beside the usual model (the laptop's Models folder), or the app's models folder.</summary>
+	private string SharpModelFolder()
+	{
+		string? usual = settings.ModelPath.Length > 0 ? Path.GetDirectoryName(settings.ModelPath) : null;
+		return usual != null && Directory.Exists(usual) ? usual : Path.Combine(AppContext.BaseDirectory, "models");
 	}
 
 	private void OnHubChanged()

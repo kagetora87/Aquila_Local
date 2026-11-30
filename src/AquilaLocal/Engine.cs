@@ -133,6 +133,16 @@ public sealed class Engine : IDisposable
 	/// <summary>The helpers the running model is spread over (empty when it runs on the laptop alone).</summary>
 	public IReadOnlyList<AquilaLocal.Companion.Helpers.PoolMember> PooledWith { get; private set; } = Array.Empty<AquilaLocal.Companion.Helpers.PoolMember>();
 
+	/// <summary>The model file that's loaded (the sharper copy while shared, else the usual one).</summary>
+	public string LoadedModelPath { get; private set; } = "";
+
+	/// <summary>The sharper copy for the shared mode, when one was downloaded and is still there.</summary>
+	public static string? SharpModel(Settings settings)
+	{
+		string path = settings.Helpers?.PoolModelPath ?? "";
+		return path.Length > 0 && File.Exists(path) ? path : null;
+	}
+
 	/// <summary>The pooled load failed or no helper answered; set until the next deliberate reload.</summary>
 	private bool poolDeclined;
 
@@ -295,7 +305,19 @@ public sealed class Engine : IDisposable
 	private async Task StartCoreAsync(Settings settings, IReadOnlyList<AquilaLocal.Companion.Helpers.PoolMember> pool, CancellationToken token)
 	{
 		settings.Validate();
-		ModelInfo modelInfo = ModelInfo.Read(settings.ModelPath);
+		string modelPath = settings.ModelPath;
+		string projectorPath = settings.ProjectorPath;
+		if (pool.Count > 0 && SharpModel(settings) is string sharp)
+		{
+			// Shared across the PCs: the sharper copy of the model (same model, more detail kept). Its picture
+			// reader is the usual one's when both are the same kind of model.
+			if (projectorPath.Length > 0 && !ModelInfo.Read(sharp).Architecture.Equals(ModelInfo.Read(modelPath).Architecture, StringComparison.OrdinalIgnoreCase))
+			{
+				projectorPath = "";
+			}
+			modelPath = sharp;
+		}
+		ModelInfo modelInfo = ModelInfo.Read(modelPath);
 		if (settings.Hardware?.Gpu == null && File.Exists(Executable))
 		{
 			// Startup detection can miss a graphics card that was asleep or switching modes. Try again
@@ -315,17 +337,17 @@ public sealed class Engine : IDisposable
 		}
 		int threads = ((settings.CpuThreads > 0) ? settings.CpuThreads : inferenceLaunch.AutoThreads);
 		string rpc = string.Join(",", pool.Select((AquilaLocal.Companion.Helpers.PoolMember m) => m.Endpoint));
-		string next = $"{settings.ModelPath}|{settings.ProjectorPath}|{settings.Context}|{inferenceLaunch}|{threads}|{settings.EffectiveThinkingBudget}|{rpc}";
+		string next = $"{modelPath}|{projectorPath}|{settings.Context}|{inferenceLaunch}|{threads}|{settings.EffectiveThinkingBudget}|{rpc}";
 		if (Ready && next == fingerprint)
 		{
 			return;
 		}
 		Stop();
-		if (!File.Exists(settings.ModelPath))
+		if (!File.Exists(modelPath))
 		{
 			throw new FileNotFoundException("Choose an existing GGUF model in the Model panel.");
 		}
-		if (Path.GetFileName(settings.ModelPath).Contains("mmproj", StringComparison.OrdinalIgnoreCase))
+		if (Path.GetFileName(modelPath).Contains("mmproj", StringComparison.OrdinalIgnoreCase))
 		{
 			throw new ArgumentException("Choose the language model as Model, and its mmproj file as Vision projector.");
 		}
@@ -337,11 +359,11 @@ public sealed class Engine : IDisposable
 		{
 			throw new ArgumentException("The context exceeds the selected inference profile's limit.");
 		}
-		if (settings.ProjectorPath.Length > 0 && !File.Exists(settings.ProjectorPath))
+		if (projectorPath.Length > 0 && !File.Exists(projectorPath))
 		{
 			throw new FileNotFoundException("The selected vision projector is missing. Choose its matching mmproj file or clear it.");
 		}
-		using (FileStream fileStream = File.OpenRead(settings.ModelPath))
+		using (FileStream fileStream = File.OpenRead(modelPath))
 		{
 			byte[] array = new byte[4];
 			if (fileStream.Read(array) != 4 || Encoding.ASCII.GetString(array) != "GGUF")
@@ -354,7 +376,7 @@ public sealed class Engine : IDisposable
 		{
 			// Only a CPU load needs the whole model in system RAM. With GPU offload most of it goes to
 			// video memory, so just make sure Windows has some breathing room.
-			ulong num = (ulong)((inferenceLaunch.CpuOnly || !inferenceLaunch.FullOffload) ? (new FileInfo(settings.ModelPath).Length + ((settings.ProjectorPath.Length > 0) ? new FileInfo(settings.ProjectorPath).Length : 0) + 805306368) : 1610612736);
+			ulong num = (ulong)((inferenceLaunch.CpuOnly || !inferenceLaunch.FullOffload) ? (new FileInfo(modelPath).Length + ((projectorPath.Length > 0) ? new FileInfo(projectorPath).Length : 0) + 805306368) : 1610612736);
 			if (!inferenceLaunch.CpuOnly && !inferenceLaunch.FullOffload)
 			{
 				num /= 2uL;
@@ -399,7 +421,7 @@ public sealed class Engine : IDisposable
 		Arg(new string[]
 		{
 			"--model",
-			settings.ModelPath,
+			modelPath,
 			"--alias",
 			alias,
 			"--host",
@@ -422,7 +444,7 @@ public sealed class Engine : IDisposable
 			// With a vision projector, 1024: Gemma 4 reads an image in one micro-batch, so llama.cpp caps
 			// image tokens at this size, and 512 would halve the 1024 that --image-max-tokens asks for
 			// (measured on the laptop: +0.4 GB, chat speed unchanged).
-			(settings.ProjectorPath.Length > 0 && inferenceLaunch.Batch >= 1024 ? 1024 : inferenceLaunch.MicroBatch).ToString(),
+			(projectorPath.Length > 0 && inferenceLaunch.Batch >= 1024 ? 1024 : inferenceLaunch.MicroBatch).ToString(),
 			"--no-webui",
 			// Lets the conversation's working memory be saved to disk and loaded back when the engine is
 			// paused for the best-quality picture model, so the chat isn't re-read afterwards.
@@ -452,9 +474,9 @@ public sealed class Engine : IDisposable
 			"--reasoning-budget",
 			settings.EffectiveThinkingBudget.ToString()
 		});
-		if (settings.ProjectorPath.Length > 0)
+		if (projectorPath.Length > 0)
 		{
-			Arg(new string[4] { "--mmproj", settings.ProjectorPath, "--image-max-tokens", "1024" });
+			Arg(new string[4] { "--mmproj", projectorPath, "--image-max-tokens", "1024" });
 			if (pool.Count > 0 && settings.Hardware?.Gpu != null)
 			{
 				// The picture reader stays on the laptop's card, not on a helper over Wi-Fi.
@@ -545,6 +567,7 @@ public sealed class Engine : IDisposable
 							await ReadServerPropertiesAsync(http, token);
 							fingerprint = next;
 							PooledWith = pool;
+							LoadedModelPath = modelPath;
 							this.Status?.Invoke(pool.Count > 0 ? "Model ready, shared with " + string.Join(" and ", pool.Select((AquilaLocal.Companion.Helpers.PoolMember m) => m.Name)) : "Model ready");
 							return;
 						}
@@ -785,6 +808,7 @@ public sealed class Engine : IDisposable
 	{
 		fingerprint = "";
 		PooledWith = Array.Empty<AquilaLocal.Companion.Helpers.PoolMember>();
+		LoadedModelPath = "";
 		SlotContext = null;
 		SupportsDry = false;
 		http?.Dispose();

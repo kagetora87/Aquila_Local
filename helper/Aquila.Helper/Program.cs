@@ -29,6 +29,7 @@ var jobs = new Jobs(root, config, gpu, engines, log, poolPort);
 
 try
 {
+    Console.OutputEncoding = System.Text.Encoding.UTF8;
     Console.Title = "Aquila Helper";
 }
 catch (Exception ex) when (ex is IOException || ex is PlatformNotSupportedException)
