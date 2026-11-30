@@ -185,6 +185,12 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 				turn.InnerState += "\n" + RetryNote;
 				Log(turn, "Trying this reply again; " + session.PersonaName + " has been told what went wrong last time.");
 			}
+			string lengthCue = AquilaLocal.Companion.LengthVariety.Cue(session.Turns.Where((Turn t) => t != turn && t.Status == "complete" && !t.Unprompted && !t.ByGuest && t.Answer.Length > 0).Select((Turn t) => t.Answer).ToList(), runtime.Config.ReplyLength);
+			if (lengthCue.Length > 0)
+			{
+				turn.InnerState += "\n" + lengthCue;
+				Log(turn, session.PersonaName + "'s replies have all been about the same length lately, so she's been reminded this one can be as long or short as the moment wants.");
+			}
 			if (balance.Length > 0)
 			{
 				turn.InnerState += "\n" + balance;
