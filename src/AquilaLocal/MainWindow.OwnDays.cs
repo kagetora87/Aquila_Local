@@ -22,6 +22,8 @@ public partial class MainWindow
 {
 	private LifeStore Life => new LifeStore(companion.LivingRoot);
 
+	private WorkStore WorkShelf => new WorkStore(companion.LivingRoot);
+
 	/// <summary>Night outings are rare: of the night turns, this share checks whether she wakes and gets up.</summary>
 	private const double NightOutingShare = 0.2;
 
@@ -47,7 +49,9 @@ public partial class MainWindow
 		try
 		{
 			DateTimeOffset now = DateTimeOffset.Now;
-			return OwnDays.ChatLine(LoadLife(personaId), Life.Recent(personaId, now, 2), now);
+			string life = OwnDays.ChatLine(LoadLife(personaId), Life.Recent(personaId, now, 2), now);
+			string works = Works.ChatLine(WorkShelf.All(personaId), now);
+			return (life + (life.Length > 0 && works.Length > 0 ? "\n" : "") + works).Trim();
 		}
 		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PersonaConfigException || ex is JsonException)
 		{
@@ -191,6 +195,30 @@ public partial class MainWindow
 				c.MemoryId = runtime.Store.AddMemory(MemoryLayers.Facts, "My own life, " + now.ToLocalTime().ToString("MMM d") + ": " + c.Text, MemoryAuthors.Persona, "her own day", now);
 			}
 			Life.Save(personaId, book);
+			// Whatever the pursuit produces (if anything), she writes the real thing, building on what's there.
+			Work? work = null;
+			WorkPiece? piece = null;
+			WorkSession? made = null;
+			if (pursuit != null)
+			{
+				try
+				{
+					SetLivingStatus(name + " is working on what " + Genders.Subject(gender) + " makes for " + pursuit.Title.Truncate(60) + "…");
+					work = WorkShelf.Load(personaId, pursuit.Id);
+					made = Works.Parse(await AskInnerLifeAsync(Works.Prompt(name, outing.Outcome, gender), Works.User(config.PersonalitySheet, pursuit, work, result.Scene, found), ct, 1600, 0.9));
+					if (made != null)
+					{
+						work ??= new Work { PursuitId = pursuit.Id, Started = now };
+						piece = Works.Add(work, made, now);
+						WorkShelf.Save(personaId, work);
+						outing.Consequences.Add((made.Revises.Length > 0 ? "Reworked " : "Made ") + "“" + piece.Heading + "” for “" + work.Title + "”");
+					}
+				}
+				catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PersonaConfigException || ex is JsonException || ex is HttpRequestException || ex is InvalidOperationException)
+				{
+					outing.Note = (outing.Note + " What " + Genders.Subject(gender) + " made wasn't saved: " + ex.Message.Truncate(200)).Trim();
+				}
+			}
 			if (result.MoodWord.Length > 0)
 			{
 				companion.Moods.Offer(personaId, new MoodState(result.MoodWord, result.MoodStrength, result.MoodWhy, now, MoodSources.Thought), now);
@@ -226,7 +254,21 @@ public partial class MainWindow
 					PictureStatus(null);
 				}
 			}
-			if (settings.Living.MessageFirst && away && result.Urge >= settings.Living.Policy().ReachOutAbove && WhyNotTell(personaId, now, settings.Living.Policy()) == null)
+			if (settings.Living.MessageFirst && away && made != null && made.Share && work != null && piece != null && WhyNotTell(personaId, now, settings.Living.Policy()) == null)
+			{
+				// She wants you to see what she made.
+				SetLivingStatus(name + " is sharing something " + Genders.Subject(gender) + " made with you…");
+				InnerThought told = new InnerThought(ThoughtKinds.Thought, piece.Heading + ": " + piece.Text, "", 1.0, made.ShareWhy);
+				(ChatSession into, Turn turn) = await MessageFirstAsync(runtime, personaId, name, LatestChatWith(personaId), told, now - runtime.Store.LastInteraction, ct, Works.ShareCue(work, piece, made.ShareWhy, now),
+					"[No message from them: you messaged them first, at " + now.ToString("h:mm tt") + ", to share “" + piece.Heading + "” from “" + work.Title + "”, which you made today]");
+				piece.Shared = true;
+				WorkShelf.Save(personaId, work);
+				outing.Message = turn.Answer;
+				outing.ChatId = into.Id;
+				entry.Message = turn.Answer;
+				entry.ChatId = into.Id;
+			}
+			else if (settings.Living.MessageFirst && away && result.Urge >= settings.Living.Policy().ReachOutAbove && WhyNotTell(personaId, now, settings.Living.Policy()) == null)
 			{
 				SetLivingStatus(name + " is writing to you…");
 				InnerThought told = new InnerThought(ThoughtKinds.Thought, result.Summary, "", result.Urge, result.MessageIdea);
@@ -320,7 +362,7 @@ public partial class MainWindow
 			Notice(ex.Message);
 			return;
 		}
-		new LifeWindow(Life, personaId, name, GenderOf(personaId), delegate(long memoryId)
+		new LifeWindow(Life, WorkShelf, personaId, name, GenderOf(personaId), delegate(long memoryId)
 		{
 			try
 			{

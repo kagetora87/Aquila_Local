@@ -84,7 +84,7 @@ public sealed class LivingWindow : AquilaWindow
 
 		CheckBox ownDays = new CheckBox { Content = "Let them live their own days", IsChecked = o.OwnDays, Margin = new Thickness(0, 16, 0, 0) };
 		body.Children.Add(ownDays);
-		body.Children.Add(Ui.Text("A few times a day each companion goes after something they want (from their drives, personality, interests and what's come up in your talks), and it really happens: how it goes is decided by chance, so some days go badly. They meet people, pick up new interests and drop old ones, and remember it all as something they did. Now and then one wakes in the night and gets up. See it on their card under their life, where you can undo any change.", "Type.Small"));
+		body.Children.Add(Ui.Text("A few times a day each companion goes after something they want (from their drives, personality, interests and what's come up in your talks), and it really happens: how it goes is decided by chance, so some days go badly. They meet people, pick up new interests and drop old ones, and remember it all as something they did. Whatever they make along the way (writing, research, a theory, songs) builds up piece by piece, and they may share it with you. Now and then one wakes in the night and gets up. See it on their card under their life, where you can undo any change.", "Type.Small"));
 
 		CheckBox web = new CheckBox { Content = "Let them look things up on the internet for their own curiosity", IsChecked = o.WebLookups, Margin = new Thickness(0, 16, 0, 0) };
 		body.Children.Add(web);

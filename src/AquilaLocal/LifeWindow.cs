@@ -21,6 +21,8 @@ public sealed class LifeWindow : AquilaWindow
 {
 	private readonly LifeStore store;
 
+	private readonly WorkStore works;
+
 	private readonly string personaId;
 
 	private readonly string name;
@@ -39,9 +41,10 @@ public sealed class LifeWindow : AquilaWindow
 
 	private string W(string text) => Genders.Words(text, gender);
 
-	public LifeWindow(LifeStore store, string personaId, string name, string gender, Action<long> withdrawMemory)
+	public LifeWindow(LifeStore store, WorkStore works, string personaId, string name, string gender, Action<long> withdrawMemory)
 	{
 		this.store = store;
+		this.works = works;
 		this.personaId = personaId;
 		this.name = name;
 		this.gender = gender;
@@ -102,6 +105,26 @@ public sealed class LifeWindow : AquilaWindow
 		if (past.Count > 0)
 		{
 			body.Children.Add(Ui.Text("Earlier: " + string.Join(" · ", past.Select((Pursuit p) => p.Title + " (" + (p.Status == OwnDays.Done ? "achieved" : p.Status == OwnDays.Dropped ? "gave up" : "set aside") + ")")), "Type.Small"));
+		}
+
+		List<Work> made;
+		try
+		{
+			made = works.All(personaId).Where((Work w) => w.Current.Any()).ToList();
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PersonaConfigException)
+		{
+			made = new List<Work>();
+			Say(ex.Message, bad: true);
+		}
+		body.Children.Add(Ui.Section(W("What {s}'s made")));
+		if (made.Count == 0)
+		{
+			body.Children.Add(Ui.Text(W("Nothing yet. When what {s}'s going after produces something (writing, research, a theory, songs), each session adds the real thing here, building over time."), "Type.Small"));
+		}
+		foreach (Work w in made)
+		{
+			body.Children.Add(WorkCard(w));
 		}
 
 		body.Children.Add(Ui.Section("Days"));
@@ -170,6 +193,73 @@ public sealed class LifeWindow : AquilaWindow
 		Border card = Ui.Card(panel, 12);
 		card.Margin = new Thickness(0, 6, 0, 6);
 		return card;
+	}
+
+	private UIElement WorkCard(Work w)
+	{
+		List<WorkPiece> current = w.Current.ToList();
+		string head = w.Title + "  ·  " + (w.Kind.Length > 0 ? w.Kind + ", " : "") + current.Count + (current.Count == 1 ? " piece" : " pieces") + ", since " + w.Started.ToLocalTime().ToString("MMM d");
+		StackPanel panel = new StackPanel();
+		string text = w.Render();
+		TextBox view = new TextBox
+		{
+			Text = text,
+			IsReadOnly = true,
+			TextWrapping = TextWrapping.Wrap,
+			AcceptsReturn = true,
+			MaxHeight = 420,
+			VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+			VerticalContentAlignment = VerticalAlignment.Top
+		};
+		panel.Children.Add(view);
+		List<WorkPiece> notes = w.Pieces.Where((WorkPiece p) => p.Note.Length > 0).TakeLast(5).ToList();
+		foreach (WorkPiece p in notes)
+		{
+			TextBlock t = Ui.Text(p.At.ToLocalTime().ToString("MMM d") + ": " + p.Note + (p.Shared ? W(" ({s} showed you)") : ""), "Type.Small");
+			t.Margin = new Thickness(0, 2, 0, 0);
+			panel.Children.Add(t);
+		}
+		StackPanel buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+		Button copy = Ui.Button("Copy", "Btn.Secondary", delegate
+		{
+			try
+			{
+				Clipboard.SetText(text);
+				Say("Copied.", bad: false);
+			}
+			catch (System.Runtime.InteropServices.ExternalException ex)
+			{
+				Say(ex.Message, bad: true);
+			}
+		});
+		copy.Margin = new Thickness(0, 0, 8, 0);
+		Button save = Ui.Button("Save as…", "Btn.Secondary", delegate
+		{
+			Microsoft.Win32.SaveFileDialog dialog = new Microsoft.Win32.SaveFileDialog { Title = "Save " + w.Title, FileName = Safe(w.Title) + ".md", Filter = "Markdown|*.md|Text|*.txt" };
+			if (dialog.ShowDialog(this) == true)
+			{
+				try
+				{
+					File.WriteAllText(dialog.FileName, text);
+					Say("Saved to " + dialog.FileName + ".", bad: false);
+				}
+				catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+				{
+					Say(ex.Message, bad: true);
+				}
+			}
+		});
+		buttons.Children.Add(copy);
+		buttons.Children.Add(save);
+		panel.Children.Add(buttons);
+		Expander x = new Expander { Header = head, Style = Ui.Style("Expander.Card"), Margin = new Thickness(0, 6, 0, 6), Content = panel, IsExpanded = DateTimeOffset.Now - w.LastAt < TimeSpan.FromDays(2) };
+		return x;
+	}
+
+	private static string Safe(string name)
+	{
+		string s = new string((name.Length > 0 ? name : "work").Select((char c) => Path.GetInvalidFileNameChars().Contains(c) ? '-' : c).ToArray()).Trim();
+		return s.Length > 0 ? s : "work";
 	}
 
 	private UIElement OutingCard(Outing o)
