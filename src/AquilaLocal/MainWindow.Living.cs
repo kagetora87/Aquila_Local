@@ -662,8 +662,19 @@ public partial class MainWindow
 	}
 
 	/// <summary>One JSON answer from the chat model's second slot (the conversation's cache on slot 0 is untouched).</summary>
-	private async Task<string> AskInnerLifeAsync(string system, string user, CancellationToken ct, int maxTokens = 700, double temperature = 0.95)
+	private async Task<string> AskInnerLifeAsync(string system, string user, CancellationToken ct, int maxTokens = 700, double temperature = 0.95, IReadOnlyList<string>? images = null)
 	{
+		// Pictures (data URLs) go with the text for a model that can see.
+		JsonNode content = user;
+		if (images is { Count: > 0 })
+		{
+			JsonArray parts = new JsonArray { new JsonObject { ["type"] = "text", ["text"] = user } };
+			foreach (string url in images)
+			{
+				parts.Add(new JsonObject { ["type"] = "image_url", ["image_url"] = new JsonObject { ["url"] = url } });
+			}
+			content = parts;
+		}
 		JsonObject payload = new JsonObject
 		{
 			["model"] = engine.Alias,
@@ -671,7 +682,7 @@ public partial class MainWindow
 			["messages"] = new JsonArray
 			{
 				new JsonObject { ["role"] = "system", ["content"] = system },
-				new JsonObject { ["role"] = "user", ["content"] = user }
+				new JsonObject { ["role"] = "user", ["content"] = content }
 			},
 			["stream"] = false,
 			["temperature"] = temperature,

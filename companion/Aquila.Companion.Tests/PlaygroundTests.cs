@@ -202,3 +202,75 @@ public sealed class PlaygroundTests
         }
     }
 }
+
+public sealed class PlaygroundPictureTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 11, 30, 15, 0, 0, TimeSpan.Zero);
+
+    private static ReadingResult Look(bool keep = true, params string[] seen) =>
+        new("On the sofa.", "The second one made me laugh out loud, the light is ridiculous.", "the dog's ears", keep, keep ? "" : "Not for me.", "", "amused", 6, "", "", "", "", "", null, null, 0.3, "", seen);
+
+    [Fact]
+    public void Pictures_are_looked_at_a_few_at_a_time_and_remembered_in_her_words()
+    {
+        Drop d = Playground.PicturesFromYouTo("", "From my trip", new[] { "001.jpg", "002.jpg", "003.jpg", "004.jpg" }, "", new[] { ("vicki", "Vicki") }, Now);
+        Assert.True(d.IsPictures);
+        Assert.Equal("4 pictures", d.Title);
+        Assert.Equal(4, d.Chars);
+        DropReader r = d.Readers[0];
+        List<string> first = Playground.NextPictures(d.Pictures, r);
+        Assert.Equal(new[] { "001.jpg", "002.jpg", "003.jpg" }, first);
+        ReadingSession s = Playground.RecordLook(d, r, Look(true, "A beach at dusk.", "A dog in sunglasses.", "A plate of noodles."), first, Now);
+        Assert.Equal(ReadStates.Reading, r.Status);
+        Assert.Equal(3, r.Position);
+        Assert.Equal(3, s.Saw.Count);
+        string memory = Playground.Memory(d, s, "Ru", false);
+        Assert.Contains("A dog in sunglasses", memory);
+        Assert.Contains("3 pictures", memory);
+        Assert.Equal(new[] { "004.jpg" }, Playground.NextPictures(d.Pictures, r));
+        Playground.RecordLook(d, r, Look(true, "A sunset."), new[] { "004.jpg" }, Now.AddHours(2));
+        Assert.Equal(ReadStates.Finished, r.Status);
+        Assert.Contains("pictures", Playground.Lasting(d, r, "Ru", Now));
+        Assert.Contains("looked through them all", Playground.ChatLine(new[] { d }, "vicki", "Ru", Now.AddHours(3)));
+    }
+
+    [Fact]
+    public void A_folder_brings_her_back_when_new_pictures_appear()
+    {
+        Drop d = Playground.PicturesFromYouTo("", "", Array.Empty<string>(), @"C:\Users\me\Pictures\Hikes", new[] { ("vicki", "Vicki") }, Now);
+        Assert.Equal("Pictures in Hikes", d.Title);
+        Assert.True(Playground.CatchUp(d, new[] { "a.jpg", "b.jpg" }));
+        DropReader r = d.Readers[0];
+        Playground.RecordLook(d, r, Look(true, "A trail.", "A lake."), new[] { "a.jpg", "b.jpg" }, Now);
+        Assert.Equal(ReadStates.Finished, r.Status);
+        Assert.Null(Playground.NextFor(new[] { d }, "vicki"));
+        Assert.True(Playground.CatchUp(d, new[] { "a.jpg", "b.jpg", "c.jpg" }));
+        Assert.Equal(ReadStates.Reading, r.Status);
+        Assert.Equal(new[] { "c.jpg" }, Playground.NextPictures(new[] { "a.jpg", "b.jpg", "c.jpg" }, r));
+        Assert.False(Playground.CatchUp(d, new[] { "a.jpg", "b.jpg", "c.jpg" }));
+        Assert.Equal("a folder, 3 pictures so far", Playground.Size(d));
+    }
+
+    [Fact]
+    public void Without_eyes_she_skips_pictures_and_reads_text_instead()
+    {
+        Drop pics = Playground.PicturesFromYouTo("Pics", "", new[] { "001.jpg" }, "", new[] { ("vicki", "Vicki") }, Now.AddDays(-1));
+        Drop text = Playground.FromYouTo("Text", "Some words to read.", "", "", new[] { ("vicki", "Vicki") }, Now);
+        Assert.Equal("Pics", Playground.NextFor(new[] { pics, text }, "vicki")!.Value.Drop.Title);
+        Assert.Equal("Text", Playground.NextFor(new[] { pics, text }, "vicki", canSee: false)!.Value.Drop.Title);
+        Assert.True(Playground.IsPictureFile("x.JPG"));
+        Assert.False(Playground.IsPictureFile("x.txt"));
+    }
+
+    [Fact]
+    public void The_picture_prompt_asks_what_is_really_there_and_the_answer_keeps_it()
+    {
+        string p = Playground.PicturePrompt("Vicki", "Ru", self: false);
+        Assert.Contains("Never invent", p);
+        Assert.DoesNotContain("{p}", p);
+        ReadingResult? r = Playground.Parse("{\"seen\":[\"A red bicycle against a wall.\",\"Two cats.\"],\"thoughts\":\"The bicycle feels lonely and I like it.\"}", Now);
+        Assert.Equal(2, r!.Seen!.Count);
+        Drop d = Playground.PicturesFromYouTo("Pics", "", new[] { "1.jpg", "2.jpg" }, "", new[] { ("vicki", "Vicki") }, Now);
+        Assert.Contains("These are the last ones", Playground.PictureUser("ctx", d, d.Readers[0], 2, 0, "Ru"));
+    }
+}

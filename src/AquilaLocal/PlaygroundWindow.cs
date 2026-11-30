@@ -26,12 +26,15 @@ public sealed class PlaygroundWindow : AquilaWindow
 
 	private readonly Action<string> open;
 
+	private readonly Func<string, string> picturePath;
+
 	private readonly StackPanel body = new StackPanel();
 
 	private readonly TextBlock status = new TextBlock { TextWrapping = TextWrapping.Wrap };
 
-	public PlaygroundWindow(PlaygroundStore store, Drop drop, Action<string, string> talkWith, Action<string> open)
+	public PlaygroundWindow(PlaygroundStore store, Drop drop, Action<string, string> talkWith, Action<string> open, Func<string, string> picturePath)
 	{
+		this.picturePath = picturePath;
 		this.store = store;
 		this.drop = drop;
 		this.talkWith = talkWith;
@@ -80,7 +83,7 @@ public sealed class PlaygroundWindow : AquilaWindow
 		string text;
 		try
 		{
-			text = store.Text(drop.Id);
+			text = drop.IsPictures ? "" : store.Text(drop.Id);
 		}
 		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PersonaConfigException)
 		{
@@ -126,9 +129,76 @@ public sealed class PlaygroundWindow : AquilaWindow
 		{
 			body.Children.Add(ReaderCard(r));
 		}
+		if (drop.IsPictures)
+		{
+			body.Children.Add(Ui.Section(drop.Folder.Length > 0 ? "The folder" : "The pictures"));
+			if (drop.Folder.Length > 0)
+			{
+				body.Children.Add(Ui.Text(drop.Folder + " · " + Playground.Size(drop) + ". Add pictures there any time: they'll look at the new ones too.", "Type.Small"));
+			}
+			body.Children.Add(Pictures(drop.Folder.Length > 0 ? FolderKeys() : drop.Pictures));
+			return;
+		}
 		body.Children.Add(Ui.Section("The text"));
-		Expander x = new Expander { Header = "Show what you left (about " + Playground.Pages(drop.Chars) + ")", Style = Ui.Style("Expander.Card"), Margin = new Thickness(0, 6, 0, 6), Content = Reader(text, expanded: false) };
+		Expander x = new Expander { Header = "Show what you left (" + Playground.Size(drop) + ")", Style = Ui.Style("Expander.Card"), Margin = new Thickness(0, 6, 0, 6), Content = Reader(text, expanded: false) };
 		body.Children.Add(x);
+	}
+
+	private List<string> FolderKeys()
+	{
+		HashSet<string> keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		foreach (DropReader r in drop.Readers)
+		{
+			keys.UnionWith(r.Seen);
+		}
+		try
+		{
+			foreach (string f in Directory.EnumerateFiles(drop.Folder, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }).Where(Playground.IsPictureFile).Take(60))
+			{
+				keys.Add(Path.GetRelativePath(drop.Folder, f));
+			}
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
+		{
+		}
+		return keys.OrderBy((string k) => k, StringComparer.OrdinalIgnoreCase).Take(60).ToList();
+	}
+
+	/// <summary>Thumbnails; click one to open it.</summary>
+	private UIElement Pictures(IEnumerable<string> keys, int size = 120)
+	{
+		WrapPanel wrap = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+		foreach (string key in keys.Take(60))
+		{
+			string path = picturePath(key);
+			try
+			{
+				System.Windows.Media.Imaging.BitmapImage bitmap = new System.Windows.Media.Imaging.BitmapImage();
+				bitmap.BeginInit();
+				bitmap.StreamSource = new MemoryStream(File.ReadAllBytes(path));
+				bitmap.DecodePixelWidth = size * 2;
+				bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+				bitmap.EndInit();
+				bitmap.Freeze();
+				Image image = new Image { Source = bitmap, Width = size, Height = size, Stretch = System.Windows.Media.Stretch.UniformToFill, Margin = new Thickness(0, 0, 8, 8), Cursor = System.Windows.Input.Cursors.Hand, ToolTip = Path.GetFileName(key) };
+				image.MouseLeftButtonUp += delegate
+				{
+					try
+					{
+						System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+					}
+					catch (Exception ex) when (ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException)
+					{
+						Say(ex.Message, bad: true);
+					}
+				};
+				wrap.Children.Add(image);
+			}
+			catch (Exception ex) when (ex is IOException || ex is NotSupportedException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is FileFormatException || ex is InvalidOperationException)
+			{
+			}
+		}
+		return wrap;
 	}
 
 	private UIElement ReaderCard(DropReader r)
@@ -137,6 +207,8 @@ public sealed class PlaygroundWindow : AquilaWindow
 		string state = r.Status switch
 		{
 			ReadStates.Waiting => "Hasn't started it yet.",
+			ReadStates.Reading when drop.IsPictures => "Looking at them: " + r.Seen.Count + " of " + drop.Chars + " so far.",
+			ReadStates.Finished when drop.Folder.Length > 0 => "Has seen everything in the folder so far.",
 			ReadStates.Reading => "Reading it: " + r.Percent(drop.Chars) + "% so far, in " + r.Sessions.Count + (r.Sessions.Count == 1 ? " sitting." : " sittings."),
 			ReadStates.Finished => "Finished it " + (r.FinishedAt?.ToLocalTime().ToString("dddd, MMM d") ?? "") + ", in " + r.Sessions.Count + (r.Sessions.Count == 1 ? " sitting." : " sittings."),
 			ReadStates.SetAside => "Put it down at " + r.Percent(drop.Chars) + "%.",
@@ -166,7 +238,7 @@ public sealed class PlaygroundWindow : AquilaWindow
 		foreach (ReadingSession s in r.Sessions.AsEnumerable().Reverse())
 		{
 			StackPanel sitting = new StackPanel { Margin = new Thickness(0, 14, 0, 0) };
-			sitting.Children.Add(new TextBlock { Text = s.At.ToLocalTime().ToString("ddd MMM d, h:mm tt") + "  ·  up to " + (drop.Chars <= 0 ? 100 : Math.Clamp((int)Math.Round(100.0 * s.To / drop.Chars), 0, 100)) + "%" + (s.MoodWord.Length > 0 ? "  ·  " + s.MoodWord : ""), FontWeight = FontWeights.SemiBold, Foreground = Ui.Brush("Text.Primary") });
+			sitting.Children.Add(new TextBlock { Text = s.At.ToLocalTime().ToString("ddd MMM d, h:mm tt") + "  ·  " + (drop.IsPictures ? s.Pictures.Count + (s.Pictures.Count == 1 ? " picture" : " pictures") : "up to " + (drop.Chars <= 0 ? 100 : Math.Clamp((int)Math.Round(100.0 * s.To / drop.Chars), 0, 100)) + "%") + (s.MoodWord.Length > 0 ? "  ·  " + s.MoodWord : ""), FontWeight = FontWeights.SemiBold, Foreground = Ui.Brush("Text.Primary") });
 			if (s.Scene.Length > 0)
 			{
 				TextBlock scene = Ui.Text(s.Scene, "Type.Small");
@@ -174,6 +246,19 @@ public sealed class PlaygroundWindow : AquilaWindow
 				scene.TextWrapping = TextWrapping.Wrap;
 				scene.Margin = new Thickness(0, 4, 0, 0);
 				sitting.Children.Add(scene);
+			}
+			if (s.Pictures.Count > 0)
+			{
+				sitting.Children.Add(Pictures(s.Pictures, 72));
+				for (int i = 0; i < s.Saw.Count; i++)
+				{
+					if (s.Saw[i].Length > 0)
+					{
+						TextBlock saw = Ui.Text((s.Saw.Count > 1 ? (i + 1) + ". " : "") + "Saw: " + s.Saw[i], "Type.Small");
+						saw.TextWrapping = TextWrapping.Wrap;
+						sitting.Children.Add(saw);
+					}
+				}
 			}
 			TextBlock thoughts = Ui.Text(s.Thoughts, "Type.Body");
 			thoughts.TextWrapping = TextWrapping.Wrap;
@@ -198,7 +283,7 @@ public sealed class PlaygroundWindow : AquilaWindow
 		}
 		return new Expander
 		{
-			Header = r.Name + "  ·  " + (r.Status == ReadStates.Reading ? "reading, " + r.Percent(drop.Chars) + "%" : r.Status == ReadStates.Waiting ? "not started" : r.Status == ReadStates.Finished ? "finished" : "put it down"),
+			Header = r.Name + "  ·  " + (r.Status == ReadStates.Reading ? (drop.IsPictures ? "looked at " + r.Seen.Count + " of " + drop.Chars : "reading, " + r.Percent(drop.Chars) + "%") : r.Status == ReadStates.Waiting ? "not started" : r.Status == ReadStates.Finished ? "finished" : "put it down"),
 			Style = Ui.Style("Expander.Card"),
 			Margin = new Thickness(0, 6, 0, 6),
 			Content = panel,

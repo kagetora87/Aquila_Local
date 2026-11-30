@@ -37,6 +37,14 @@ public partial class MainWindow
 
 	private string pgFileText = "", pgFileName = "";
 
+	/// <summary>Pictures you picked to leave (their paths), or a folder for them to look through.</summary>
+	private List<string> pgPictures = new List<string>();
+
+	private string pgFolder = "";
+
+	/// <summary>Whether the chat model can see pictures (a vision projector is chosen).</summary>
+	private bool CanSeePictures => settings.ProjectorPath.Length > 0 && File.Exists(settings.ProjectorPath);
+
 	private readonly HashSet<string> pgPicked = new HashSet<string>();
 
 	private Ellipse? playgroundDot;
@@ -74,7 +82,7 @@ public partial class MainWindow
 	private FrameworkElement LeaveForm()
 	{
 		StackPanel form = new StackPanel();
-		form.Children.Add(Ui.Text("Leave something to read", "Type.Subtitle"));
+		form.Children.Add(Ui.Text("Leave something to read or look at", "Type.Subtitle"));
 
 		TextBox title = new TextBox { Text = pgTitle };
 		Ui.SetPlaceholder(title, "Optional: it uses the first line if you leave it empty");
@@ -95,7 +103,7 @@ public partial class MainWindow
 		Border fileChip = new Border { Visibility = Visibility.Collapsed };
 		void ShowFile()
 		{
-			bool has = pgFileText.Length > 0;
+			bool has = pgFileText.Length > 0 || pgPictures.Count > 0 || pgFolder.Length > 0;
 			text.Visibility = has ? Visibility.Collapsed : Visibility.Visible;
 			fileChip.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
 			if (has)
@@ -103,16 +111,33 @@ public partial class MainWindow
 				DockPanel chip = new DockPanel();
 				Button remove = Ui.Button("Remove", "Btn.Ghost", delegate
 				{
-					pgFileText = "";
-					pgFileName = "";
+					ClearPicked();
 					ShowFile();
 				});
 				DockPanel.SetDock(remove, Dock.Right);
 				chip.Children.Add(remove);
-				TextBlock what = Ui.Text("\U0001F4C4 " + pgFileName + " · about " + Playground.Pages(pgFileText.Length), "Type.Body");
-				what.VerticalAlignment = VerticalAlignment.Center;
+				string label = pgFileText.Length > 0 ? "\U0001F4C4 " + pgFileName + " · about " + Playground.Pages(pgFileText.Length)
+					: pgFolder.Length > 0 ? "\U0001F4C1 " + pgFolder + " · they'll look through it, new pictures too"
+					: "\U0001F5BC " + pgPictures.Count + (pgPictures.Count == 1 ? " picture" : " pictures");
+				StackPanel words = new StackPanel();
+				TextBlock what = Ui.Text(label, "Type.Body");
 				what.TextTrimming = TextTrimming.CharacterEllipsis;
-				chip.Children.Add(what);
+				what.ToolTip = label;
+				words.Children.Add(what);
+				if (pgPictures.Count > 0)
+				{
+					WrapPanel thumbs = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+					foreach (string pic in pgPictures.Take(12))
+					{
+						ImageSource? thumb = Thumbnail(pic, 72);
+						if (thumb != null)
+						{
+							thumbs.Children.Add(new Image { Source = thumb, Width = 56, Height = 56, Stretch = Stretch.UniformToFill, Margin = new Thickness(0, 0, 6, 6) });
+						}
+					}
+					words.Children.Add(thumbs);
+				}
+				chip.Children.Add(words);
 				fileChip.Child = Ui.Card(chip, 10);
 			}
 		}
@@ -139,6 +164,7 @@ public partial class MainWindow
 			try
 			{
 				(string fileTitle, string fileText) = await Task.Run(() => ReadingFiles.Extract(path));
+				ClearPicked();
 				pgFileText = fileText;
 				pgFileName = System.IO.Path.GetFileName(path);
 				if (title.Text.Trim().Length == 0)
@@ -158,8 +184,46 @@ public partial class MainWindow
 				addFile.IsEnabled = true;
 			}
 		};
-		textArea.Children.Add(addFile);
-		form.Children.Add(Ui.Field("What to read", textArea, "Text or Markdown, Word (.docx), PDF, a saved web page or an e-book (EPUB). Up to about a long novel."));
+		Button addPictures = Ui.Button(Ui.IconLabel("\uEB9F", "Add pictures…"), "Btn.Secondary", delegate
+		{
+			OpenFileDialog dialog = new OpenFileDialog { Title = "Pictures for them to look at", Filter = "Pictures|*.jpg;*.jpeg;*.png;*.bmp;*.webp;*.gif", Multiselect = true };
+			if (dialog.ShowDialog(this) == true && dialog.FileNames.Length > 0)
+			{
+				List<string> picked = dialog.FileNames.Take(60).ToList();
+				ClearPicked();
+				pgPictures = picked;
+				status.Text = dialog.FileNames.Length > 60 ? "Only the first 60 pictures are kept: for more, use Add a folder." : CanSeePictures ? "" : "Heads up: the chat model can't see pictures yet. Choose its vision projector (mmproj) in the Model panel first.";
+				status.Foreground = Ui.Brush("Text.Secondary");
+				ShowFile();
+			}
+		});
+		Button addFolder = Ui.Button(Ui.IconLabel("\uE8B7", "Add a folder…"), "Btn.Secondary", delegate
+		{
+			OpenFolderDialog dialog = new OpenFolderDialog { Title = "A folder of pictures for them to look through" };
+			if (dialog.ShowDialog(this) == true)
+			{
+				int count = FolderPictures(dialog.FolderName).Count;
+				if (count == 0)
+				{
+					status.Text = "There are no pictures in that folder (or its subfolders).";
+					status.Foreground = Ui.Brush("Danger");
+					return;
+				}
+				ClearPicked();
+				pgFolder = dialog.FolderName;
+				status.Text = count + (count == 1 ? " picture" : " pictures") + " there now." + (CanSeePictures ? "" : " Heads up: the chat model can't see pictures yet. Choose its vision projector (mmproj) in the Model panel first.");
+				status.Foreground = Ui.Brush("Text.Secondary");
+				ShowFile();
+			}
+		});
+		WrapPanel adds = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+		foreach (Button b in new[] { addFile, addPictures, addFolder })
+		{
+			b.Margin = new Thickness(0, 0, 8, 6);
+			adds.Children.Add(b);
+		}
+		textArea.Children.Add(adds);
+		form.Children.Add(Ui.Field("What to read or look at", textArea, "Text or Markdown, Word (.docx), PDF, a saved web page or an e-book (EPUB), up to about a long novel. Or pictures, or a folder of them they'll look through a few at a time (new ones you add there too)."));
 		ShowFile();
 
 		TextBox note = new TextBox { Text = pgNote, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 64, VerticalContentAlignment = VerticalAlignment.Top };
@@ -238,6 +302,11 @@ public partial class MainWindow
 			Say("Tick who it's for first.", bad: true);
 			return;
 		}
+		if (pgPictures.Count > 0 || pgFolder.Length > 0)
+		{
+			await LeavePicturesAsync(readers, Say);
+			return;
+		}
 		string text = pgFileText.Length > 0 ? pgFileText : pgText.Trim();
 		string source = pgFileName;
 		string title = pgTitle.Trim();
@@ -279,13 +348,155 @@ public partial class MainWindow
 			Say("It couldn't be saved: " + ex.Message, bad: true);
 			return;
 		}
-		pgTitle = pgText = pgNote = pgFileText = pgFileName = "";
+		pgTitle = pgText = pgNote = "";
+		ClearPicked();
 		pgPicked.Clear();
 		playgroundShowsYours = true;
 		string names = Names(readers.Select(((string Id, string Name) r) => r.Name).ToList());
 		bool companionsWait = !settings.Living.Enabled && readers.Any(((string Id, string Name) r) => !IsSelf(r.Id));
 		RefreshPage();
 		Notice("Left for " + names + ". They'll read it in their own time, a little at a time" + (companionsWait ? ", once Living mode is on (it's off now)." : "."));
+	}
+
+	private void ClearPicked()
+	{
+		pgFileText = pgFileName = pgFolder = "";
+		pgPictures = new List<string>();
+	}
+
+	/// <summary>Leaves the pictures (copied in, sized for the model's eyes) or the folder.</summary>
+	private async Task LeavePicturesAsync(List<(string Id, string Name)> readers, Action<string, bool> say)
+	{
+		Drop drop = Playground.PicturesFromYouTo(pgTitle, pgNote, Array.Empty<string>(), pgFolder, readers, DateTimeOffset.Now);
+		try
+		{
+			if (pgFolder.Length > 0)
+			{
+				if (!Directory.Exists(pgFolder))
+				{
+					say("That folder isn't there any more.", true);
+					return;
+				}
+				drop.Chars = FolderPictures(pgFolder).Count;
+			}
+			else
+			{
+				say("Copying the pictures…", false);
+				string into = Tray.PicturesFolder(drop.Id);
+				List<string> sources = pgPictures.ToList();
+				List<string> names = await Task.Run(() => CopyPictures(sources, into));
+				if (names.Count == 0)
+				{
+					say("None of those pictures could be opened.", true);
+					return;
+				}
+				drop.Pictures = names;
+				drop.Chars = names.Count;
+				drop.Title = Playground.TitleFor(pgTitle.Trim().Length > 0 ? pgTitle : names.Count == 1 ? System.IO.Path.GetFileNameWithoutExtension(sources[0]) : names.Count + " pictures", "");
+			}
+			Tray.Add(drop, "");
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PersonaConfigException)
+		{
+			say("They couldn't be saved: " + ex.Message, true);
+			return;
+		}
+		pgTitle = pgText = pgNote = "";
+		ClearPicked();
+		pgPicked.Clear();
+		playgroundShowsYours = true;
+		string names2 = Names(readers.Select(((string Id, string Name) r) => r.Name).ToList());
+		bool companionsWait = !settings.Living.Enabled && readers.Any(((string Id, string Name) r) => !IsSelf(r.Id));
+		RefreshPage();
+		Notice("Left for " + names2 + ". They'll look at them in their own time, a few at a time" + (!CanSeePictures ? ", once the chat model can see pictures (choose its vision projector in the Model panel)." : companionsWait ? ", once Living mode is on (it's off now)." : "."));
+	}
+
+	/// <summary>Copies pictures in as JPEGs, turned upright and sized for the model's eyes. Returns their new names.</summary>
+	private static List<string> CopyPictures(List<string> sources, string into)
+	{
+		Directory.CreateDirectory(into);
+		List<string> names = new List<string>();
+		foreach (string src in sources)
+		{
+			try
+			{
+				byte[] jpeg = PictureForEyes(src);
+				string name = (names.Count + 1).ToString("000") + ".jpg";
+				File.WriteAllBytes(System.IO.Path.Combine(into, name), jpeg);
+				names.Add(name);
+			}
+			catch (Exception ex) when (ex is IOException || ex is NotSupportedException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is FileFormatException || ex is InvalidOperationException)
+			{
+			}
+		}
+		return names;
+	}
+
+	/// <summary>A picture as a JPEG the model can look at: upright, longest side kept within what vision takes.</summary>
+	private static byte[] PictureForEyes(string path)
+	{
+		using MemoryStream input = new MemoryStream(File.ReadAllBytes(path));
+		System.Windows.Media.Imaging.BitmapFrame frame = System.Windows.Media.Imaging.BitmapDecoder.Create(input, System.Windows.Media.Imaging.BitmapCreateOptions.PreservePixelFormat, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad).Frames[0];
+		System.Windows.Media.Imaging.BitmapSource upright = Attachments.PrepareForVision(frame);
+		System.Windows.Media.Imaging.JpegBitmapEncoder encoder = new System.Windows.Media.Imaging.JpegBitmapEncoder { QualityLevel = 90 };
+		encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(upright));
+		using MemoryStream output = new MemoryStream();
+		encoder.Save(output);
+		return output.ToArray();
+	}
+
+	/// <summary>The pictures in a folder and its subfolders (by path inside it), in name order; at most 5,000.</summary>
+	private static List<string> FolderPictures(string folder)
+	{
+		try
+		{
+			return Directory.EnumerateFiles(folder, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System })
+				.Where(Playground.IsPictureFile).Select((string f) => System.IO.Path.GetRelativePath(folder, f)).OrderBy((string f) => f, StringComparer.OrdinalIgnoreCase).Take(5000).ToList();
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
+		{
+			return new List<string>();
+		}
+	}
+
+	/// <summary>Where one of a drop's pictures is on disk.</summary>
+	private string PicturePath(Drop d, string key) => d.Folder.Length > 0 ? System.IO.Path.Combine(d.Folder, key) : System.IO.Path.Combine(Tray.PicturesFolder(d.Id), key);
+
+	private static ImageSource? Thumbnail(string path, int width)
+	{
+		try
+		{
+			System.Windows.Media.Imaging.BitmapImage bitmap = new System.Windows.Media.Imaging.BitmapImage();
+			bitmap.BeginInit();
+			bitmap.StreamSource = new MemoryStream(File.ReadAllBytes(path));
+			bitmap.DecodePixelWidth = width;
+			bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+			bitmap.EndInit();
+			bitmap.Freeze();
+			return bitmap;
+		}
+		catch (Exception ex) when (ex is IOException || ex is NotSupportedException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is FileFormatException || ex is InvalidOperationException)
+		{
+			return null;
+		}
+	}
+
+	/// <summary>Brings folder drops up to date with what's in their folders now (new pictures bring readers back).</summary>
+	private void CatchUpFolders(List<Drop> drops)
+	{
+		foreach (Drop d in drops.Where((Drop d) => d.FromYou && d.Folder.Length > 0))
+		{
+			if (Directory.Exists(d.Folder) && Playground.CatchUp(d, FolderPictures(d.Folder)))
+			{
+				try
+				{
+					Tray.Save(d);
+				}
+				catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PersonaConfigException)
+				{
+				}
+			}
+		}
 	}
 
 	private static string Names(List<string> names) =>
@@ -376,7 +587,7 @@ public partial class MainWindow
 	{
 		StackPanel panel = new StackPanel();
 		panel.Children.Add(new TextBlock { Text = d.Title, FontWeight = FontWeights.SemiBold, Foreground = Ui.Brush("Text.Primary"), TextWrapping = TextWrapping.Wrap });
-		panel.Children.Add(Ui.Text("Left " + d.At.ToLocalTime().ToString("ddd MMM d, h:mm tt", CultureInfo.InvariantCulture) + " · about " + Playground.Pages(d.Chars) + (d.Source.Length > 0 ? " · " + d.Source : ""), "Type.Small"));
+		panel.Children.Add(Ui.Text("Left " + d.At.ToLocalTime().ToString("ddd MMM d, h:mm tt", CultureInfo.InvariantCulture) + " · " + Playground.Size(d) + (d.Source.Length > 0 && d.Folder.Length == 0 ? " · " + d.Source : ""), "Type.Small"));
 		foreach (DropReader r in d.Readers)
 		{
 			Grid line = new Grid { Margin = new Thickness(0, 8, 0, 0) };
@@ -404,9 +615,9 @@ public partial class MainWindow
 	private static string ReaderWords(Drop d, DropReader r) => r.Status switch
 	{
 		ReadStates.Waiting => "hasn't started",
-		ReadStates.Reading => "reading, " + r.Percent(d.Chars) + "%",
-		ReadStates.Finished => "finished it" + (r.LeftDropId.Length > 0 ? " and left you something" : ""),
-		ReadStates.SetAside => "put it down at " + r.Percent(d.Chars) + "%",
+		ReadStates.Reading => d.IsPictures ? "looked at " + r.Seen.Count + " of " + d.Chars : "reading, " + r.Percent(d.Chars) + "%",
+		ReadStates.Finished => (d.Folder.Length > 0 ? "seen everything so far" : d.IsPictures ? "looked at them all" : "finished it") + (r.LeftDropId.Length > 0 ? " and left you something" : ""),
+		ReadStates.SetAside => d.IsPictures ? "stopped after " + r.Seen.Count : "put it down at " + r.Percent(d.Chars) + "%",
 		_ => r.Status
 	};
 
@@ -449,7 +660,7 @@ public partial class MainWindow
 			{
 				NewChat(personaId, name);
 			}
-		}, OpenDrop)
+		}, OpenDrop, (string key) => PicturePath(d, key))
 		{
 			Owner = this
 		}.ShowDialog();
@@ -547,7 +758,8 @@ public partial class MainWindow
 		{
 			return false;
 		}
-		(Drop Drop, DropReader Reader)? next = Playground.NextFor(drops, personaId);
+		CatchUpFolders(drops);
+		(Drop Drop, DropReader Reader)? next = Playground.NextFor(drops, personaId, CanSeePictures);
 		if (next == null || !Playground.Due(drops, personaId, now) || Random.Shared.NextDouble() >= Playground.Chance(next.Value.Drop, next.Value.Reader, now))
 		{
 			return false;
@@ -572,7 +784,8 @@ public partial class MainWindow
 		{
 			return false;
 		}
-		(Drop Drop, DropReader Reader)? next = Playground.NextFor(drops, SelfConstruct.Id);
+		CatchUpFolders(drops);
+		(Drop Drop, DropReader Reader)? next = Playground.NextFor(drops, SelfConstruct.Id, CanSeePictures);
 		if (next == null || !Playground.Due(drops, SelfConstruct.Id, now) || Random.Shared.NextDouble() >= Playground.Chance(next.Value.Drop, next.Value.Reader, now))
 		{
 			return false;
@@ -602,18 +815,54 @@ public partial class MainWindow
 			Drop drop = Tray.Load(dropId) ?? throw new InvalidDataException("what " + name + " was going to read has been taken out of the Playground.");
 			title = drop.Title;
 			DropReader reader = drop.ReaderFor(personaId) ?? throw new InvalidDataException(name + " isn't one of the readers of “" + drop.Title + "”.");
-			string text = Tray.Text(drop.Id);
-			if (text.Length == 0)
+			bool looking = drop.IsPictures;
+			string text = looking ? "" : Tray.Text(drop.Id);
+			List<string> keys = new List<string>();
+			List<string> images = new List<string>();
+			int remaining = 0;
+			if (looking)
+			{
+				List<string> all = drop.Folder.Length > 0 ? FolderPictures(drop.Folder) : drop.Pictures;
+				drop.Chars = all.Count;
+				foreach (string key in Playground.NextPictures(all, reader, Playground.PicturesPerSitting * 2))
+				{
+					if (keys.Count >= Playground.PicturesPerSitting)
+					{
+						break;
+					}
+					try
+					{
+						byte[] jpeg = await Task.Run(() => PictureForEyes(PicturePath(drop, key)), ct);
+						images.Add("data:image/jpeg;base64," + Convert.ToBase64String(jpeg));
+						keys.Add(key);
+					}
+					catch (Exception ex) when (ex is IOException || ex is NotSupportedException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is FileFormatException || ex is InvalidOperationException)
+					{
+						// A picture that can't be opened (moved, damaged) counts as seen so it isn't tried forever.
+						reader.Seen.Add(key);
+					}
+				}
+				if (keys.Count == 0)
+				{
+					Tray.Save(drop);
+					throw new InvalidDataException("none of the next pictures in “" + drop.Title + "” could be opened.");
+				}
+				remaining = Math.Max(0, all.Count - reader.Seen.Count - keys.Count);
+			}
+			else if (text.Length == 0)
 			{
 				throw new InvalidDataException("the text of “" + drop.Title + "” is missing.");
 			}
-			drop.Chars = text.Length;
+			else
+			{
+				drop.Chars = text.Length;
+			}
 			int from = reader.Position;
-			(string passage, int end) = Playground.Passage(text, from);
+			(string passage, int end) = looking ? ("", 0) : Playground.Passage(text, from);
 			CompanionRuntime runtime = companion.Open(personaId);
 			string gender = runtime.Config.Gender;
 			string userName = UserNameForCompanions();
-			SetLivingStatus(name + " is reading “" + drop.Title.Truncate(60) + "”…");
+			SetLivingStatus(name + (looking ? " is looking at “" : " is reading “") + drop.Title.Truncate(60) + "”…");
 			string context;
 			LifeBook? book = null;
 			if (self)
@@ -630,18 +879,27 @@ public partial class MainWindow
 				string moodText = moodNow == null ? "" : moodNow.Word + ", " + MoodRules.Decayed(moodNow, now).ToString("0") + "/10" + (moodNow.Why.Length > 0 ? " (" + moodNow.Why + ")" : "");
 				context = Playground.Context(runtime.Config.PersonalitySheet, today?.Line(now) ?? "", moodText, book, Whereabouts.Get(personaId)?.Line(now) ?? "", now);
 			}
-			string system = Playground.Prompt(name, userName, self, gender);
-			string user = Playground.User(context, drop, reader, passage, end, userName);
-			ReadingResult result = Playground.Parse(await AskInnerLifeAsync(system, user, ct, 1500, 0.9), now)
-				?? Playground.Parse(await AskInnerLifeAsync(system, user, ct, 1500, 0.75), now)
+			string system = looking ? Playground.PicturePrompt(name, userName, self, gender) : Playground.Prompt(name, userName, self, gender);
+			string user = looking ? Playground.PictureUser(context, drop, reader, keys.Count, remaining, userName) : Playground.User(context, drop, reader, passage, end, userName);
+			ReadingResult result = Playground.Parse(await AskInnerLifeAsync(system, user, ct, 1500, 0.9, images), now)
+				?? Playground.Parse(await AskInnerLifeAsync(system, user, ct, 1500, 0.75, images), now)
 				?? throw new InvalidDataException("the chat model's account of " + name + "'s reading wasn't usable.");
 			ct.ThrowIfCancellationRequested();
 
 			// From here on it's real. The drop is read again in case you changed it meanwhile.
 			drop = Tray.Load(dropId) ?? throw new InvalidDataException("“" + title + "” was taken out of the Playground while " + name + " was reading it.");
-			drop.Chars = text.Length;
 			reader = drop.ReaderFor(personaId) ?? throw new InvalidDataException(name + " is no longer one of its readers.");
-			ReadingSession session = Playground.Record(drop, reader, result, from, end, now);
+			ReadingSession session;
+			if (looking)
+			{
+				drop.Chars = drop.Folder.Length > 0 ? FolderPictures(drop.Folder).Count : drop.Pictures.Count;
+				session = Playground.RecordLook(drop, reader, result, keys, now);
+			}
+			else
+			{
+				drop.Chars = text.Length;
+				session = Playground.Record(drop, reader, result, from, end, now);
+			}
 			bool done = reader.Status is ReadStates.Finished or ReadStates.SetAside;
 			List<LifeChange> changes = new List<LifeChange>();
 			if (book != null)
@@ -710,7 +968,7 @@ public partial class MainWindow
 			{
 				Notice(string.Join(" ", shown.Select((LifeChange c) => c.Text)) + " Look it over or undo it on " + Genders.Possessive(gender) + " card: " + name + "'s life.");
 			}
-			SetLivingStatus(name + (reader.Status == ReadStates.Finished ? " finished “" : reader.Status == ReadStates.SetAside ? " put down “" : " read some of “") + drop.Title.Truncate(60) + "” at " + now.ToString("h:mm tt") + ".");
+			SetLivingStatus(name + (looking ? " looked at " + keys.Count + (keys.Count == 1 ? " picture from “" : " pictures from “") : reader.Status == ReadStates.Finished ? " finished “" : reader.Status == ReadStates.SetAside ? " put down “" : " read some of “") + drop.Title.Truncate(60) + "” at " + now.ToString("h:mm tt") + ".");
 			ShowPlaygroundBadge();
 			if (screen == Screens.Playground)
 			{
