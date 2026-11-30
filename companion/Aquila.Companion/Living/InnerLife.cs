@@ -32,7 +32,7 @@ public static class InnerLife
         {
             return memory.Add(ChatId, "outing-" + entry.Id, entry.At, "", OwnDays.DeedMark + entry.Text);
         }
-        if (entry.Kind == ThoughtKinds.Reading)
+        if (entry.Kind == ThoughtKinds.Reading || entry.Kind == ThoughtKinds.Album)
         {
             return memory.Add(ChatId, "reading-" + entry.Id, entry.At, "", OwnDays.DeedMark + entry.Text);
         }
@@ -193,6 +193,9 @@ public static class ThoughtKinds
     /// <summary>A sitting with something you left for her in the Playground. Not a kind the thought writer can pick.</summary>
     public const string Reading = "reading";
 
+    /// <summary>Looking back through an album of pictures she's in. Not a kind the thought writer can pick.</summary>
+    public const string Album = "album";
+
     public static readonly IReadOnlyList<string> All = new[] { Daydream, Thought, Curiosity, Feeling, Memory, Dream };
 
     public static string Icon(string kind) => kind switch
@@ -204,6 +207,7 @@ public static class ThoughtKinds
         Dream => "🌙",
         Outing => "👣",
         Reading => "📖",
+        Album => "📷",
         _ => "💭"
     };
 }

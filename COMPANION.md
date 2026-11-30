@@ -288,6 +288,12 @@ A rail tab of its own: an in and out tray between you and them.
 
 Files: `Data\living\playground\<id>.json` (who it's for, bookmarks, sittings) and `<id>.txt` (the text). Library `Living/Playground.cs`; app `MainWindow.Playground.cs`, `PlaygroundWindow.cs`, `ReadingFiles.cs`.
 
+## Albums (pictures they look back through)
+
+My Media has an **Albums** button. Make an album, say which companions it's about, and add pictures: from any picture's card (**Add to album…**) or photos from your PC (copied into `Data\pictures\albums\files`). Each picture gets a caption, emoji reactions and threaded comments, like a social feed; you can react, comment and reply too.
+
+With Living mode on, a companion now and then looks back through an album she's in: more often when your chat sounds nostalgic ("remember when…"), and soon after you comment on one of her photos. She looks at up to 3 pictures with her own eyes (needs the vision projector), reacts, comments or replies, may message you about it, and keeps a memory of it. If a picture was made in a chat, dream or outing, she's also given what was happening at that moment (the chat lines around it, the date and place), so she knows the story behind it. Albums live in `Data\pictures\albums\<id>.json`.
+
 ## Start from a saved chat (priming)
 
 You can teach a companion from a conversation you had with an AI somewhere else, or from any document that

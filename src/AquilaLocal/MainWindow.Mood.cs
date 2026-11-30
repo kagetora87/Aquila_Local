@@ -71,6 +71,11 @@ public partial class MainWindow
 		{
 			lines.Add(playground);
 		}
+		string albumLine = AlbumLine(personaId);
+		if (albumLine.Length > 0)
+		{
+			lines.Add(albumLine);
+		}
 		try
 		{
 			string onMind = Presence.OnMindCue(Journal.Read(personaId), now);

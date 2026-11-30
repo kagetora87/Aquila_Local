@@ -223,6 +223,11 @@ public partial class MainWindow
 				SetLivingStatus(next.Name + ": " + (away ? why : why.Replace("waiting until you've been away " + policy.IdleMinutes + " minutes", "waiting for a pause in your chat")) + ".");
 				return;
 			}
+			// Feeling nostalgic: she now and then looks back through an album she's in, reacts and comments.
+			if (await MaybeAlbumAsync(next.Id, next.Name, away, night, now))
+			{
+				return;
+			}
 			// Something you left her in the Playground: by day she now and then sits down and reads some of it.
 			if (await MaybeReadAsync(next.Id, next.Name, away, night, now))
 			{

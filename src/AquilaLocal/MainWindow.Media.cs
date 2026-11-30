@@ -93,8 +93,26 @@ public partial class MainWindow
 			ShowScreen(Screens.Media);
 		};
 		bar.Children.Add(order);
+		Button albumsToggle = Ui.Button(Ui.IconLabel("\uE8B9", "Albums"), mediaAlbums ? "Btn.Primary" : "Btn.Secondary", delegate
+		{
+			mediaAlbums = !mediaAlbums;
+			ShowScreen(Screens.Media);
+		});
+		albumsToggle.Margin = new Thickness(10, 0, 0, 0);
+		bar.Children.Add(albumsToggle);
+		if (mediaAlbums)
+		{
+			who.IsEnabled = false;
+			favorites.IsEnabled = false;
+			order.IsEnabled = false;
+		}
 		DockPanel.SetDock(bar, Dock.Top);
 		page.Children.Add(bar);
+		if (mediaAlbums)
+		{
+			page.Children.Add(new ScrollViewer { Content = AlbumsView(people), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+			return page;
+		}
 
 		List<MediaItem> items;
 		HashSet<string> favs;
@@ -357,6 +375,12 @@ public partial class MainWindow
 					RefreshMediaIfShowing();
 				}
 			}));
+		}
+		if (!item.IsVideo)
+		{
+			Button toAlbum = Ui.Button(Ui.IconLabel("\uE8B9", "Add to album…"), "Btn.Secondary", delegate { });
+			toAlbum.Click += delegate { AddToAlbumMenu(toAlbum, item.Path, text => Say(text)); };
+			Add(toAlbum);
 		}
 		Add(Ui.Button(Ui.IconLabel("", "Open"), "Btn.Ghost", delegate { OpenFile(item.IsVideo ? item.Clip : item.Path); }));
 		Add(Ui.Button(Ui.IconLabel("", "Show in folder"), "Btn.Ghost", delegate { ShowInFolder(item.IsVideo ? item.Clip : item.Path); }));
