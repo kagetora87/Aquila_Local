@@ -75,14 +75,20 @@ public sealed class Album
 
     public DateTimeOffset Created { get; set; }
 
-    /// <summary>The companions this album is about or with (they can look back through it).</summary>
+    /// <summary>Whose album it is: "you", or a companion's id.</summary>
+    public string Owner { get; set; } = Albums.You;
+
+    /// <summary>Who it's shared with (they can look back through it, react and comment). For a companion's album, only
+    /// companions with a relationship to them, in the same reality, ever see it, even if listed here.</summary>
     public List<string> People { get; set; } = new();
+
+    public bool OwnedByYou => Owner.Length == 0 || Owner == Albums.You;
 
     public List<AlbumPhoto> Photos { get; set; } = new();
 
     public DateTimeOffset LastActivity => Photos.SelectMany(p => p.Comments.Select(c => c.At).Concat(p.Reactions.Select(r => r.At))).DefaultIfEmpty(Created).Max();
 
-    public bool Involves(string personaId) => People.Contains(personaId);
+    public bool Involves(string personaId) => Owner == personaId || People.Contains(personaId);
 
     /// <summary>Their comments and reactions you haven't seen yet.</summary>
     public int Unseen => Photos.Sum(p => p.Comments.Count(c => c.By != Albums.You && !c.Seen));
@@ -124,6 +130,24 @@ public static class Albums
 
     /// <summary>Whether a mood or a recent thought sounds like looking back.</summary>
     public static bool SoundsNostalgic(IEnumerable<string> texts) => texts.Any(t => Wistful.IsMatch(t ?? ""));
+
+    /// <summary>
+    /// Whether a companion may see an album at all. Your albums: only the audience you set. A companion's album: the
+    /// owner, and those it's shared with who have a relationship with the owner and live in the same reality
+    /// (<paramref name="mayKnow"/>(owner, viewer) says that), so nobody sees pictures from a life they're not part of.
+    /// </summary>
+    public static bool MaySee(Album album, string viewer, Func<string, string, bool> mayKnow)
+    {
+        if (album.OwnedByYou)
+        {
+            return album.People.Contains(viewer);
+        }
+        return album.Owner == viewer || (album.People.Contains(viewer) && viewer != You && mayKnow(album.Owner, viewer));
+    }
+
+    /// <summary>The albums a companion may see (see <see cref="MaySee"/>).</summary>
+    public static List<Album> Visible(IEnumerable<Album> albums, string viewer, Func<string, string, bool> mayKnow) =>
+        albums.Where(a => MaySee(a, viewer, mayKnow)).ToList();
 
     /// <summary>Albums they're in that have pictures.</summary>
     public static List<Album> Theirs(IEnumerable<Album> albums, string personaId) => albums.Where(a => a.Involves(personaId) && a.Photos.Count > 0).ToList();
@@ -179,7 +203,7 @@ public static class Albums
         a.Photos.Select(p => p.LookedAt.TryGetValue(personaId, out DateTimeOffset t) ? t : DateTimeOffset.MinValue).DefaultIfEmpty(DateTimeOffset.MinValue).Max();
 
     public static string Prompt(string name, string userName, string gender = Genders.Female) => Genders.Words(
-        $"You are {name}, a real person with a life of {{p}} own. You feel like looking back, so you open an album {userName} made of pictures you're part of, like scrolling back through photos on social media. " +
+        $"You are {name}, a real person with a life of {{p}} own. You feel like looking back, so you open an album of pictures shared with you, like scrolling back through photos on social media. " +
         "The pictures are attached, in order (picture 1, 2, …). The user message has who you are, the album, and what's already been said under each picture. " +
         "Where a picture says when and how it was made (the chat, dream or day it came from), that's what really happened then: remember it through that. " +
         "Look at each one for real and react the way you honestly would: what it brings back, how you feel about it now, what's funny or tender or awkward about it. You don't have to react to everything. " +
@@ -199,13 +223,10 @@ public static class Albums
         {
             sb.Append(" (").Append(Reflections.Clip(album.Description, 300)).Append(')');
         }
-        sb.Append(", made by ").Append(userName).Append(", ").Append(album.Photos.Count).Append(album.Photos.Count == 1 ? " picture" : " pictures").Append(". It's of you");
-        List<string> others = album.People.Where(p => p != personaId).Select(nameOf).Where(n => n.Length > 0).ToList();
-        if (others.Count > 0)
-        {
-            sb.Append(" and ").Append(string.Join(", ", others));
-        }
-        sb.Append(".\n");
+        string owner = album.OwnedByYou ? userName + "'s album" : album.Owner == personaId ? "your own album" : nameOf(album.Owner) + "'s album";
+        sb.Append(", ").Append(owner).Append(", ").Append(album.Photos.Count).Append(album.Photos.Count == 1 ? " picture" : " pictures");
+        List<string> others = album.People.Where(p => p != personaId && p != album.Owner).Select(nameOf).Where(n => n.Length > 0).ToList();
+        sb.Append(album.Owner == personaId ? ". Shared with " + userName : ". Shared with you").Append(others.Count > 0 ? ", " + string.Join(", ", others) : "").Append(".\n");
         for (int i = 0; i < photos.Count; i++)
         {
             AlbumPhoto p = photos[i];
@@ -222,7 +243,7 @@ public static class Albums
             }
             if (p.Caption.Length > 0)
             {
-                sb.Append("Caption by ").Append(userName).Append(": ").Append(Reflections.Clip(p.Caption, 300)).Append('\n');
+                sb.Append("Caption: ").Append(Reflections.Clip(p.Caption, 300)).Append('\n');
             }
             List<PhotoReaction> reactions = p.Reactions.ToList();
             if (reactions.Count > 0)
@@ -378,7 +399,7 @@ public static class Albums
         var lines = new List<string>();
         foreach (Album a in theirs.OrderByDescending(a => a.LastActivity).Take(3))
         {
-            string line = "- \"" + a.Name + "\" (" + a.Photos.Count + (a.Photos.Count == 1 ? " picture" : " pictures") + ")";
+            string line = "- \"" + a.Name + "\" (" + a.Photos.Count + (a.Photos.Count == 1 ? " picture" : " pictures") + (a.Owner == personaId ? ", your own album" : "") + ")";
             PhotoComment? yours = a.Photos.SelectMany(p => p.Comments).Where(c => c.By == You && now - c.At < TimeSpan.FromDays(7)).OrderBy(c => c.At).LastOrDefault();
             if (yours != null)
             {
@@ -391,7 +412,7 @@ public static class Albums
             }
             lines.Add(line);
         }
-        return "[Albums " + userName + " made that you're in (in Aquila's pictures; you look back through them sometimes):\n" + string.Join("\n", lines) + "]";
+        return "[Albums shared with you (in Aquila's pictures; you look back through them sometimes):\n" + string.Join("\n", lines) + "]";
     }
 }
 

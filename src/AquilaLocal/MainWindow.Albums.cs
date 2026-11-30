@@ -12,6 +12,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using AquilaLocal.Companion;
+using AquilaLocal.Companion.Group;
 using AquilaLocal.Companion.Living;
 using AquilaLocal.Companion.Pictures;
 using Microsoft.Win32;
@@ -99,7 +100,8 @@ public partial class MainWindow
 		content.Children.Add(new Border { CornerRadius = new CornerRadius(10), ClipToBounds = true, Background = Ui.Brush("Surface.2"), Child = face });
 		content.Children.Add(new TextBlock { Text = a.Name, FontWeight = FontWeights.SemiBold, Foreground = Ui.Brush("Text.Primary"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(2, 6, 0, 0) });
 		string who = string.Join(", ", a.People.Select((string id) => names.TryGetValue(id, out string? n) ? n : "").Where((string n) => n.Length > 0));
-		content.Children.Add(new TextBlock { Text = a.Photos.Count + (a.Photos.Count == 1 ? " picture" : " pictures") + (who.Length > 0 ? " · with " + who : ""), FontSize = 12, Foreground = Ui.Brush("Text.Secondary"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(2, 2, 0, 0) });
+		string whose = a.OwnedByYou ? "" : (names.TryGetValue(a.Owner, out string? on) ? on : "?") + "'s · ";
+		content.Children.Add(new TextBlock { Text = whose + a.Photos.Count + (a.Photos.Count == 1 ? " picture" : " pictures") + (who.Length > 0 ? " · shared with " + who : ""), FontSize = 12, Foreground = Ui.Brush("Text.Secondary"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(2, 2, 0, 0) });
 		Button b = new Button { Style = Ui.Style("Btn.Ghost"), Content = content, Padding = new Thickness(0), Margin = new Thickness(0, 0, 12, 16), MinHeight = 0, HorizontalContentAlignment = HorizontalAlignment.Stretch };
 		Ui.SetRadius(b, new CornerRadius(10));
 		b.Click += delegate { OpenAlbum(a.Id); };
@@ -109,7 +111,7 @@ public partial class MainWindow
 	/// <summary>Make a new album (album null) or change one's name, description and who it's with. Returns it, or null if cancelled.</summary>
 	private Album? EditAlbum(Album? album)
 	{
-		AquilaWindow dialog = new AquilaWindow { Title = album == null ? "Aquila · New album" : "Aquila · " + album.Name, Width = 520, Height = 560, MinHeight = 420, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = this, CloseOnEscape = true };
+		AquilaWindow dialog = new AquilaWindow { Title = album == null ? "Aquila · New album" : "Aquila · " + album.Name, Width = 540, Height = 660, MinHeight = 420, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = this, CloseOnEscape = true };
 		StackPanel body = new StackPanel();
 		TextBox name = new TextBox { Text = album?.Name ?? "", MaxLength = 80 };
 		Ui.SetPlaceholder(name, "For example: Beach day, Our first month");
@@ -117,13 +119,56 @@ public partial class MainWindow
 		TextBox about = new TextBox { Text = album?.Description ?? "", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 70, VerticalContentAlignment = VerticalAlignment.Top, MaxLength = 400 };
 		Ui.SetPlaceholder(about, "Optional: what it's about");
 		body.Children.Add(Ui.Field("About it", about));
-		WrapPanel who = new WrapPanel();
 		List<(string Id, string Name)> companions = CompanionNames();
-		foreach ((string id, string n) in companions)
+		try
 		{
-			who.Children.Add(new CheckBox { Content = n, Tag = id, IsChecked = album?.People.Contains(id) == true, Margin = new Thickness(0, 0, 16, 8) });
+			Relationships.Reload();
 		}
-		body.Children.Add(Ui.Field("Who it's with", companions.Count == 0 ? Ui.Text("No companions yet.", "Type.Small") : who, "They can look back through it when they feel like it, react and comment."));
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException)
+		{
+		}
+		ComboBox whose = new ComboBox { Width = 260, HorizontalAlignment = HorizontalAlignment.Left };
+		whose.Items.Add("Yours");
+		foreach ((string _, string n) in companions)
+		{
+			whose.Items.Add(n + "'s");
+		}
+		int owner = album == null || album.OwnedByYou ? -1 : companions.FindIndex(((string Id, string Name) c) => c.Id == album.Owner);
+		whose.SelectedIndex = owner + 1;
+		body.Children.Add(Ui.Field("Whose album", whose, "A companion's album is only ever seen by companions who have a relationship with them and live in the same reality."));
+		WrapPanel who = new WrapPanel();
+		TextBlock whoHint = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = Ui.Brush("Text.Secondary"), Margin = new Thickness(0, 2, 0, 0) };
+		StackPanel whoBox = new StackPanel();
+		whoBox.Children.Add(who);
+		whoBox.Children.Add(whoHint);
+		HashSet<string> ticked = new HashSet<string>(album?.People ?? new List<string>());
+		void FillWho()
+		{
+			foreach (CheckBox c in who.Children.OfType<CheckBox>())
+			{
+				if (c.IsChecked == true)
+				{
+					ticked.Add((string)c.Tag);
+				}
+				else
+				{
+					ticked.Remove((string)c.Tag);
+				}
+			}
+			who.Children.Clear();
+			string ownerId = whose.SelectedIndex > 0 ? companions[whose.SelectedIndex - 1].Id : Albums.You;
+			List<(string Id, string Name)> can = ownerId == Albums.You ? companions : companions.Where(((string Id, string Name) c) => c.Id != ownerId && MayKnow(ownerId, c.Id)).ToList();
+			foreach ((string id, string n) in can)
+			{
+				who.Children.Add(new CheckBox { Content = n, Tag = id, IsChecked = ticked.Contains(id), Margin = new Thickness(0, 0, 16, 8) });
+			}
+			whoHint.Text = ownerId == Albums.You
+				? (companions.Count == 0 ? "No companions yet." : "Only the companions you tick can look back through it, react and comment. Nobody else sees it.")
+				: (can.Count == 0 ? "Only " + companions[whose.SelectedIndex - 1].Name + " sees it: nobody else has a relationship with them in their reality." : companions[whose.SelectedIndex - 1].Name + " always sees it. Tick who else may: only those close to them in the same reality are listed.");
+		}
+		whose.SelectionChanged += delegate { FillWho(); };
+		FillWho();
+		body.Children.Add(Ui.Field("Shared with", whoBox, ""));
 		TextBlock status = new TextBlock { TextWrapping = TextWrapping.Wrap };
 		Album? result = null;
 		Button save = Ui.Button(album == null ? "Make the album" : "Save", "Btn.Primary", delegate
@@ -137,6 +182,7 @@ public partial class MainWindow
 			Album a = album ?? new Album { Created = DateTimeOffset.Now };
 			a.Name = name.Text.Trim();
 			a.Description = about.Text.Trim();
+			a.Owner = whose.SelectedIndex > 0 ? companions[whose.SelectedIndex - 1].Id : Albums.You;
 			a.People = who.Children.OfType<CheckBox>().Where((CheckBox c) => c.IsChecked == true).Select((CheckBox c) => (string)c.Tag).ToList();
 			try
 			{
@@ -262,6 +308,44 @@ public partial class MainWindow
 		return made;
 	}
 
+	// ---------------- Who may see what ----------------
+
+	/// <summary>Whether <paramref name="viewer"/> is part of <paramref name="owner"/>'s life: the same companion, or a relationship between them and both in the same reality.</summary>
+	private bool MayKnow(string owner, string viewer)
+	{
+		if (owner == viewer)
+		{
+			return true;
+		}
+		try
+		{
+			if (!Relationships.Known(owner, viewer))
+			{
+				return false;
+			}
+			Reality? a = Realities.Of(owner);
+			Reality? b = Realities.Of(viewer);
+			return a != null && b != null && a.Id == b.Id;
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException || ex is PersonaConfigException)
+		{
+			return false;
+		}
+	}
+
+	/// <summary>The albums a companion may see: your albums only if you shared them with them; a companion's only if they're close to that companion and live in the same reality.</summary>
+	private List<Album> AlbumsFor(string viewer, IEnumerable<Album> all)
+	{
+		try
+		{
+			Relationships.Reload();
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException)
+		{
+		}
+		return Albums.Visible(all, viewer, MayKnow);
+	}
+
 	// ---------------- What they know about it ----------------
 
 	private string AlbumLine(string personaId)
@@ -272,7 +356,7 @@ public partial class MainWindow
 		}
 		try
 		{
-			return Albums.ChatLine(AlbumShelf.All(), personaId, UserNameForCompanions(), DateTimeOffset.Now);
+			return Albums.ChatLine(AlbumsFor(personaId, AlbumShelf.All()), personaId, UserNameForCompanions(), DateTimeOffset.Now);
 		}
 		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
 		{
@@ -296,7 +380,13 @@ public partial class MainWindow
 				continue;
 			}
 			Turn turn = chat.Turns[at];
-			string who = chat.PersonaId == personaId ? "your chat with " + userName : "a chat between " + userName + " and " + chat.PersonaName;
+			string when = turn.Created.ToLocalTime().ToString("dddd, MMMM d, yyyy 'around' h tt", CultureInfo.InvariantCulture);
+			if (chat.PersonaId != personaId)
+			{
+				// Someone else's chat is theirs: say only that much, and only to someone close to them.
+				return MayKnow(chat.PersonaId, personaId) ? when + ", made in a chat between " + userName + " and " + chat.PersonaName + " (you weren't there)." : when + ".";
+			}
+			string who = "your chat with " + userName;
 			List<string> lines = new List<string>();
 			foreach (Turn t in chat.Turns.Skip(Math.Max(0, at - 2)).Take(Math.Min(3, at + 1)))
 			{
@@ -316,6 +406,10 @@ public partial class MainWindow
 			try
 			{
 				JournalEntry? e = Journal.Read(id).FirstOrDefault((JournalEntry e) => string.Equals(e.Picture, still, StringComparison.OrdinalIgnoreCase));
+				if (e != null && id != personaId)
+				{
+					return e.At.ToLocalTime().ToString("dddd, MMMM d, yyyy", CultureInfo.InvariantCulture) + (MayKnow(id, personaId) ? ": a picture from " + name + "'s own day (you weren't there)." : ".");
+				}
 				if (e != null)
 				{
 					string what = e.Kind == ThoughtKinds.Dream ? "a dream" : e.Kind == ThoughtKinds.Outing ? "a day out" : "a daydream";
@@ -350,7 +444,7 @@ public partial class MainWindow
 		List<Album> albums;
 		try
 		{
-			albums = AlbumShelf.All();
+			albums = AlbumsFor(personaId, AlbumShelf.All());
 		}
 		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
 		{

@@ -37,6 +37,26 @@ public sealed class AlbumTests
     }
 
     [Fact]
+    public void Your_albums_need_an_audience_and_a_companions_album_only_reaches_those_close_to_them()
+    {
+        // Mae knows Tanya, but they live in different realities; Kayla knows Mae and shares her reality.
+        bool MayKnow(string owner, string viewer) => owner == "mae" && viewer == "kayla";
+        var yours = new Album { Name = "Mine", People = { "vicki" } };
+        Assert.True(Albums.MaySee(yours, "vicki", MayKnow));
+        Assert.False(Albums.MaySee(yours, "mae", MayKnow));
+        var maes = new Album { Name = "Mae's", Owner = "mae", People = { "tanya", "kayla" } };
+        Assert.True(Albums.MaySee(maes, "mae", MayKnow));
+        Assert.True(Albums.MaySee(maes, "kayla", MayKnow));
+        Assert.False(Albums.MaySee(maes, "tanya", MayKnow));
+        Assert.False(Albums.MaySee(maes, "vicki", MayKnow));
+        Assert.Equal(new[] { "Mae's" }, Albums.Visible(new[] { yours, maes }, "kayla", MayKnow).Select(a => a.Name));
+        maes.Photos.Add(new AlbumPhoto { Path = "m.png" });
+        Assert.Single(Albums.Theirs(new[] { maes }, "mae"));
+        string user = Albums.User("ctx", maes, maes.Photos, "kayla", id => id == "mae" ? "Mae" : id == "tanya" ? "Tanya" : "", "Ru", Now);
+        Assert.Contains("Mae's album", user);
+    }
+
+    [Fact]
     public void A_visit_leaves_emoji_comments_and_replies_and_she_waits_before_the_next()
     {
         Album beach = Beach();

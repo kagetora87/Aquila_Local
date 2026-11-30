@@ -63,7 +63,8 @@ public sealed class AlbumWindow : AquilaWindow
 	private string About()
 	{
 		string who = string.Join(", ", album.People.Select((string id) => names.TryGetValue(id, out string? n) ? n : "").Where((string n) => n.Length > 0));
-		return (album.Description.Length > 0 ? album.Description + " · " : "") + (who.Length > 0 ? "With " + who + ". They look back through it now and then, react and comment." : "Not with anyone yet: press Edit album to say who it's with.") + " To add your Aquila pictures, open one in My Media and press Add to album.";
+		string whose = album.OwnedByYou ? "Your album. " : (names.TryGetValue(album.Owner, out string? on) ? on : "A companion") + "'s album: they look back through it now and then. ";
+		return (album.Description.Length > 0 ? album.Description + " · " : "") + whose + (who.Length > 0 ? "Shared with " + who + ": they look back through it now and then, react and comment." : album.OwnedByYou ? "Not shared with anyone yet: press Edit album to choose who sees it." : "") + " To add your Aquila pictures, open one in My Media and press Add to album.";
 	}
 
 	private void Build()
