@@ -101,6 +101,9 @@ public class Settings
 	/// <summary>Living mode: personas think on their own while you're away.</summary>
 	public LivingOptions Living { get; set; } = new LivingOptions();
 
+	/// <summary>Your other PCs, lending their graphics cards (Settings › Other PCs).</summary>
+	public HelperOptions Helpers { get; set; } = new HelperOptions();
+
 	/// <summary>Let personas play sounds from the soundboard.</summary>
 	public bool SoundboardEnabled { get; set; } = true;
 
@@ -247,6 +250,38 @@ public sealed class PictureOptions
 
 	/// <summary>The anime engine's avoid list (negative prompt); the adults-only words are always added to it.</summary>
 	public string AnimeAvoid { get; set; } = AquilaLocal.Companion.Pictures.PictureCommand.AnimeAvoidDefault;
+}
+
+/// <summary>Other PCs running Aquila Helper: which ones, what each may do, and whether they pool their cards.</summary>
+public sealed class HelperOptions
+{
+	public List<HelperPcSettings> Pcs { get; set; } = new List<HelperPcSettings>();
+
+	/// <summary>
+	/// Off by default: one model spread over the laptop's card and the helpers' cards (bigger models, slower replies
+	/// over Wi-Fi). While it's on, the helpers lend their whole card, so pictures and chores go back to the laptop.
+	/// </summary>
+	public bool Pool { get; set; }
+}
+
+/// <summary>One paired helper PC.</summary>
+public sealed class HelperPcSettings
+{
+	public string Id { get; set; } = "";
+
+	public string Name { get; set; } = "";
+
+	/// <summary>Where it last answered (it's looked for again on the network if it moves).</summary>
+	public string Address { get; set; } = "";
+
+	/// <summary>The pairing code, encrypted for your Windows account.</summary>
+	public string CodeProtected { get; set; } = "";
+
+	/// <summary>Draw pictures there when it has the model.</summary>
+	public bool Pictures { get; set; } = true;
+
+	/// <summary>Do background chores (memory notes, summaries, picture descriptions) there when it has a chores model.</summary>
+	public bool Chores { get; set; } = true;
 }
 
 /// <summary>Living mode: thoughts of her own while you're away, kept in a journal and in her memory.</summary>

@@ -2266,6 +2266,7 @@ public partial class MainWindow : AquilaWindow
 		};
 		renderTimer.Start();
 		InitializeFeatures();
+		InitializeHelpers();
 		InitializeAvatar();
 		InitializeVoice();
 		InitializeShell();
@@ -3544,6 +3545,7 @@ public partial class MainWindow : AquilaWindow
 			StopLiving();
 			monitorCancellation.Cancel();
 			renderTimer.Stop();
+			await StopHelpersAsync();
 			engine.Dispose();
 			semantic.Dispose();
 			companion.Dispose();

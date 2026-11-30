@@ -106,7 +106,7 @@ public sealed class ChatCompactor(Engine engine, Action<string>? status = null)
 				["max_tokens"] = outputLimit,
 				["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = thinking }
 			};
-			using HttpResponseMessage response = await engine.PostAsync("v1/chat/completions", payload, stream: false, ct);
+			using HttpResponseMessage response = await engine.PostChoreAsync(payload, stream: false, ct);
 			JsonNode? jsonNode = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
 			if (jsonNode?["usage"] is JsonObject jsonObject)
 			{

@@ -286,6 +286,7 @@ public partial class MainWindow
 		menu.Items.Add(MenuEntry("", "Memories…", "What Aquila remembers about you", !busy, delegate { Memories_Click(this, new RoutedEventArgs()); }));
 		menu.Items.Add(MenuEntry("", "Internet…", "Choose whether Aquila may look things up online", true, delegate { Internet_Click(this, new RoutedEventArgs()); }));
 		menu.Items.Add(MenuEntry("", "Pictures…", "Let your companions and Aquila draw pictures", true, delegate { Pictures_Click(this, new RoutedEventArgs()); }));
+		menu.Items.Add(MenuEntry("\uE977", "Other PCs…", "Let your other computers' graphics cards help Aquila", true, delegate { OtherPcs_Click(this, new RoutedEventArgs()); }));
 		menu.Items.Add(new Separator());
 		menu.Items.Add(MenuEntry("", "All settings…", "Model, voice, appearance and more", true, delegate { Settings_Click(this, new RoutedEventArgs()); }));
 		menu.IsOpen = true;

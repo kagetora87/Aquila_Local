@@ -594,7 +594,7 @@ public partial class MainWindow
 			["max_tokens"] = 700,
 			["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false }
 		};
-		using HttpResponseMessage response = await engine.PostAsync("v1/chat/completions", payload, stream: false, ct);
+		using HttpResponseMessage response = await engine.PostChoreAsync(payload, stream: false, ct);
 		JsonNode? node = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
 		string written = node?["choices"]?.AsArray().FirstOrDefault()?["message"]?["content"]?.GetValue<string>() ?? "";
 		return PicturePrompt.Clean(written);

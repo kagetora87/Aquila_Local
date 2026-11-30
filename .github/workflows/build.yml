@@ -1,8 +1,8 @@
 name: build
 on:
   push:
-    branches: ['claude/project-thread-g009h2', 'claude/project-thread-juwf6c', 'claude/project-thread-b2boe2', 'main']
-    paths: ['src/**', 'companion/**', '.github/workflows/**']
+    branches: ['claude/project-thread-g009h2', 'claude/project-thread-juwf6c', 'claude/project-thread-b2boe2', 'claude/project-thread-odxn4z', 'main']
+    paths: ['src/**', 'companion/**', 'helper/**', '.github/workflows/**']
   workflow_dispatch:
 permissions:
   contents: write
@@ -16,6 +16,10 @@ jobs:
           dotnet-version: '8.0.x'
       - name: Companion tests
         run: dotnet test companion/Aquila.Companion.Tests/Aquila.Companion.Tests.csproj -nologo
+      - name: Helper tests
+        run: dotnet test helper/Aquila.Helper.Tests/Aquila.Helper.Tests.csproj -nologo
+      - name: Publish helper
+        run: dotnet publish helper/Aquila.Helper/Aquila.Helper.csproj -c Release -r win-x64 -o out-helper -p:PublishSingleFile=true -p:SelfContained=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -clp:ErrorsOnly -nologo
       - name: Publish
         run: dotnet publish src/AquilaLocal.csproj -c Release -r win-x64 -o out -p:PublishSingleFile=true -p:SelfContained=true -p:EnableCompressionInSingleFile=true -clp:ErrorsOnly -nologo
       - uses: actions/upload-artifact@v4
@@ -38,6 +42,17 @@ jobs:
           (Get-FileHash $exe.FullName -Algorithm SHA256).Hash | Out-File -Encoding ascii deliver/SHA256.txt
           "commit $sha`nparts $n`nJoin: cmd /c copy /b AquilaLocal.exe.part0+AquilaLocal.exe.part1+... `"Aquila Local.exe`"" | Out-File -Encoding ascii deliver/README.txt
           Get-ChildItem out -Exclude "Aquila Local.exe","*.pdb" | Copy-Item -Destination deliver -Recurse
+          # Aquila Helper for the other PCs, plus its installer (fetched with one PowerShell line).
+          New-Item -ItemType Directory -Force deliver/helper | Out-Null
+          $hexe = Get-Item "out-helper/AquilaHelper.exe"
+          $hbytes = [IO.File]::ReadAllBytes($hexe.FullName)
+          $hn = 0
+          for ($i = 0; $i -lt $hbytes.Length; $i += $part) {
+            $len = [Math]::Min($part, $hbytes.Length - $i)
+            [IO.File]::WriteAllBytes("deliver/helper/AquilaHelper.exe.part$hn", $hbytes[$i..($i+$len-1)]); $hn++
+          }
+          "parts $hn`nsha256 $((Get-FileHash $hexe.FullName -Algorithm SHA256).Hash)`ncommit $sha" | Out-File -Encoding ascii deliver/helper/manifest.txt
+          (Get-Content helper/install-helper.ps1 -Raw).Replace('__BRANCH__', "${{ github.ref_name }}-build") | Out-File -Encoding utf8 deliver/install-helper.ps1
           cd deliver
           git init -q -b build
           git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"

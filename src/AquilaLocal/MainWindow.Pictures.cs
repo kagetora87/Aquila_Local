@@ -330,7 +330,7 @@ public partial class MainWindow
 		return people;
 	}
 
-	/// <summary>The chat model writes the image prompt on its second slot, so the conversation's cache stays as it is.</summary>
+	/// <summary>The image prompt is written as a chore: on a helper PC's model when one is free, else on the chat model's second slot.</summary>
 	private async Task<string> WritePicturePromptAsync(PictureRequest request, string conversation, string? name, string? appearance, bool hasReferences, string location, CancellationToken ct, string gender = Genders.Female, string model = PictureModels.Fast, (string Name, string Looks)? you = null, IReadOnlyList<(string Name, string Gender, string Looks)>? others = null)
 	{
 		hasReferences &= PictureModels.TakesReferences(model);
@@ -348,7 +348,7 @@ public partial class MainWindow
 			["max_tokens"] = 400,
 			["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false }
 		};
-		using HttpResponseMessage response = await engine.PostAsync("v1/chat/completions", payload, stream: false, ct);
+		using HttpResponseMessage response = await engine.PostChoreAsync(payload, stream: false, ct);
 		JsonNode? node = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
 		string written = node?["choices"]?.AsArray().FirstOrDefault()?["message"]?["content"]?.GetValue<string>() ?? "";
 		return PicturePrompt.Clean(written);
@@ -368,6 +368,19 @@ public partial class MainWindow
 		bool restore = false;
 		try
 		{
+			long seed = Random.Shared.NextInt64(1, int.MaxValue);
+			PictureJob job = new PictureJob(prompt, size.Width, size.Height, references, seed, output);
+			Action<int, int> progress = delegate(int step, int of)
+			{
+				base.Dispatcher.InvokeAsync(() => PictureStatus($"Drawing a picture… {step}/{of}"));
+			};
+			// Another PC with this model draws it while the chat model stays loaded here.
+			string drewOn = helperHub?.PictureHelper(model)?.Name ?? "";
+			if (await TryDrawOnHelperAsync(model, job, progress, ct))
+			{
+				File.WriteAllText(Path.ChangeExtension(output, ".txt"), prompt + Environment.NewLine + Environment.NewLine + "Model: " + PictureModels.Label(model) + Environment.NewLine + "Seed: " + seed + Environment.NewLine + "References: " + string.Join(", ", references.Select(Path.GetFileName)) + Environment.NewLine + "Drawn on: " + drewOn);
+				return output;
+			}
 			// The anime model peaked at about 10 GB on the laptop, more than is left beside the chat model.
 			if ((model == PictureModels.Best || model == PictureModels.Anime) && engine.Ready)
 			{
@@ -376,12 +389,6 @@ public partial class MainWindow
 				paused = true;
 			}
 			PictureStatus("Drawing a picture…");
-			long seed = Random.Shared.NextInt64(1, int.MaxValue);
-			PictureJob job = new PictureJob(prompt, size.Width, size.Height, references, seed, output);
-			Action<int, int> progress = delegate(int step, int of)
-			{
-				base.Dispatcher.InvokeAsync(() => PictureStatus($"Drawing a picture… {step}/{of}"));
-			};
 			try
 			{
 				await PictureDrawer.DrawAsync(model, job, progress, ct);
