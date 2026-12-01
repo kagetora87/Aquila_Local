@@ -163,7 +163,7 @@ public sealed class HelpersWindow : AquilaWindow
 		};
 		base.Closing += delegate(object? _, System.ComponentModel.CancelEventArgs e)
 		{
-			if (copying.Count > 0 && !AquilaDialog.Confirm(this, "Stop copying?", "Files are still being copied or downloaded. If you close this window it stops, and it carries on from where it stopped the next time you press the button again.", "Stop and close", "Keep copying"))
+			if (copying.Count > 0 && !AquilaDialog.Confirm(this, "Stop copying?", "Files are still being copied or downloaded. You can leave this window open (or minimise it) and keep chatting meanwhile. If you close it, the copy stops and carries on from where it stopped the next time you press the button again.", "Stop and close", "Keep copying"))
 			{
 				e.Cancel = true;
 			}

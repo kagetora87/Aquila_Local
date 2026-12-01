@@ -210,13 +210,31 @@ public partial class MainWindow
 		{
 			return;
 		}
-		HelpersWindow window = new HelpersWindow(this, settings, helperHub, engine, PictureDrawer.Kit)
+		// Not a dialog: copying pictures or her voice to another PC can take a while, and chatting carries on meanwhile.
+		if (helpersWindow != null)
 		{
-			Owner = this
+			helpersWindow.Activate();
+			return;
+		}
+		// Its own window (in the taskbar, not stuck on top of the chat), so it can sit behind while you chat.
+		helpersWindow = new HelpersWindow(this, settings, helperHub, engine, PictureDrawer.Kit)
+		{
+			ShowInTaskbar = true,
+			WindowStartupLocation = WindowStartupLocation.CenterScreen
 		};
-		window.ShowDialog();
-		RebuildHelperSnapshot();
+		Closed += delegate
+		{
+			helpersWindow?.Close();
+		};
+		helpersWindow.Closed += delegate
+		{
+			helpersWindow = null;
+			RebuildHelperSnapshot();
+		};
+		helpersWindow.Show();
 	}
+
+	private HelpersWindow? helpersWindow;
 
 	/// <summary>Called by the Other PCs window: reload the model on the next reply, looking at the helpers afresh.</summary>
 	internal bool ReloadModelForHelpers()
