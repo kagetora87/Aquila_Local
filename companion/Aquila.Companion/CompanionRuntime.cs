@@ -225,18 +225,18 @@ public sealed class CompanionRuntime
         {
             pinnedFor = PinKey;
             knownIds = active.Select(e => e.Id).ToHashSet();
-            pinnedIds = MemoryPick.Choose(active, MemoryCap, pinQuery, VectorOf).Select(e => e.Id).ToHashSet();
+            pinnedIds = MemoryPick.Choose(active, MemoryCap - active.Count * 4, pinQuery, VectorOf).Select(e => e.Id).ToHashSet();
             LastPin = (pinnedIds.Count, active.Count);
         }
         List<MemoryEntry> pinned = active.Where(e => pinnedIds.Contains(e.Id)).ToList();
         List<MemoryEntry> newer = active.Where(e => !knownIds.Contains(e.Id)).TakeLast(MaxFreshMemories).ToList();
         var summary = new StateBlock
         {
-            Facts = pinned.Where(e => e.Layer == MemoryLayers.Facts).Select(e => e.Text).ToList(),
-            Feelings = pinned.Where(e => e.Layer == MemoryLayers.Feelings).Select(e => e.Text).ToList(),
-            Hooks = pinned.Where(e => e.Layer == MemoryLayers.Hooks).Select(e => e.Text).ToList()
+            Facts = pinned.Where(e => e.Layer == MemoryLayers.Facts).Select(Dated).ToList(),
+            Feelings = pinned.Where(e => e.Layer == MemoryLayers.Feelings).Select(Dated).ToList(),
+            Hooks = pinned.Where(e => e.Layer == MemoryLayers.Hooks).Select(Dated).ToList()
         };
-        string fresh = newer.Count == 0 ? "" : "[Newly in your long-term memory (since this chat's memory was pinned)]\n" + string.Join("\n", newer.Select(e => "- " + e.Text)) + "\n[End new memories]";
+        string fresh = newer.Count == 0 ? "" : "[Newly in your long-term memory (since this chat's memory was pinned)]\n" + string.Join("\n", newer.Select(e => "- " + Dated(e))) + "\n[End new memories]";
         if (turnQuery != null)
         {
             List<MemoryEntry> back = active.Where(e => knownIds.Contains(e.Id) && !pinnedIds.Contains(e.Id))
@@ -248,12 +248,15 @@ public sealed class CompanionRuntime
                 .ToList();
             if (back.Count > 0)
             {
-                string came = "[From your long-term memory, this came back to you just now]\n" + string.Join("\n", back.Select(e => "- " + e.Text)) + "\n[End]";
+                string came = "[From your long-term memory, this came back to you just now]\n" + string.Join("\n", back.Select(e => "- " + Dated(e))) + "\n[End]";
                 fresh = fresh.Length > 0 ? fresh + "\n" + came : came;
             }
         }
         return (summary, fresh);
     }
+
+    /// <summary>"(Nov 28) …": when she came to know it, so two kisses on different days stay two days. Seed memories are from before, so undated.</summary>
+    public static string Dated(MemoryEntry e) => e.Author == MemoryAuthors.Seed ? e.Text : "(" + e.At.ToLocalTime().ToString("MMM d", CultureInfo.InvariantCulture) + ") " + e.Text;
 
     private float[] VectorOf(MemoryEntry e)
     {

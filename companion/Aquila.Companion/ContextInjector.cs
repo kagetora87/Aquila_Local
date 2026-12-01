@@ -255,7 +255,7 @@ public static class ContextInjector
         string pinned = summary.CappedTo(memoryCap ?? config.Memory.SummaryTokenCap).Render();
         if (pinned.Length > 0)
         {
-            sb.Append("\nYour long-term memory of this relationship (pinned; facts, feelings, hooks):\n").Append(pinned).Append('\n');
+            sb.Append("\nYour long-term memory of this relationship (pinned; facts, feelings, hooks; the date is when you noted it):\n").Append(pinned).Append('\n');
         }
         return sb.ToString().TrimEnd();
     }
