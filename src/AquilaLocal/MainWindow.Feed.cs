@@ -227,7 +227,7 @@ public partial class MainWindow
 			Dictionary<string, string> names = CompanionNames().ToDictionary(((string Id, string Name) p) => p.Id, ((string Id, string Name) p) => p.Name);
 			Func<string, string> nameOf = (string id) => names.TryGetValue(id, out string? n) ? n : "";
 			string system = Feed.Prompt(name, userName, gender);
-			string user = Feed.User(context, posts, personaId, nameOf, userName, now);
+			string user = Feed.User(context, posts, personaId, nameOf, userName, now, (FeedPost p) => PictureBackstory(p.Path, personaId));
 			AlbumVisit visit = Albums.Parse(await AskInnerLifeAsync(system, user, ct, 1200, 0.9, images), posts.Count)
 				?? Albums.Parse(await AskInnerLifeAsync(system, user, ct, 1200, 0.75, images), posts.Count)
 				?? throw new InvalidDataException("the chat model's account of " + name + " scrolling the feed wasn't usable.");
@@ -291,6 +291,174 @@ public partial class MainWindow
 		{
 			lastThought[personaId] = now;
 			LivingProblem("Scrolling the feed: " + ex.Message);
+		}
+		finally
+		{
+			livingRunning = false;
+			livingCts?.Dispose();
+			livingCts = null;
+		}
+	}
+
+	// ---------------- Posting a picture from your chat together ----------------
+
+	/// <summary>Pictures from their chats with you that they've already decided about (posted or not).</summary>
+	private string ConsideredFile => Path.Combine(FeedShelf.Folder, "considered.txt");
+
+	private HashSet<string> Considered()
+	{
+		try
+		{
+			return File.Exists(ConsideredFile) ? new HashSet<string>(File.ReadAllLines(ConsideredFile), StringComparer.OrdinalIgnoreCase) : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+		{
+			return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		}
+	}
+
+	private void MarkConsidered(string path)
+	{
+		try
+		{
+			Directory.CreateDirectory(FeedShelf.Folder);
+			File.AppendAllLines(ConsideredFile, new[] { path });
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+		{
+		}
+	}
+
+	/// <summary>The newest picture from their chats with you in the last few days that they haven't decided about yet.</summary>
+	private (ChatSession Chat, Turn Turn, string Path)? ChatPictureToPost(string personaId, DateTimeOffset now)
+	{
+		HashSet<string> done = Considered();
+		HashSet<string> posted = new HashSet<string>(FeedShelf.All().Select((FeedPost p) => p.Path), StringComparer.OrdinalIgnoreCase);
+		foreach (ChatSession c in chats.Where((ChatSession c) => c.PersonaId == personaId && !c.Archived))
+		{
+			foreach (Turn t in Enumerable.Reverse(c.Turns))
+			{
+				if (now - t.Created > Feed.ChatPictureAge)
+				{
+					break;
+				}
+				foreach (string pic in t.Pictures)
+				{
+					string still = MessageView.IsVideo(pic) ? Path.ChangeExtension(pic, ".png") : pic;
+					if (File.Exists(still) && !done.Contains(still) && !posted.Contains(still))
+					{
+						return (c, t, still);
+					}
+				}
+			}
+		}
+		return null;
+	}
+
+	/// <summary>A free day turn: now and then she decides whether to post a picture from your chat together (one a day at most).</summary>
+	private async Task<bool> MaybeChatPostAsync(string personaId, string name, bool away, bool night, DateTimeOffset now)
+	{
+		if (night || livingRunning || !CanSeePictures)
+		{
+			return false;
+		}
+		(ChatSession Chat, Turn Turn, string Path)? pick;
+		try
+		{
+			if (FeedShelf.All().Any((FeedPost p) => p.By == personaId && p.OutingId.Length == 0 && now - p.At < TimeSpan.FromDays(1)))
+			{
+				return false;
+			}
+			pick = ChatPictureToPost(personaId, now);
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+		{
+			return false;
+		}
+		if (pick == null || Random.Shared.NextDouble() >= Feed.ChatPostChance)
+		{
+			return false;
+		}
+		await PostFromChatAsync(personaId, name, pick.Value.Chat, pick.Value.Path);
+		return true;
+	}
+
+	private async Task PostFromChatAsync(string personaId, string name, ChatSession chat, string path)
+	{
+		if (livingRunning)
+		{
+			return;
+		}
+		livingRunning = true;
+		livingCts = new CancellationTokenSource();
+		CancellationToken ct = livingCts.Token;
+		DateTimeOffset now = DateTimeOffset.Now;
+		try
+		{
+			byte[] jpeg = await Task.Run(() => PictureForEyes(path), ct);
+			CompanionRuntime runtime = companion.Open(personaId);
+			string userName = UserNameForCompanions();
+			SetLivingStatus(name + " is looking at a picture from your chat…");
+			// Who could be in it: the companions who were in that chat, and you.
+			List<string> present = chat.Guests.Select((AquilaLocal.Companion.Group.ChatGuest g) => g.PersonaId).Where((string id) => id.Length > 0 && id != personaId).Distinct().ToList();
+			FeedPost probe = new FeedPost { By = personaId, Tags = present.Append(Feed.You).ToList() };
+			MoodState? moodNow = companion.Moods.Current(personaId);
+			string moodText = moodNow == null ? "" : moodNow.Word + ", " + MoodRules.Decayed(moodNow, now).ToString("0") + "/10";
+			string context = Playground.Context(runtime.Config.PersonalitySheet, Today.Load(personaId, now)?.Line(now) ?? "", moodText, null, Whereabouts.Get(personaId)?.Line(now) ?? "", now);
+			context = context.TrimEnd() + "\n\n" + FeedLooks(runtime, name, personaId, new[] { probe });
+			string story = PictureBackstory(path, personaId);
+			string user = context + "\n\nThe picture: " + (story.Length > 0 ? story : "from your chat with " + userName + ".") + "\n\nReturn the JSON now.";
+			string system = Feed.ChatPostPrompt(name, userName, runtime.Config.Gender);
+			List<string> images = new List<string> { "data:image/jpeg;base64," + Convert.ToBase64String(jpeg) };
+			Feed.ChatPost decided = Feed.ParseChatPost(await AskInnerLifeAsync(system, user, ct, 500, 0.85, images))
+				?? Feed.ParseChatPost(await AskInnerLifeAsync(system, user, ct, 500, 0.7, images))
+				?? throw new InvalidDataException("the chat model's answer about posting the picture wasn't usable.");
+			ct.ThrowIfCancellationRequested();
+			MarkConsidered(path);
+			if (!decided.Post)
+			{
+				SetLivingStatus(name + " looked at a picture from your chat and kept it to " + Genders.Object(runtime.Config.Gender) + "self.");
+				lastThought[personaId] = now;
+				return;
+			}
+			List<(string Id, string Name)> names = CompanionNames();
+			List<string> tags = decided.Others
+				.Select((string n) => names.FirstOrDefault(((string Id, string Name) c) => string.Equals(c.Name, n, StringComparison.OrdinalIgnoreCase)).Id ?? "")
+				.Where((string id) => id.Length > 0 && id != personaId && present.Contains(id)).Distinct().ToList();
+			if (decided.WithUser)
+			{
+				tags.Add(Feed.You);
+			}
+			FeedPost post = new FeedPost { By = personaId, Name = name, At = now, Path = path, Caption = decided.Caption, Place = chat.Location, Tags = tags, Description = decided.Saw };
+			FeedShelf.Save(post);
+			JournalEntry entry = new JournalEntry
+			{
+				PersonaId = personaId,
+				At = now,
+				Kind = ThoughtKinds.Album,
+				Text = "I posted a photo from my time with " + userName + " to my feed" + (decided.Saw.Length > 0 ? " (" + decided.Saw.TrimEnd('.') + ")" : "") + ", with the caption “" + decided.Caption + "”." + (decided.Why.Length > 0 ? " " + decided.Why : ""),
+				Note = "Posted a photo from your chat: “" + decided.Caption.Truncate(120) + "”",
+				Picture = path
+			};
+			InnerLife.Remember(runtime.Memory, entry);
+			Journal.Append(entry);
+			lastThought[personaId] = now;
+			livingJitter.Remove(personaId);
+			lastLivingProblem = "";
+			Notice(name + " posted a photo from your chat: “" + decided.Caption.Truncate(120) + "” See it in the feed.");
+			SetLivingStatus(name + " posted a photo from your chat at " + now.ToString("h:mm tt") + ".");
+			FeedChanged?.Invoke();
+			LivingChanged?.Invoke();
+		}
+		catch (OperationCanceledException)
+		{
+			SetLivingStatus(name + " put the phone down because you came back.");
+		}
+		catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is PersonaConfigException || ex is HttpRequestException || ex is UnauthorizedAccessException || ex is InvalidOperationException || ex is JsonException || ex is ArgumentException || ex is NotSupportedException || ex is FileFormatException)
+		{
+			lastThought[personaId] = now;
+			MarkConsidered(path);
+			LivingProblem("Posting a picture: " + ex.Message);
 		}
 		finally
 		{

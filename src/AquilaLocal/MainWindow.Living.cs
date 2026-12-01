@@ -242,6 +242,11 @@ public partial class MainWindow
 			{
 				return;
 			}
+			// A picture from your chat together: now and then she decides whether to post it.
+			if (await MaybeChatPostAsync(next.Id, next.Name, away, night, now))
+			{
+				return;
+			}
 			// Something you left her in the Playground: by day she now and then sits down and reads some of it.
 			if (await MaybeReadAsync(next.Id, next.Name, away, night, now))
 			{
