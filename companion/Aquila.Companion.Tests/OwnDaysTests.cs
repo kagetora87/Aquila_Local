@@ -167,6 +167,18 @@ public sealed class OwnDaysTests
     }
 
     [Fact]
+    public void Everything_written_about_their_own_time_says_the_user_was_not_there()
+    {
+        Assert.Contains("wasn't there", OwnDays.PlanPrompt("Vicki", night: false, canLookUp: false));
+        Assert.Contains("wasn't there", OwnDays.LivePrompt("Vicki", night: true, Outcomes.Setback, surprise: false));
+        string work = Works.Prompt("Vicki", Outcomes.Setback);
+        Assert.Contains("The user is not with you and wasn't there", work);
+        Assert.DoesNotContain("{", work.Replace("{\"", "").Replace("{}", ""));
+        Assert.Contains("isn't with you", Playground.Prompt("Vicki", "Ru", self: false));
+        Assert.Contains("isn't with you", Playground.PicturePrompt("Vicki", "Ru", self: false));
+    }
+
+    [Fact]
     public void Old_projects_come_in_as_pursuits_once_and_the_store_round_trips()
     {
         string root = Path.Combine(Path.GetTempPath(), "owndays-" + Guid.NewGuid().ToString("N"));

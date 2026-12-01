@@ -79,6 +79,8 @@ public static class Works
         "If it's poetry, the poem. If it's a theory or research, the actual section with your real reasoning, ideas, evidence and open questions. If it's a story, the pages. If it's a plan, the plan. If it's songs, the lyrics. " +
         "Build on what you've made so far: continue it, deepen it, or rework one earlier piece; never repeat yourself. Your voice, your level of skill and your obsessions show in it. " +
         "How much and how good follows how the day went: " + Outcomes.Direction(outcome) + " (a bad day might give a rough fragment, a false start or a draft you don't like). " +
+        OwnDays.WithoutUser.Replace("does this", "made this").Replace("{o}", "you").Replace("{S}", "You").Replace("{s}", "you") +
+        "A piece may be about the user or for them, but only from what truly happened between you in your chats, or as what you wish or imagine, said plainly as a wish. " +
         "If this pursuit doesn't produce anything that can be written down (a physical skill, a meeting, an experience), return makes false. " +
         "Return only JSON {\"makes\":true,\"work_title\":\"\",\"kind\":\"\",\"heading\":\"\",\"text\":\"\",\"revises\":\"\",\"note\":\"\",\"share\":false,\"share_why\":\"\"}. " +
         "work_title: the name of the whole body of work (keep the existing one unless you're truly renaming it). kind: one or two words for what it is. heading: a title for today's piece. " +

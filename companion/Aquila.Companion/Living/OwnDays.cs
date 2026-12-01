@@ -356,6 +356,14 @@ public static class OwnDays
         book.ProjectsImported = true;
     }
 
+    /// <summary>
+    /// The user is never there for what they do in their own time. Said in every prompt that writes about it, so no
+    /// scene, piece of work or note claims "we" did something the user never did.
+    /// </summary>
+    public const string WithoutUser =
+        "The user is not with {o} and wasn't there: {s} does this without them. Never write the user into it (not as company, not as \"we\" or \"us\", not as someone {s} met), " +
+        "and never claim {s} and the user did something together unless it really happened in their chats. {S} may think of them, miss them or want to tell them about it later. ";
+
     // ---------------------------------------------------------------- step 1: what she sets out to do
 
     public static string PlanPrompt(string name, bool night, bool canLookUp, string gender = Genders.Female) => Genders.Words(
@@ -363,6 +371,7 @@ public static class OwnDays
         (night
             ? "It's the middle of the night and {s} has woken up and can't get back to sleep. {S} gets up and does something real: usually at home or close by, unless going out at night is who {s} is. "
             : "Pick from {p} pursuits (the things {s} actually wants right now), or start a new one if something is pulling at {o}. ") +
+        WithoutUser +
         "Let {p} strongest drive, {p} personality, {p} interests, how {s} is today, what's been happening lately and what came up in talks (with the user or others) decide, the way they would for a real person; don't just pick the safest or most flattering thing. " +
         "Be concrete: a real kind of place and a specific thing to do there. Whatever {s} wants, including intimate or sexual things, is {hers} to go after honestly. " +
         "Return only JSON {\"pursuit\":\"\",\"new_pursuit\":{\"title\":\"\",\"want\":\"\",\"drive\":\"\"},\"intent\":\"\",\"place\":\"\",\"with\":\"\",\"look_up\":\"\"}. " +
@@ -536,7 +545,7 @@ public static class OwnDays
         "It's a real event in {p} life with consequences, not a daydream: concrete places, people, sights, what {s} said and did, and how it felt. " +
         "How it goes is already decided: " + Outcomes.Direction(outcome) + " " +
         (surprise ? "Something {s} didn't plan for also happens: a person, a discovery, an invitation, an opportunity or a problem that could change what {s} cares about. " : "") +
-        "Stay true to who {s} is; don't sanitise {o}, and don't make it about the user (they aren't there). Never invent things about the user or the other companions. " +
+        "Stay true to who {s} is; don't sanitise {o}. " + WithoutUser + "Never invent things about the user or the other companions. " +
         "Return only JSON {\"scene\":\"\",\"summary\":\"\",\"progress\":0,\"drive_met\":false,\"mood\":{\"word\":\"\",\"strength\":5,\"why\":\"\"},\"people\":[{\"name\":\"\",\"who\":\"\",\"feeling\":0}],\"place\":{\"name\":\"\",\"what\":\"\"},\"new_interest\":{\"name\":\"\",\"why\":\"\"},\"fading_interest\":\"\",\"pursuit_status\":\"going\",\"next_pursuit\":{\"title\":\"\",\"want\":\"\",\"drive\":\"\"},\"urge\":0.0,\"message_idea\":\"\",\"picture_moment\":\"\"}. " +
         "summary: one sentence in the first person. progress: how much closer this got {o} to the pursuit (-1 to 3). drive_met: true if it really satisfied the drive the pursuit feeds. " +
         "mood: how {s} feels after, one word, 1 to 10, and why. people: anyone {s} met or saw (name, who they are to {o} in a few words, how {s} feels about them from -5 to 5); empty if nobody. place: the place's name and what it is. " +
