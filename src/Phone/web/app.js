@@ -798,7 +798,7 @@ async function postView(token, id) {
       ${top.map(c => thread(c, 0)).join('') || '<div class="muted" style="padding:4px 16px">No comments yet.</div>'}
       <div class="field" style="margin-top:8px"><label id="replying"></label><input type="text" id="cm" placeholder="Add a comment…" maxlength="2000"></div>
       <div class="btn-row"><button class="btn primary" id="post">Post</button></div>
-      ${p.mine ? '' : '<div class="muted" style="padding:2px 16px 20px">What you say or react here is only seen by ' + esc(p.isPrivate ? 'the people in this photo' : p.name) + '.</div>'}`;
+      ${p.mine ? '' : '<div class="muted" style="padding:2px 16px 20px">What you say or react here is only seen by ' + esc(p.isPrivate ? 'the people who can see this photo' : p.name) + '.</div>'}`;
     wireReacts(view, () => draw(feedCache[id]));
     let replyTo = '';
     view.querySelectorAll('a[data-reply]').forEach(l => l.onclick = e => { e.preventDefault(); replyTo = l.dataset.reply; $('#replying').textContent = 'Replying to ' + l.dataset.name; $('#cm').focus(); });

@@ -7,34 +7,57 @@ public sealed class FeedTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 1, 15, 0, 0, TimeSpan.Zero);
 
-    // Tanya, Mae and Kayla all know each other and share a reality; Vicki lives in another one.
+    // Tanya, Mae and Kayla share a reality; Vicki lives in another one. Tanya and Kayla are friends; Mae and Kayla
+    // are on good terms; Mae knows of Tanya, but Tanya doesn't know Mae.
     private static bool World(string a, string b) => a != "vicki" && b != "vicki" || a == b;
 
-    private static bool Know(string owner, string viewer) => owner != viewer && World(owner, viewer);
+    private static int Score(string from, string to) => (from, to) switch
+    {
+        ("tanya", "kayla") or ("kayla", "tanya") => 6,
+        ("mae", "kayla") or ("kayla", "mae") => 2,
+        ("vicki", "tanya") or ("tanya", "vicki") => 8,
+        ("mae", "tanya") => 4,
+        _ => 0
+    };
 
     [Fact]
-    public void A_post_with_you_in_it_is_only_seen_by_the_poster_and_the_people_in_it()
+    public void Your_post_is_only_seen_by_who_you_post_it_for()
     {
         var yours = new FeedPost { By = Feed.You, Name = "Ru", At = Now, Tags = { "tanya" } };
-        Assert.True(Feed.MaySee(yours, "tanya", Know, World));
-        Assert.False(Feed.MaySee(yours, "mae", Know, World));
-        Assert.True(Feed.MaySee(yours, Feed.You, Know, World));
-
-        var hers = new FeedPost { By = "tanya", Name = "Tanya", At = Now, Tags = { Feed.You } };
-        Assert.True(Feed.MaySee(hers, "tanya", Know, World));
-        Assert.False(Feed.MaySee(hers, "mae", Know, World));
-        Assert.False(Feed.MaySee(hers, "kayla", Know, World));
+        Assert.True(Feed.MaySee(yours, "tanya", Score, World));
+        Assert.False(Feed.MaySee(yours, "kayla", Score, World));
+        Assert.False(Feed.MaySee(yours, "mae", Score, World));
+        Assert.True(Feed.MaySee(yours, Feed.You, Score, World));
     }
 
     [Fact]
-    public void Their_own_posts_reach_friends_in_their_reality_only()
+    public void Their_post_with_you_reaches_their_friends_and_nobody_outside_the_circle()
+    {
+        var hers = new FeedPost { By = "tanya", Name = "Tanya", At = Now, Tags = { Feed.You } };
+        Assert.True(Feed.MaySee(hers, "tanya", Score, World));
+        Assert.True(Feed.MaySee(hers, "kayla", Score, World));
+        Assert.False(Feed.MaySee(hers, "mae", Score, World));
+        Assert.False(Feed.MaySee(hers, "vicki", Score, World));
+        var maes = new FeedPost { By = "mae", Name = "Mae", At = Now, Tags = { Feed.You } };
+        Assert.False(Feed.MaySee(maes, "kayla", Score, World));
+        var withKayla = new FeedPost { By = "mae", Name = "Mae", At = Now, Tags = { Feed.You, "kayla" } };
+        Assert.True(Feed.MaySee(withKayla, "kayla", Score, World));
+        Assert.False(Feed.MaySee(withKayla, "tanya", Score, World));
+    }
+
+    [Fact]
+    public void Their_own_posts_need_good_terms_both_ways_in_the_same_reality()
     {
         var solo = new FeedPost { By = "tanya", Name = "Tanya", At = Now };
-        Assert.True(Feed.MaySee(solo, "mae", Know, World));
-        Assert.False(Feed.MaySee(solo, "vicki", Know, World));
+        Assert.False(Feed.MaySee(solo, "mae", Score, World));
+        Assert.True(Feed.MaySee(solo, "kayla", Score, World));
+        Assert.False(Feed.MaySee(solo, "vicki", Score, World));
+        var maes = new FeedPost { By = "mae", Name = "Mae", At = Now };
+        Assert.True(Feed.MaySee(maes, "kayla", Score, World));
+        Assert.False(Feed.MaySee(maes, "tanya", Score, World));
         var withKayla = new FeedPost { By = "tanya", Name = "Tanya", At = Now, Tags = { "kayla" } };
-        Assert.True(Feed.MaySee(withKayla, "kayla", Know, World));
-        Assert.True(Feed.MaySee(withKayla, "mae", Know, World));
+        Assert.True(Feed.MaySee(withKayla, "kayla", Score, World));
+        Assert.False(Feed.MaySee(withKayla, "mae", Score, World));
     }
 
     [Fact]
@@ -59,8 +82,8 @@ public sealed class FeedTests
     {
         var hers = new FeedPost { By = "tanya", Name = "Tanya", At = Now.AddHours(-5), Path = "a.png" };
         hers.LookedAt["tanya"] = Now.AddHours(-5);
-        var maes = new FeedPost { By = "mae", Name = "Mae", At = Now.AddHours(-1), Path = "b.png" };
-        IReadOnlyList<FeedPost> feed = Feed.Visible(new[] { hers, maes }, "tanya", Know, World);
+        var maes = new FeedPost { By = "kayla", Name = "Kayla", At = Now.AddHours(-1), Path = "b.png" };
+        IReadOnlyList<FeedPost> feed = Feed.Visible(new[] { hers, maes }, "tanya", Score, World);
         Assert.Equal(Feed.Chance, Feed.ChanceFor(feed, "tanya", Now));
         hers.Comments.Add(new PhotoComment { Id = "k1", By = "kayla", Name = "Kayla", Text = "Where is this?", At = Now.AddHours(-2) });
         Assert.True(Feed.Calls(hers, "tanya"));

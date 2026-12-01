@@ -44,7 +44,7 @@ public partial class MainWindow
 	private object FeedPostForPhone(FeedPost p, List<(string Id, string Name)> names)
 	{
 		string NameOf(string id) => id == Feed.You ? "You" : names.FirstOrDefault(((string Id, string Name) n) => n.Id == id).Name ?? "";
-		List<string> audience = names.Where(((string Id, string Name) n) => n.Id != p.By && Feed.MaySee(p, n.Id, MayKnow, SameWorld)).Select(((string Id, string Name) n) => n.Name).ToList();
+		List<string> audience = names.Where(((string Id, string Name) n) => n.Id != p.By && Feed.MaySee(p, n.Id, FeedScore, SameWorld)).Select(((string Id, string Name) n) => n.Name).ToList();
 		return new
 		{
 			id = p.Id,

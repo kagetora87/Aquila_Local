@@ -44,6 +44,19 @@ public partial class MainWindow
 		}
 	}
 
+	/// <summary>How one companion feels about another (-10 to 10; 0 if they don't know each other).</summary>
+	private int FeedScore(string from, string to)
+	{
+		try
+		{
+			return Relationships.ScoreOf(from, to);
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException || ex is PersonaConfigException)
+		{
+			return 0;
+		}
+	}
+
 	/// <summary>The posts a companion may see.</summary>
 	private List<FeedPost> FeedFor(string viewer)
 	{
@@ -54,7 +67,7 @@ public partial class MainWindow
 		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException)
 		{
 		}
-		return Feed.Visible(FeedShelf.All(), viewer, MayKnow, SameWorld);
+		return Feed.Visible(FeedShelf.All(), viewer, FeedScore, SameWorld);
 	}
 
 	/// <summary>The companions named in who she was with on an outing.</summary>

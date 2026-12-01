@@ -96,11 +96,20 @@ public partial class MainWindow
 		Button albumsToggle = Ui.Button(Ui.IconLabel("\uE8B9", "Albums"), mediaAlbums ? "Btn.Primary" : "Btn.Secondary", delegate
 		{
 			mediaAlbums = !mediaAlbums;
+			mediaFeed = false;
 			ShowScreen(Screens.Media);
 		});
 		albumsToggle.Margin = new Thickness(10, 0, 0, 0);
 		bar.Children.Add(albumsToggle);
-		if (mediaAlbums)
+		Button feedToggle = Ui.Button(Ui.IconLabel("\uE91B", "Feed"), mediaFeed ? "Btn.Primary" : "Btn.Secondary", delegate
+		{
+			mediaFeed = !mediaFeed;
+			mediaAlbums = false;
+			ShowScreen(Screens.Media);
+		});
+		feedToggle.Margin = new Thickness(10, 0, 0, 0);
+		bar.Children.Add(feedToggle);
+		if (mediaAlbums || mediaFeed)
 		{
 			who.IsEnabled = false;
 			favorites.IsEnabled = false;
@@ -108,6 +117,11 @@ public partial class MainWindow
 		}
 		DockPanel.SetDock(bar, Dock.Top);
 		page.Children.Add(bar);
+		if (mediaFeed)
+		{
+			page.Children.Add(new ScrollViewer { Content = FeedView(), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+			return page;
+		}
 		if (mediaAlbums)
 		{
 			page.Children.Add(new ScrollViewer { Content = AlbumsView(people), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });

@@ -63,10 +63,12 @@ public sealed class FeedPost
 /// The feed: like a photo app. Companions post photos from their own days (from outings, with a caption they write);
 /// you post from your phone. Who sees what:
 /// <list type="bullet">
-/// <item>A post with you in it (yours, or theirs with you tagged) is only ever seen by the poster and the people in it,
-/// so a companion never sees you with someone else.</item>
-/// <item>A companion's post without you is seen by companions close to them (a relationship, same reality), and only
-/// if everyone tagged in it lives in the viewer's reality too.</item>
+/// <item>Your post is only ever seen by the companions you post it for.</item>
+/// <item>Their post with you in it is seen by the people in it and by the poster's friends: companions who like each
+/// other both ways (see <see cref="FriendsAbove"/>) and share a reality. Nobody outside that circle sees you with them.</item>
+/// <item>Their post without you is seen by companions on good terms with them both ways (see
+/// <see cref="GoodTermsAbove"/>), in the same reality. Knowing of someone isn't enough: it has to be mutual.</item>
+/// <item>Either way, only if everyone tagged lives in the viewer's reality too.</item>
 /// <item>What you say or react under someone else's post (and their answers to it) is between you and the poster.</item>
 /// </list>
 /// Companions scroll it now and then, see the pictures, and react, comment and answer comments; they know who else
@@ -94,24 +96,33 @@ public static class Feed
     /// <summary>Posts older than this aren't news any more (they still see them on their own profile).</summary>
     public static readonly TimeSpan Fresh = TimeSpan.FromDays(10);
 
+    /// <summary>Friends: each feels at least this about the other ("likes" or warmer, on the -10 to 10 scale).</summary>
+    public const int FriendsAbove = 3;
+
+    /// <summary>On good terms: each feels at least this about the other ("warm toward" or warmer).</summary>
+    public const int GoodTermsAbove = 1;
+
+    /// <summary>Whether a and b feel at least <paramref name="above"/> about each other, both ways.</summary>
+    public static bool Mutual(Func<string, string, int> score, string a, string b, int above) => a == b || (score(a, b) >= above && score(b, a) >= above);
+
     /// <summary>Whether <paramref name="viewer"/> may see the post at all (see the class summary).</summary>
-    /// <param name="mayKnow">(owner, viewer): a relationship between them and the same reality.</param>
+    /// <param name="score">(from, to): how from feels about to, -10 to 10 (0 if they don't know each other).</param>
     /// <param name="sameWorld">(a, b): both live in the same reality.</param>
-    public static bool MaySee(FeedPost post, string viewer, Func<string, string, bool> mayKnow, Func<string, string, bool> sameWorld)
+    public static bool MaySee(FeedPost post, string viewer, Func<string, string, int> score, Func<string, string, bool> sameWorld)
     {
         if (viewer == You || post.By == viewer || post.Tags.Contains(viewer))
         {
             return true;
         }
-        if (post.WithYou)
+        if (post.ByYou || !sameWorld(post.By, viewer) || !post.Tags.All(t => t == You || sameWorld(t, viewer)))
         {
             return false;
         }
-        return mayKnow(post.By, viewer) && post.Tags.All(t => t == viewer || sameWorld(t, viewer));
+        return Mutual(score, post.By, viewer, post.WithYou ? FriendsAbove : GoodTermsAbove);
     }
 
-    public static List<FeedPost> Visible(IEnumerable<FeedPost> posts, string viewer, Func<string, string, bool> mayKnow, Func<string, string, bool> sameWorld) =>
-        posts.Where(p => MaySee(p, viewer, mayKnow, sameWorld)).OrderByDescending(p => p.At).ToList();
+    public static List<FeedPost> Visible(IEnumerable<FeedPost> posts, string viewer, Func<string, string, int> score, Func<string, string, bool> sameWorld) =>
+        posts.Where(p => MaySee(p, viewer, score, sameWorld)).OrderByDescending(p => p.At).ToList();
 
     /// <summary>
     /// Whether the viewer sees what you said there: on posts with you in it, and on the poster's own post; on anyone
