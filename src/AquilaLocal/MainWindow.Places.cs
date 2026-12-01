@@ -104,6 +104,7 @@ public partial class MainWindow
 		{
 			return;
 		}
+		ShowWeatherAndClock();
 		if (current == null || !current.IsCompanion || current.PersonaId.Length == 0 || companion == null)
 		{
 			PlaceSection.Visibility = Visibility.Collapsed;
@@ -281,6 +282,10 @@ public partial class MainWindow
 			PlaceDecision decision = PlacePrompt.Parse(answer, candidates) ?? throw new InvalidOperationException("The model's answer about the place couldn't be read: " + Squeeze(answer, 200));
 			ApplyHomeChange(decision, people, ask, now);
 			place = decision.MatchId.Length > 0 ? PlacesAlbum.Get(decision.MatchId) : null;
+			if (place != null && place.City.Length == 0 && decision.City.Length > 0)
+			{
+				place.City = decision.City;
+			}
 			if (place == null)
 			{
 				(string Id, string Name, string Home) owner = people.FirstOrDefault(((string Id, string Name, string Home) p) => p.Name.Equals(decision.Whose, StringComparison.OrdinalIgnoreCase));
@@ -290,6 +295,7 @@ public partial class MainWindow
 					Building = decision.Building,
 					Whose = decision.Whose,
 					Scene = decision.Scene,
+					City = decision.City,
 					Made = now,
 					HomeWas = owner.Id != null ? HomeOf(owner.Id) : ""
 				};
@@ -389,11 +395,12 @@ public partial class MainWindow
 	private string WhoIsThere(PlaceAsk ask, List<(string Id, string Name, string Home)> people)
 	{
 		string userName = UserNameForCompanions();
-		List<string> names = people.Select(((string Id, string Name, string Home) p) => p.Name).ToList();
+		List<string> names = people.Select(((string Id, string Name, string Home) p) => p.Name + (CityOf(p.Id) is string town && town.Length > 0 ? " (lives in " + town + ")" : "")).ToList();
 		if (ask.FromChat)
 		{
 			names.Insert(0, userName + " (the user)");
-			return string.Join(", ", names) + ". The place was written in " + NameOf(ask.Scope) + "'s chat with " + userName + ": \"my\" there can mean either of them, so tell from what's happening.";
+			string storyTown = chats.FirstOrDefault((ChatSession c) => c.Id == ask.ChatId)?.Town.Trim() ?? "";
+			return string.Join(", ", names) + (storyTown.Length > 0 ? ". The story is in " + storyTown : "") + ". The place was written in " + NameOf(ask.Scope) + "'s chat with " + userName + ": \"my\" there can mean either of them, so tell from what's happening.";
 		}
 		return string.Join(", ", names) + ". This is " + ask.Name + "'s own day, away from " + userName + ".";
 	}
@@ -446,6 +453,18 @@ public partial class MainWindow
 			return string.Join("\n", book.Places.OrderByDescending((LifePlace p) => p.LastVisit).Take(8).Select((LifePlace p) => "- " + p.Name + (p.What.Length > 0 ? ": " + p.What : "")));
 		}
 		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException || ex is PersonaConfigException)
+		{
+			return "";
+		}
+	}
+
+	private string CityOf(string personaId)
+	{
+		try
+		{
+			return companion.Registry.LoadConfig(personaId).City.Trim();
+		}
+		catch (Exception ex) when (ex is PersonaConfigException || ex is IOException || ex is UnauthorizedAccessException)
 		{
 			return "";
 		}
@@ -650,7 +669,7 @@ public sealed class PlacesWindow : AquilaWindow
 		List<string> wordings = p.Wordings.Select(PlaceBook.Unscoped).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 		tile.Children.Add(new TextBlock
 		{
-			Text = (p.Whose.Length > 0 ? p.Whose + "'s · " : "") + (p.Yours ? "your picture" : "drawn " + p.Made.ToLocalTime().ToString("d MMM", CultureInfo.InvariantCulture)) + (wordings.Count > 1 ? " · written " + wordings.Count + " ways" : ""),
+			Text = (p.Whose.Length > 0 ? p.Whose + "'s · " : "") + (p.City.Length > 0 ? p.City.Split(',')[0].Trim() + " · " : "") + (p.Yours ? "your picture" : "drawn " + p.Made.ToLocalTime().ToString("d MMM", CultureInfo.InvariantCulture)) + (wordings.Count > 1 ? " · written " + wordings.Count + " ways" : ""),
 			FontSize = 12,
 			Foreground = Ui.Brush("Text.Secondary"),
 			TextTrimming = TextTrimming.CharacterEllipsis,
@@ -658,7 +677,7 @@ public sealed class PlacesWindow : AquilaWindow
 			ToolTip = wordings.Count > 0 ? "The story has called it: " + string.Join("; ", wordings) : null
 		});
 		WrapPanel actions = new WrapPanel();
-		actions.Children.Add(Small("Rename", delegate { Rename(p); }));
+		actions.Children.Add(Small("Rename / town", delegate { Rename(p); }));
 		actions.Children.Add(Small("Draw again", async delegate { await Redraw(p); }));
 		actions.Children.Add(Small("Your picture…", delegate { UseYours(p); }));
 		actions.Children.Add(Small("Remove", delegate { Remove(p); }));
@@ -697,15 +716,21 @@ public sealed class PlacesWindow : AquilaWindow
 
 	private void Rename(Place p)
 	{
-		AquilaWindow dialog = new AquilaWindow { Title = "Aquila · Rename place", Width = 520, Height = 300, ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = this, CloseOnEscape = true };
+		AquilaWindow dialog = new AquilaWindow { Title = "Aquila · Rename place", Width = 520, Height = 400, ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = this, CloseOnEscape = true };
 		TextBox name = new TextBox { Text = p.Name, MaxLength = 90 };
 		Button save = Ui.Button("Save", "Btn.Primary", delegate { dialog.DialogResult = true; });
 		save.IsDefault = true;
 		Button cancel = Ui.Button("Cancel", "Btn.Secondary", delegate { dialog.Close(); });
-		dialog.Content = Ui.DialogScaffold("Rename place", "", Ui.Field("Name", name, "Only the name changes; the story's own wordings still lead here.", 0), null, cancel, save);
+		TextBox town = new TextBox { Text = p.City, MaxLength = 100 };
+		Ui.SetPlaceholder(town, "For example: Seattle, Washington, USA");
+		StackPanel fields = new StackPanel();
+		fields.Children.Add(Ui.Field("Name", name, "Only the name changes; the story's own wordings still lead here.", 0));
+		fields.Children.Add(Ui.Field("Town", town, "For the real weather and local time there. Empty: the town the companion lives in."));
+		dialog.Content = Ui.DialogScaffold("Rename place", "", fields, null, cancel, save);
 		if (dialog.ShowDialog() == true && name.Text.Trim().Length > 0)
 		{
 			p.Name = name.Text.Trim();
+			p.City = town.Text.Trim();
 			Save(p);
 		}
 	}

@@ -1048,6 +1048,7 @@ public partial class MainWindow
 			mood = entry.Self ? null : MoodOf(id),
 			now = entry.Self ? "" : DoingNow(id),
 			place = entry.Self ? null : PhonePlace(id, null),
+			weather = entry.Self ? null : PhoneWeather(id),
 			today,
 			life,
 			days,

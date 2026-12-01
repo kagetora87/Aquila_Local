@@ -23,6 +23,9 @@ public sealed class Place
     /// <summary>Whose it is in words ("Mae", "Ru", or "" for a public place).</summary>
     public string Whose { get; set; } = "";
 
+    /// <summary>The town it's in ("Seattle, Washington, USA"), for its real weather and local time; "" if unknown.</summary>
+    public string City { get; set; } = "";
+
     /// <summary>What the picture shows, as it was described for drawing.</summary>
     public string Scene { get; set; } = "";
 
@@ -44,7 +47,7 @@ public sealed class Place
 }
 
 /// <summary>What the side model decided about a new wording of a place.</summary>
-public sealed record PlaceDecision(string MatchId, string Name, string Building, string Whose, string Scene, string HomeOf = "", string HomeNow = "");
+public sealed record PlaceDecision(string MatchId, string Name, string Building, string Whose, string Scene, string HomeOf = "", string HomeNow = "", string City = "");
 
 /// <summary>
 /// The Places album: Data\locations\places.json plus the pictures beside it. Nothing here is ever deleted on its own;
@@ -311,6 +314,7 @@ public static class PlacePrompt
         "\"building\": \"the home, building or area it's part of, under 6 words, or empty\", \"whose\": \"whose place it is (a first name), or empty for a public place\", " +
         "\"scene\": \"only for a new place: what a picture of it shows, under 70 words: the space, furniture and objects, materials, colours, light and mood, true to what the story has said about it, " +
         "and with NO people, bodies or figures in it at all\", " +
+        "\"city\": \"the real town or city it's in, with state or region and country, like 'Seattle, Washington, USA', from the story or where they live; empty if there's no way to tell\", " +
         "\"home_of\": \"a first name from Homes on record, or empty\", \"home_now\": \"what that person's home is like now, under 25 words, or empty\"}. " +
         "A home on record decides what that person's home looks like: a new picture of a room in their home must fit it. Fill home_of and home_now ONLY when the story clearly shows " +
         "the person has really moved, or their home has truly changed for good (renovated, burned down, a new place), or their home isn't on record yet and the story clearly shows what it's like. " +
@@ -392,7 +396,7 @@ public static class PlacePrompt
         {
             return null;
         }
-        return new PlaceDecision(match, name, ModelJson.Str(r, "building", 60), ModelJson.Str(r, "whose", 40), scene, ModelJson.Str(r, "home_of", 40), ModelJson.Str(r, "home_now", 200));
+        return new PlaceDecision(match, name, ModelJson.Str(r, "building", 60), ModelJson.Str(r, "whose", 40), scene, ModelJson.Str(r, "home_of", 40), ModelJson.Str(r, "home_now", 200), ModelJson.Str(r, "city", 100));
     }
 
     /// <summary>The words for the picture model: the place on its own, drawn in the app's picture style, with nobody there.</summary>

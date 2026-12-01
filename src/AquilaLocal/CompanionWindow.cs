@@ -623,6 +623,11 @@ public sealed class CompanionWindow : AquilaWindow
 		voiceNote.TextWrapping = TextWrapping.Wrap;
 		panel.Children.Add(voiceNote);
 
+		panel.Children.Add(Label(W("The town {s} lives in (city, state or region, country)")));
+		TextBox town = new TextBox { Text = config.City, MaxLength = PersonaConfig.MaxCityChars, Width = 320, HorizontalAlignment = HorizontalAlignment.Left, ToolTip = W("A real place, like Seattle, Washington, USA. Used for the real weather and local time where {s} is, shown under the avatar and told to {o}.") };
+		Ui.SetPlaceholder(town, "For example: Seattle, Washington, USA");
+		panel.Children.Add(town);
+
 		panel.Children.Add(Label(W("{P} home (what it's like)")));
 		TextBox home = Multiline(config.Home, 50);
 		home.MaxLength = PersonaConfig.MaxHomeChars;
@@ -754,6 +759,7 @@ public sealed class CompanionWindow : AquilaWindow
 					throw new PersonaConfigException("\u201C" + favourite.Text.Trim() + "\u201D isn't a colour Aquila knows. Use a name like teal or a code like #4FC3F7.");
 				}
 				edited.FavoriteColor = favourite.Text.Trim();
+				edited.City = town.Text.Trim();
 				string homeText = home.Text.Trim();
 				if (homeText != edited.Home)
 				{

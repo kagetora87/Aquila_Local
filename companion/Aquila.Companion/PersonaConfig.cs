@@ -291,6 +291,11 @@ public sealed class PersonaConfig
 
     public const int MaxHomeChars = 300;
 
+    /// <summary>The real town they live in, with state or region and country ("Seattle, Washington, USA"): for the weather and local time where they are.</summary>
+    public string City { get; set; } = "";
+
+    public const int MaxCityChars = 100;
+
     /// <summary>
     /// How hard the engine steers her away from repeating her own wording: "off", "light" (the default) or "strong".
     /// Only sampling changes, so her prompt (and the model's cache of it) stays the same.
@@ -369,6 +374,10 @@ public sealed class PersonaConfig
         if (Gender != Genders.Female && Gender != Genders.Male)
         {
             throw new PersonaConfigException($"{Name}'s gender must be \"{Genders.Female}\" or \"{Genders.Male}\".");
+        }
+        if (City.Length > MaxCityChars)
+        {
+            throw new PersonaConfigException($"{Name}'s town is {City.Length} characters; keep it under {MaxCityChars}.");
         }
         if (Home.Length > MaxHomeChars)
         {

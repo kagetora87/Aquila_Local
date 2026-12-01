@@ -548,6 +548,16 @@ public partial class MainWindow
 		return chats.Where((ChatSession c) => c.PersonaId == personaId && c.Location.Length > 0).OrderByDescending((ChatSession c) => c.Updated).FirstOrDefault()?.Location ?? "";
 	}
 
+	/// <summary>The town the last chat with her was in (set by you or by her), so a new chat starts there too.</summary>
+	private string LastTown(string personaId)
+	{
+		if (personaId.Length == 0)
+		{
+			return "";
+		}
+		return chats.Where((ChatSession c) => c.PersonaId == personaId && c.Location.Length > 0).OrderByDescending((ChatSession c) => c.Updated).FirstOrDefault()?.Town ?? "";
+	}
+
 	private void Location_Click(object sender, RoutedEventArgs e)
 	{
 		if (current == null || !current.IsCompanion)

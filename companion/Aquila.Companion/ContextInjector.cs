@@ -236,6 +236,10 @@ public static class ContextInjector
         {
             sb.Append("Your home (where you live, unless the story shows you've moved): ").Append(config.Home.Trim()).Append("\n\n");
         }
+        if (config.City.Trim().Length > 0)
+        {
+            sb.Append("The town you live in: ").Append(config.City.Trim()).Append(". Each message tells you the real date and time, and the real weather where you are when it's known.\n\n");
+        }
         sb.Append(ReactionGuidance).Append('\n');
         sb.Append(ThoughtMarkup.Guidance(config.Name)).Append('\n');
         sb.Append(ConversationBalance.Guidance).Append('\n');

@@ -504,6 +504,37 @@ async function peopleView(token) {
   every(15000, () => draw().catch(() => {}));
 }
 
+// A weather-app style card with a little drawn picture of the weather.
+const SKY = { clear: ['#3D8FE0', '#7EC2F5'], partly: ['#4A8FD6', '#9CC5EA'], fog: ['#7D8B99', '#AEB9C4'], drizzle: ['#4D6178', '#7C91A8'], rain: ['#4D6178', '#7C91A8'], snow: ['#7F9DBE', '#C3D5E8'], storm: ['#33394A', '#5B6478'], cloudy: ['#6C7D92', '#9EADBF'] };
+function weatherSvg(kind, day) {
+  const cloud = (dx, dy, s, dark) => `<g transform="translate(${dx} ${dy}) translate(32 32) scale(${s}) translate(-32 -32)" fill="url(#${dark ? 'cd' : 'cw'})"><circle cx="20" cy="34" r="10"/><circle cx="31" cy="27" r="13"/><circle cx="44" cy="33" r="10"/><rect x="16" y="32" width="32" height="12" rx="6"/></g>`;
+  const sun = (cx, cy, r) => [0, 1, 2, 3, 4, 5, 6, 7].map(i => { const a = i * Math.PI / 4; return `<line x1="${cx + Math.cos(a) * (r + 3.5)}" y1="${cy + Math.sin(a) * (r + 3.5)}" x2="${cx + Math.cos(a) * (r + 8.5)}" y2="${cy + Math.sin(a) * (r + 8.5)}" stroke="#FFC43D" stroke-width="3" stroke-linecap="round"/>`; }).join('') + `<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#sn)"/>`;
+  const moon = (cx, cy, r) => `<mask id="mm"><rect width="64" height="64" fill="#fff"/><circle cx="${cx + r * 0.55}" cy="${cy - r * 0.35}" r="${r * 0.85}" fill="#000"/></mask><circle cx="${cx}" cy="${cy}" r="${r}" fill="#F7E7A6" mask="url(#mm)"/>`;
+  let body = '';
+  if (kind === 'clear') body = day ? sun(32, 32, 13) : moon(32, 30, 15);
+  else if (kind === 'partly') body = (day ? sun(23, 22, 10) : moon(23, 21, 11)) + cloud(8, 8, 1, false);
+  else if (kind === 'fog') body = cloud(0, -4, 1, false) + [0, 1, 2].map(i => `<line x1="${14 + i * 3}" y1="${46 + i * 6}" x2="${50 - i * 3}" y2="${46 + i * 6}" stroke="#E3EAF0" stroke-width="3" stroke-linecap="round"/>`).join('');
+  else if (kind === 'drizzle') body = cloud(0, -6, 1, false) + [[22, 46], [32, 50], [42, 46], [27, 56], [37, 58]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.2" fill="#6EC6FF"/>`).join('');
+  else if (kind === 'rain') body = cloud(0, -6, 1, false) + [22, 32, 42].map(x => `<path transform="translate(${x} 46) rotate(18)" d="M0 0C1 3 4 6 4 9A4 4 0 1 1-4 9C-4 6-1 3 0 0Z" fill="url(#rd)"/>`).join('');
+  else if (kind === 'snow') body = cloud(0, -6, 1, false) + [[22, 47], [32, 52], [42, 47], [27, 58], [37, 59]].map(([x, y]) => [0, 1, 2].map(i => { const a = i * Math.PI / 3; return `<line x1="${x - Math.cos(a) * 3.5}" y1="${y - Math.sin(a) * 3.5}" x2="${x + Math.cos(a) * 3.5}" y2="${y + Math.sin(a) * 3.5}" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>`; }).join('')).join('');
+  else if (kind === 'storm') body = cloud(0, -6, 1, true) + `<polygon points="33,38 25,51 31,51 27,62 40,46 33,46 37,38" fill="url(#bt)" stroke="#E89A00" stroke-width=".8" stroke-linejoin="round"/>`;
+  else body = cloud(10, -8, 0.8, true) + cloud(-2, 4, 1, false);
+  return `<svg viewBox="0 0 64 64" width="72" height="72" aria-hidden="true"><defs>
+    <linearGradient id="cw" gradientUnits="userSpaceOnUse" x1="0" y1="14" x2="0" y2="44"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#DCE5EE"/></linearGradient>
+    <linearGradient id="cd" gradientUnits="userSpaceOnUse" x1="0" y1="14" x2="0" y2="44"><stop offset="0" stop-color="#B7C1CC"/><stop offset="1" stop-color="#7D8894"/></linearGradient>
+    <radialGradient id="sn" cx=".35" cy=".35" r=".75"><stop offset="0" stop-color="#FFF2A8"/><stop offset="1" stop-color="#FFB300"/></radialGradient>
+    <linearGradient id="rd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8FD8FF"/><stop offset="1" stop-color="#2F9BE8"/></linearGradient>
+    <linearGradient id="bt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE680"/><stop offset="1" stop-color="#FFB300"/></linearGradient>
+  </defs>${body}</svg>`;
+}
+function weatherCard(w) {
+  const sky = w.day ? (SKY[w.kind] || SKY.cloudy) : (w.kind === 'clear' || w.kind === 'partly' ? ['#1B2A4E', '#3A4C7E'] : w.kind === 'storm' ? ['#1E2229', '#3B4250'] : ['#252C3D', '#46506A']);
+  return `<div class="wx" style="background:linear-gradient(135deg, ${sky[0]}, ${sky[1]})">
+    <div class="wx-top"><div class="wx-left"><div class="wx-town">${esc(w.town)}${w.localTime ? ' · ' + esc(w.localTime) : ''}</div><div class="wx-temp">${esc(w.temp)}</div><div class="wx-words">${esc(w.words)}</div></div>
+    <div class="wx-right">${weatherSvg(w.kind, w.day)}<div class="wx-hl">H ${esc(w.high)} &nbsp; L ${esc(w.low)}</div></div></div>
+    <div class="wx-foot"><span>Feels ${esc(w.feels)} · Wind ${esc(w.wind)} · ${w.humidity}% humid</span><span>${esc(w.updated)}</span></div></div>`;
+}
+
 async function personView(token, id, tab) {
   setTab('people');
   const p = await api('/api/companions/' + id);
@@ -520,6 +551,7 @@ async function personView(token, id, tab) {
       ${p.now ? `<div class="muted" style="margin-top:4px">${esc(p.now)}</div>` : ''}
       ${p.today ? `<div class="small" style="margin-top:8px">${esc(p.today)}</div>` : ''}
       ${p.place ? `<div class="place">${p.place.picture ? `<img src="${esc(p.place.picture)}" alt="">` : `<div class="place-wait muted small">Picturing this place…</div>`}<div class="small muted">📍 ${esc(p.place.name)}</div></div>` : ''}
+      ${p.weather ? weatherCard(p.weather) : ''}
     </div>
     <div class="btn-row">
       ${lastChat ? `<a class="btn primary" style="text-align:center;text-decoration:none" href="#/chat/${lastChat}">Message</a>` : ''}

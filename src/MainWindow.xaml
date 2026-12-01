@@ -383,6 +383,13 @@
                 <TextBlock Name="LocationChipText" Text="Where are we?" TextTrimming="CharacterEllipsis" MaxWidth="300" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
+            <!-- Which real town the story is in (for the weather and local time) -->
+            <Button Name="TownChip" Style="{StaticResource Btn.HeaderChip}" Margin="0,6,0,0" HorizontalAlignment="Center" Visibility="Collapsed" Click="Town_Click" ToolTip="Which real town the story is in: used for the real weather and local time. Click to change it; she can move it too.">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="&#xE909;" FontFamily="{StaticResource Font.Icon}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <TextBlock Name="TownChipText" Text="Which town?" TextTrimming="CharacterEllipsis" MaxWidth="300" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
             <!-- What she's wearing right now (her wardrobe diary's latest entry) -->
             <Button Name="OutfitChip" Style="{StaticResource Btn.HeaderChip}" Margin="0,6,0,0" HorizontalAlignment="Center" Visibility="Collapsed" Click="Outfit_Click">
               <StackPanel Orientation="Horizontal">
@@ -410,6 +417,9 @@
               </StackPanel>
             </Button>
           </StackPanel>
+          <!-- The real weather where she is, and today's date and time -->
+          <ContentControl Name="WeatherSlot" Margin="0,12,0,0" />
+          <TextBlock Name="ClockLine" Style="{StaticResource Type.Caption}" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,10,0,4" ToolTip="Today's date and time. Companions are told the real date and time with every message." />
         </StackPanel>
       </ScrollViewer>
     </Border>
