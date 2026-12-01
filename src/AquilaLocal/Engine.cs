@@ -109,6 +109,11 @@ public sealed class Engine : IDisposable
 
 	private const string ParkedSlotFile = "parked-conversation.bin";
 
+	/// <summary>The chat's working memory, saved when Aquila closes and loaded back on the next start.</summary>
+	private const string ResumeSlotFile = "resume-conversation.bin";
+
+	private const string ResumeInfoFile = "resume-conversation.json";
+
 	private readonly object logLock = new object();
 
 	private readonly Queue<string> tail = new Queue<string>();
@@ -568,6 +573,7 @@ public sealed class Engine : IDisposable
 							fingerprint = next;
 							PooledWith = pool;
 							LoadedModelPath = modelPath;
+							await RestoreFromLastTimeAsync(next, token);
 							this.Status?.Invoke(pool.Count > 0 ? "Model ready, shared with " + string.Join(" and ", pool.Select((AquilaLocal.Companion.Helpers.PoolMember m) => m.Name)) : "Model ready");
 							return;
 						}
@@ -773,6 +779,70 @@ public sealed class Engine : IDisposable
 		}
 		Stop();
 		return saved;
+	}
+
+	/// <summary>
+	/// When Aquila closes: saves the conversation's working memory so the next start doesn't re-read the whole chat
+	/// before the first reply. Kept only for the same model and settings; anything else and it's simply not used.
+	/// </summary>
+	public async Task SaveForNextStartAsync(CancellationToken token)
+	{
+		if (!Ready)
+		{
+			return;
+		}
+		string file = Path.Combine(slotFolder, ResumeSlotFile);
+		string info = Path.Combine(slotFolder, ResumeInfoFile);
+		try
+		{
+			Directory.CreateDirectory(slotFolder);
+			File.Delete(info);
+			File.Delete(file);
+			using HttpResponseMessage response = await PostAsync("slots/0?action=save", new JsonObject { ["filename"] = ResumeSlotFile }, stream: false, token);
+			if (response.IsSuccessStatusCode && File.Exists(file))
+			{
+				File.WriteAllText(info, new JsonObject { ["fingerprint"] = fingerprint, ["saved"] = DateTimeOffset.Now.ToString("o") }.ToJsonString());
+			}
+		}
+		catch (Exception ex) when (ex is IOException || ex is HttpRequestException || ex is UnauthorizedAccessException || ex is OperationCanceledException)
+		{
+			Log("[aquila] couldn't save the chat for next start: " + ex.Message);
+		}
+	}
+
+	private async Task RestoreFromLastTimeAsync(string next, CancellationToken token)
+	{
+		string file = Path.Combine(slotFolder, ResumeSlotFile);
+		string info = Path.Combine(slotFolder, ResumeInfoFile);
+		try
+		{
+			if (!File.Exists(file) || !File.Exists(info))
+			{
+				return;
+			}
+			string? saved = JsonNode.Parse(File.ReadAllText(info))?["fingerprint"]?.GetValue<string>();
+			if (saved != next)
+			{
+				return;
+			}
+			this.Status?.Invoke("Picking up the chat where you left off…");
+			using HttpResponseMessage response = await PostAsync("slots/0?action=restore", new JsonObject { ["filename"] = ResumeSlotFile }, stream: false, token);
+		}
+		catch (Exception ex) when (ex is IOException || ex is HttpRequestException || ex is UnauthorizedAccessException || ex is System.Text.Json.JsonException || ex is InvalidOperationException)
+		{
+			Log("[aquila] couldn't restore the chat from last time (it will be re-read): " + ex.Message);
+		}
+		finally
+		{
+			try
+			{
+				File.Delete(info);
+				File.Delete(file);
+			}
+			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+			{
+			}
+		}
 	}
 
 	/// <summary>Loads the model again after a pause and restores the conversation's working memory if it was saved.</summary>

@@ -3593,6 +3593,11 @@ public partial class MainWindow : AquilaWindow
 			StopLiving();
 			monitorCancellation.Cancel();
 			renderTimer.Stop();
+			using (CancellationTokenSource saveDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(30.0)))
+			{
+				// So the next start doesn't re-read the whole chat before the first reply.
+				await engine.SaveForNextStartAsync(saveDeadline.Token);
+			}
 			await StopHelpersAsync();
 			engine.Dispose();
 			semantic.Dispose();
