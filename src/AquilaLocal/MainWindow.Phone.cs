@@ -264,6 +264,7 @@ public partial class MainWindow
 			return await OnUi(() => PhoneSettings(body));
 		});
 		app.MapGet("/api/notify", (long? since) => OnUi(() => Ok(PhoneNotify(since ?? 0))));
+		MapPhoneFeed(app);
 	}
 
 	// ---------------- Files ----------------
@@ -1406,6 +1407,7 @@ public partial class MainWindow
 		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException || ex is PersonaConfigException)
 		{
 		}
+		FeedNotify(items, since);
 		return new { now = now.ToUnixTimeMilliseconds(), items = items.Take(20).ToList() };
 	}
 }

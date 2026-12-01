@@ -283,14 +283,23 @@ public partial class MainWindow
 				Lookups = outing.Lookups,
 				Note = (Outcomes.Words(outing.Outcome) + (outing.Surprise ? ", with a surprise" : "") + (outing.Consequences.Count > 0 ? ". " + string.Join("; ", outing.Consequences) : "") + ". " + outing.Note).Trim()
 			};
-			// A good or surprising outing gets a picture (one a day), painted only while you're away.
-			if (away && settings.Living.DrawDreams && result.PictureMoment.Length > 0 && (outing.Surprise || outing.Outcome is Outcomes.Good or Outcomes.Great or Outcomes.Setback)
-				&& !recent.Any((Outing o) => o.Picture.Length > 0 && OwnDays.Day(o.At) == OwnDays.Day(now)))
+			// A good or surprising outing gets a picture (one a day), painted only while you're away; a moment she'd
+			// post to her feed gets one too (a few a day).
+			int drawnToday = recent.Count((Outing o) => o.Picture.Length > 0 && OwnDays.Day(o.At) == OwnDays.Day(now));
+			bool posting = result.PostCaption.Length > 0 && drawnToday < AquilaLocal.Companion.Pictures.Feed.PerDay;
+			bool keepsake = (outing.Surprise || outing.Outcome is Outcomes.Good or Outcomes.Great or Outcomes.Setback) && drawnToday == 0;
+			if (away && settings.Living.DrawDreams && result.PictureMoment.Length > 0 && (posting || keepsake))
 			{
 				try
 				{
-					outing.Picture = await DrawOutingAsync(runtime, personaId, name, result, outing, ct);
+					List<string> with = posting ? FeedTagsFor(personaId, plan.With) : new List<string>();
+					outing.Picture = await DrawOutingAsync(runtime, personaId, name, result, outing, ct, posting, with);
 					entry.Picture = outing.Picture;
+					if (posting)
+					{
+						PostToFeed(personaId, name, outing, result.PostCaption, with, now);
+						outing.Consequences.Add("Posted it to " + Genders.Possessive(gender) + " feed");
+					}
 				}
 				catch (Exception ex) when (ex is IOException || ex is PersonaConfigException || ex is HttpRequestException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
 				{
@@ -365,8 +374,9 @@ public partial class MainWindow
 	}
 
 	/// <summary>Paints the most vivid moment of her outing, with her appearance and reference pictures.</summary>
-	private async Task<string> DrawOutingAsync(CompanionRuntime runtime, string personaId, string name, OutingResult result, Outing outing, CancellationToken ct)
+	private async Task<string> DrawOutingAsync(CompanionRuntime runtime, string personaId, string name, OutingResult result, Outing outing, CancellationToken ct, bool selfie = false, List<string>? with = null)
 	{
+		with ??= new List<string>();
 		string model = settings.Pictures.Model;
 		(bool ready, string problem) = PictureDrawer.Kit.Check(model);
 		if (!ready)
@@ -387,10 +397,12 @@ public partial class MainWindow
 			? AquilaLocal.Companion.Pictures.PictureFiles.References(companion.Folder(personaId)).Take(AquilaLocal.Companion.Pictures.PictureCommand.MaxReferences).ToList()
 			: new List<string>();
 		AquilaLocal.Companion.Pictures.PictureRequest request = new AquilaLocal.Companion.Pictures.PictureRequest(
-			"A moment from " + name + "'s own day" + (outing.Place.Length > 0 ? " at " + outing.Place : "") + ": " + result.PictureMoment
+			(selfie ? "A photo " + name + " took to post on " + Genders.Possessive(runtime.Config.Gender) + " social feed (a selfie, or one taken of " + Genders.Object(runtime.Config.Gender) + "), during " + Genders.Possessive(runtime.Config.Gender) + " own day" : "A moment from " + name + "'s own day")
+			+ (outing.Place.Length > 0 ? " at " + outing.Place : "") + ": " + result.PictureMoment
+			+ (selfie && result.PostCaption.Length > 0 ? " Caption: " + result.PostCaption + "." : "")
 			+ (result.MoodWord.Length > 0 ? " The feeling: " + result.MoodWord + "." : "") + " Realistic and true to the moment, as a photo of it would show it. The person " + name + " talks with is not there.",
 			true, "scene");
-		string prompt = await WritePicturePromptAsync(request, "", name, appearance, references.Count > 0, "during " + Genders.Possessive(runtime.Config.Gender) + " own day", ct, runtime.Config.Gender, model, null, PeopleFor(new List<string>()));
+		string prompt = await WritePicturePromptAsync(request, "", name, appearance, references.Count > 0, "during " + Genders.Possessive(runtime.Config.Gender) + " own day", ct, runtime.Config.Gender, model, null, PeopleFor(with));
 		return await DrawAsync(model, AquilaLocal.Companion.Pictures.PicturePrompt.WithReferences(prompt, references.Count), request.Size(), references, name + " day", ct);
 	}
 

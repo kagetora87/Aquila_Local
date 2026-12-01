@@ -31,7 +31,14 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -46,9 +53,14 @@ import kotlin.concurrent.thread
  * The Aquila app: pairs with Aquila on your laptop (by scanning its QR code), finds it at home or through Tailscale,
  * and shows Aquila's phone pages (served by the laptop itself, so they always match it).
  */
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     private lateinit var root: FrameLayout
+    private lateinit var lockLayer: FrameLayout
+    private var locked = false
+    private var asking = false
+    private var lastTouch = SystemClock.elapsedRealtime()
+    private val idle = Handler(Looper.getMainLooper())
     private var web: WebView? = null
     private var pairing: Pairing? = null
     private var host: String? = null
@@ -66,10 +78,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         root = FrameLayout(this).apply { setBackgroundColor(BG) }
-        setContentView(root)
+        lockLayer = FrameLayout(this).apply { setBackgroundColor(BG); visibility = View.GONE; isClickable = true }
+        setContentView(FrameLayout(this).apply {
+            addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(lockLayer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        })
+        hideFromRecents()
         pendingGo = intent?.getStringExtra("go")
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (locked) { finish(); return }
                 val w = web
                 if (w != null && w.visibility == View.VISIBLE && w.canGoBack()) w.goBack() else finish()
             }
@@ -88,6 +106,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         getSharedPreferences("aquila", Context.MODE_PRIVATE).edit().putBoolean("foreground", true).apply()
+        // Closed or away for 15 minutes or more: ask for the fingerprint or PIN again.
+        if (!locked && Lock.enabled(this) && Link.load(this) != null && System.currentTimeMillis() - Lock.lastActive(this) >= Lock.AFTER_MS) lock(true)
+        lastTouch = SystemClock.elapsedRealtime()
+        idle.removeCallbacks(idleCheck)
+        idle.postDelayed(idleCheck, 30_000)
         val p = pairing ?: return
         val h = host ?: return
         // Back to the front: still the same way to the laptop? (Wi-Fi may have changed to mobile data.)
@@ -101,10 +124,122 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        idle.removeCallbacks(idleCheck)
+        if (!locked) Lock.touch(this)
         getSharedPreferences("aquila", Context.MODE_PRIVATE).edit()
             .putBoolean("foreground", false)
             .putLong("since", System.currentTimeMillis())
             .apply()
+    }
+
+    // ---------------- Lock ----------------
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        lastTouch = SystemClock.elapsedRealtime()
+        return super.dispatchTouchEvent(ev)
+    }
+
+    /** Open but untouched for 15 minutes: lock. */
+    private val idleCheck = object : Runnable {
+        override fun run() {
+            if (!locked && Lock.enabled(this@MainActivity) && pairing != null && SystemClock.elapsedRealtime() - lastTouch >= Lock.AFTER_MS) lock(true)
+            idle.postDelayed(this, 30_000)
+        }
+    }
+
+    private fun hideFromRecents() {
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!Lock.enabled(this))
+    }
+
+    private fun authenticators() =
+        if (Build.VERSION.SDK_INT >= 30) BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        else BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+
+    /** Whether the phone's own lock (fingerprint, face, or the phone's PIN/pattern) can be used. */
+    private fun phoneLockWorks() = BiometricManager.from(this).canAuthenticate(authenticators()) == BiometricManager.BIOMETRIC_SUCCESS
+
+    private fun lock(ask: Boolean) {
+        locked = true
+        lockLayer.removeAllViews()
+        val box = column()
+        box.addView(logo())
+        box.addView(text("Aquila is locked", 22f, bold = true, top = 18))
+        val usePhone = phoneLockWorks() && !Lock.hasPin(this)
+        box.addView(text(if (usePhone) "Unlock with your fingerprint, face or the phone's PIN." else if (Lock.hasPin(this)) "Type your Aquila PIN." else "This phone has no screen lock, so Aquila uses its own PIN. Choose one (4 to 8 digits).", 15f, top = 10, color = MUTED))
+        if (usePhone) {
+            box.addView(button("Unlock", primary = true, top = 28) { askPhone() })
+        } else {
+            pinField(box, setting = !Lock.hasPin(this))
+        }
+        lockLayer.addView(box, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        lockLayer.visibility = View.VISIBLE
+        if (ask && usePhone) lockLayer.post { askPhone() }
+    }
+
+    private fun unlock() {
+        locked = false
+        asking = false
+        lockLayer.visibility = View.GONE
+        lockLayer.removeAllViews()
+        lastTouch = SystemClock.elapsedRealtime()
+        Lock.touch(this)
+    }
+
+    private fun askPhone() {
+        if (asking || !locked) return
+        asking = true
+        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = unlock()
+
+            override fun onAuthenticationError(code: Int, message: CharSequence) {
+                asking = false
+                if (code == BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL || code == BiometricPrompt.ERROR_NO_BIOMETRICS || code == BiometricPrompt.ERROR_HW_NOT_PRESENT) lock(false)
+            }
+        })
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Unlock Aquila")
+            .setSubtitle(pairing?.name ?: "")
+            .setAllowedAuthenticators(authenticators())
+            .build()
+        try { prompt.authenticate(info) } catch (e: Exception) { asking = false }
+    }
+
+    private fun pinField(box: LinearLayout, setting: Boolean) {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            setTextColor(Color.WHITE)
+            setHintTextColor(MUTED)
+            hint = if (setting) "New PIN" else "PIN"
+            gravity = Gravity.CENTER
+            textSize = 22f
+        }
+        box.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(20) })
+        val again = if (setting) EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            setTextColor(Color.WHITE)
+            setHintTextColor(MUTED)
+            hint = "The same PIN again"
+            gravity = Gravity.CENTER
+            textSize = 22f
+        }.also { box.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) }) } else null
+        box.addView(button(if (setting) "Set PIN and unlock" else "Unlock", primary = true, top = 20) {
+            val pin = input.text.toString()
+            if (setting) {
+                when {
+                    pin.length !in 4..8 -> Toast.makeText(this, "Use 4 to 8 digits.", Toast.LENGTH_LONG).show()
+                    pin != again?.text.toString() -> Toast.makeText(this, "The two PINs aren't the same.", Toast.LENGTH_LONG).show()
+                    else -> { Lock.setPin(this, pin); unlock() }
+                }
+            } else {
+                val wait = Lock.waitMs(this)
+                when {
+                    wait > 0 -> Toast.makeText(this, "Too many tries. Wait ${(wait + 999) / 1000} seconds.", Toast.LENGTH_LONG).show()
+                    Lock.checkPin(this, pin) -> unlock()
+                    else -> { input.setText(""); Toast.makeText(this, "That PIN isn't right.", Toast.LENGTH_SHORT).show() }
+                }
+            }
+        })
+        if (!setting && phoneLockWorks()) box.addView(button("Use fingerprint or phone PIN", top = 12) { askPhone() })
     }
 
     // ---------------- Pairing ----------------
@@ -268,6 +403,28 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun reconnect() = runOnUiThread { connect() }
+
+        /** {"enabled":true,"method":"phone"|"pin"} for the You page. */
+        @JavascriptInterface
+        fun lockState(): String {
+            val c = this@MainActivity
+            val method = if (Lock.hasPin(c)) "pin" else if (phoneLockWorks()) "phone" else "pin"
+            return "{\"enabled\":${Lock.enabled(c)},\"method\":\"$method\"}"
+        }
+
+        @JavascriptInterface
+        fun setLock(on: Boolean) = runOnUiThread {
+            Lock.setEnabled(this@MainActivity, on)
+            Lock.touch(this@MainActivity)
+            hideFromRecents()
+        }
+
+        /** Forget the Aquila PIN (the phone's own lock is used, if it has one). */
+        @JavascriptInterface
+        fun forgetPin() = runOnUiThread { Lock.clearPin(this@MainActivity) }
+
+        @JavascriptInterface
+        fun lockNow() = runOnUiThread { if (Lock.enabled(this@MainActivity)) lock(true) }
     }
 
     // ---------------- Little view helpers ----------------

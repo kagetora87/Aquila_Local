@@ -237,6 +237,11 @@ public partial class MainWindow
 			{
 				return;
 			}
+			// Something new on the feed, or someone answered her there: she scrolls it, reacts and comments.
+			if (await MaybeFeedAsync(next.Id, next.Name, away, night, now))
+			{
+				return;
+			}
 			// Something you left her in the Playground: by day she now and then sits down and reads some of it.
 			if (await MaybeReadAsync(next.Id, next.Name, away, night, now))
 			{

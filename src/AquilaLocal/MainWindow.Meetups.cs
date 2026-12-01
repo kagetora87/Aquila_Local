@@ -311,7 +311,7 @@ public partial class MainWindow
 		Whereabouts? theirs = Whereabouts.Get(otherId);
 		string brief = MeetupPrompt.Brief(name, other, userName, m.Mode, m.Place, mine?.Line(now) ?? "", m.Together ? "" : theirs?.Line(now) ?? "", ties, why, opening);
 		string youLately = string.Join("\n", LastMoments(speakerId, name, 4));
-		string ownLife = (OwnLifeLine(speakerId) + "\n" + ReadingLine(speakerId) + "\n" + AlbumLine(speakerId)).Trim();
+		string ownLife = (OwnLifeLine(speakerId) + "\n" + ReadingLine(speakerId) + "\n" + AlbumLine(speakerId) + "\n" + FeedLine(speakerId)).Trim();
 		if (ownLife.Length > 0)
 		{
 			youLately = (youLately + "\n" + ownLife).Trim();

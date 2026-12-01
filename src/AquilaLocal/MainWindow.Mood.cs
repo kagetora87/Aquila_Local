@@ -76,6 +76,11 @@ public partial class MainWindow
 		{
 			lines.Add(albumLine);
 		}
+		string feedLine = FeedLine(personaId);
+		if (feedLine.Length > 0)
+		{
+			lines.Add(feedLine);
+		}
 		try
 		{
 			string onMind = Presence.OnMindCue(Journal.Read(personaId), now);

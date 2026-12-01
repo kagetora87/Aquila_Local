@@ -202,10 +202,10 @@ function showError(e) {
 
 async function refreshBadges() {
   try {
-    const [chats, play, albums] = await Promise.all([api('/api/chats'), api('/api/playground'), api('/api/albums')]);
+    const [chats, play, albums, feed] = await Promise.all([api('/api/chats'), api('/api/playground'), api('/api/albums'), api('/api/feed')]);
     $('#tabs a[data-tab=chats] .dot').hidden = !chats.some(c => c.unread > 0);
     $('#tabs a[data-tab=play] .dot').hidden = !play.forYou.some(d => !d.seen);
-    $('#tabs a[data-tab=albums] .dot').hidden = !albums.some(a => a.unseen > 0);
+    $('#tabs a[data-tab=photos] .dot').hidden = !albums.some(a => a.unseen > 0) && !feed.posts.some(p => p.fresh || p.comments.some(c => c.fresh));
   } catch (e) { /* the page itself says what's wrong */ }
 }
 
@@ -663,12 +663,12 @@ async function leaveView(token) {
 // ---------------- Albums ----------------
 
 async function albumsView(token) {
-  setTab('albums');
+  setTab('photos');
   setTop('Albums');
   const list = await api('/api/albums');
   if (token !== routeToken) return;
-  if (!list.length) { view.innerHTML = '<div class="empty">No albums yet. Make one in Aquila on the laptop (My Media › Albums).</div>'; return; }
-  view.innerHTML = '<div class="grid">' + list.map(a => `
+  if (!list.length) { view.innerHTML = photoSegs('albums') + '<div class="empty">No albums yet. Make one in Aquila on the laptop (My Media › Albums).</div>'; return; }
+  view.innerHTML = photoSegs('albums') + '<div class="grid">' + list.map(a => `
     <a class="tile" href="#/album/${a.id}">${a.cover ? `<img src="${esc(a.cover)}" alt="" loading="lazy">` : '<img src="/crest.png" alt="">'}
       ${a.unseen ? `<span class="badge">${a.unseen}</span>` : ''}
       <div class="cap"><b>${esc(a.name)}</b><span class="muted">${esc(a.owner)} · ${a.count}</span></div></a>`).join('') + '</div>';
@@ -677,7 +677,7 @@ async function albumsView(token) {
 const albumCache = {};
 
 async function albumView(token, id) {
-  setTab('albums');
+  setTab('photos');
   const a = await api('/api/albums/' + id);
   if (token !== routeToken) return;
   albumCache[id] = a;
@@ -689,7 +689,7 @@ async function albumView(token, id) {
 }
 
 async function photoView(token, albumId, photoId) {
-  setTab('albums');
+  setTab('photos');
   let a = albumCache[albumId];
   if (!a) a = albumCache[albumId] = await api('/api/albums/' + albumId);
   if (token !== routeToken) return;
@@ -722,6 +722,135 @@ async function photoView(token, albumId, photoId) {
   draw();
 }
 
+// ---------------- Feed ----------------
+
+function photoSegs(on) {
+  return `<div class="segs"><button onclick="location.hash='#/feed'" class="${on === 'feed' ? 'on' : ''}">Feed</button><button onclick="location.hash='#/albums'" class="${on === 'albums' ? 'on' : ''}">Albums</button></div>`;
+}
+
+const feedCache = {};
+const plusIcon = '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
+
+function whoSees(p) {
+  if (p.mine) return '🔒 Only ' + (p.audience.length ? p.audience.join(', ') : 'you') + ' can see this';
+  if (p.isPrivate) return '🔒 Only you' + (p.audience.length ? ' and ' + p.audience.join(', ') : '') + ' can see this';
+  return p.audience.length ? 'Seen by ' + p.audience.join(', ') : 'Only you can see this';
+}
+
+function postCard(p, full) {
+  const tags = p.tags.length ? ' <span class="muted">with ' + esc(p.tags.map(t => t.name).join(', ')) + '</span>' : '';
+  const mineR = p.reactions.find(r => r.mine);
+  const others = p.reactions.filter(r => !r.mine);
+  const comments = p.comments.length;
+  return `<article class="post" data-id="${p.id}">
+    <div class="post-head">${pic(p.avatar)}<div class="mid"><div><b>${esc(p.name)}</b>${tags}</div><div class="muted">${ago(p.at)}${p.place ? ' · ' + esc(p.place) : ''}</div></div>${p.fresh ? '<span class="badge">new</span>' : ''}</div>
+    ${full ? `<img class="post-pic full zoom" src="${esc(p.full || p.thumb || '/crest.png')}" data-full="${esc(p.full || '')}" alt="">` : `<a href="#/post/${p.id}"><img class="post-pic" src="${esc(p.thumb || '/crest.png')}" alt="" loading="lazy"></a>`}
+    <div class="post-actions"><button class="icon-btn react-btn ${mineR ? 'on' : ''}" data-id="${p.id}" aria-label="React">${mineR ? esc(mineR.emoji) : '<svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>'}</button>
+      ${full ? '' : `<a class="icon-btn" href="#/post/${p.id}" aria-label="Comments"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/></svg></a>`}
+      <span class="muted">${others.map(r => esc(r.emoji) + ' ' + esc(r.name)).join(' · ')}</span></div>
+    ${p.caption ? `<div class="post-cap"><b>${esc(p.name)}</b> ${esc(p.caption)}</div>` : ''}
+    ${full ? '' : (comments ? `<a class="post-more" href="#/post/${p.id}">${comments === 1 ? 'View 1 comment' : 'View all ' + comments + ' comments'}${p.comments.some(c => c.fresh) ? ' <span class="badge">new</span>' : ''}</a>` : '')}
+    ${full ? '' : p.comments.slice(-2).map(c => `<div class="post-cap"><b>${esc(c.name)}</b> ${esc(c.text.length > 140 ? c.text.slice(0, 140) + '…' : c.text)}</div>`).join('')}
+    <div class="post-who muted">${esc(whoSees(p))}</div>
+  </article>`;
+}
+
+function wireReacts(root, after) {
+  root.querySelectorAll('.react-btn').forEach(b => b.onclick = () => {
+    const p = feedCache[b.dataset.id];
+    const mine = p && p.reactions.find(r => r.mine);
+    const choices = (hello && hello.reactions) || ['❤️', '😂', '😮', '😢', '👍', '🔥'];
+    sheet(`<div class="section">React</div><div class="emojis">` + choices.map(e => `<button class="${mine && mine.emoji === e ? 'on' : ''}" data-e="${esc(e)}">${esc(e)}</button>`).join('') + '</div>', s => {
+      s.querySelectorAll('[data-e]').forEach(x => x.onclick = async () => {
+        closeSheet();
+        try { feedCache[b.dataset.id] = await api(`/api/feed/${b.dataset.id}/react`, { method: 'POST', body: { emoji: x.dataset.e } }); after(); } catch (e) { showError(e); }
+      });
+    });
+  });
+}
+
+async function feedView(token) {
+  setTab('photos');
+  setTop('Feed', 'Photos from their days, and yours', null, false, `<a class="icon-btn" href="#/newpost" aria-label="Post a photo">${plusIcon}</a>`);
+  const draw = async () => {
+    const d = await api('/api/feed?read=1');
+    if (token !== routeToken) return;
+    d.posts.forEach(p => { feedCache[p.id] = p; });
+    view.innerHTML = photoSegs('feed') + (d.posts.length
+      ? d.posts.map(p => postCard(p, false)).join('')
+      : '<div class="empty">Nothing posted yet. When they’re out living their own days, they post photos here. You can post one too with the + button.</div>');
+    wireReacts(view, draw);
+  };
+  await draw();
+}
+
+async function postView(token, id) {
+  setTab('photos');
+  const draw = (p) => {
+    feedCache[id] = p;
+    setTop(p.mine ? 'Your photo' : p.name + '’s photo', ago(p.at), null, true, p.mine ? '<button class="icon-btn" id="del" aria-label="Delete"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/></svg></button>' : '');
+    const top = p.comments.filter(c => !c.replyTo || !p.comments.some(x => x.id === c.replyTo));
+    const replies = cid => p.comments.filter(c => c.replyTo === cid);
+    const one = (c, reply) => `<div class="comment ${reply ? 'reply' : ''}"><b>${esc(c.name)}</b> ${esc(c.text)} <span class="muted">· ${ago(c.at)}</span>${reply ? '' : ` <a href="#" data-reply="${c.id}" data-name="${esc(c.name)}" class="muted">Reply</a>`}</div>`;
+    const thread = (c, depth) => one(c, depth > 0) + replies(c.id).map(r => thread(r, depth + 1)).join('');
+    view.innerHTML = postCard(p, true) +
+      `<div class="section">Comments</div>
+      ${top.map(c => thread(c, 0)).join('') || '<div class="muted" style="padding:4px 16px">No comments yet.</div>'}
+      <div class="field" style="margin-top:8px"><label id="replying"></label><input type="text" id="cm" placeholder="Add a comment…" maxlength="2000"></div>
+      <div class="btn-row"><button class="btn primary" id="post">Post</button></div>
+      ${p.mine ? '' : '<div class="muted" style="padding:2px 16px 20px">What you say or react here is only seen by ' + esc(p.isPrivate ? 'the people in this photo' : p.name) + '.</div>'}`;
+    wireReacts(view, () => draw(feedCache[id]));
+    let replyTo = '';
+    view.querySelectorAll('a[data-reply]').forEach(l => l.onclick = e => { e.preventDefault(); replyTo = l.dataset.reply; $('#replying').textContent = 'Replying to ' + l.dataset.name; $('#cm').focus(); });
+    $('#post').onclick = async () => {
+      const text = $('#cm').value.trim();
+      if (!text) return;
+      $('#post').disabled = true;
+      try { draw(await api(`/api/feed/${id}/comment`, { method: 'POST', body: { text, replyTo } })); } catch (e) { showError(e); $('#post').disabled = false; }
+    };
+    const del = $('#del');
+    if (del) del.onclick = () => sheet(`<div class="section">Delete this photo?</div><div class="small" style="padding:0 16px 8px">It’s removed from the feed for everyone, with its comments.</div><div class="btn-row"><button class="btn" id="no">Keep it</button><button class="btn primary" id="yes">Delete</button></div>`, s => {
+      $('#no', s).onclick = closeSheet;
+      $('#yes', s).onclick = async () => { closeSheet(); try { await api(`/api/feed/${id}/delete`, { method: 'POST' }); toast('Deleted.'); location.hash = '#/feed'; } catch (e) { showError(e); } };
+    });
+  };
+  const p = await api('/api/feed/' + id);
+  if (token !== routeToken) return;
+  draw(p);
+}
+
+async function newPostView(token) {
+  setTab('photos');
+  setTop('Post a photo', 'Only the companions you pick will see it', null, true);
+  const d = await api('/api/feed');
+  if (token !== routeToken) return;
+  let photo = null;
+  view.innerHTML = `
+    <div class="field"><label>Photo</label><input type="file" id="pf" accept="image/*"></div>
+    <div id="pv"></div>
+    <div class="field"><label>Caption (optional)</label><input type="text" id="pc" maxlength="900"></div>
+    <div class="field"><label>Who it’s for (only they see it, and they’re tagged in it)</label></div>
+    ${d.people.map(p => `<label class="check"><input type="checkbox" value="${p.id}"> ${esc(p.name)}</label>`).join('')}
+    <div class="muted" style="padding:4px 16px 8px">A companion you don’t pick never sees this photo or anything said under it.</div>
+    <div class="btn-row"><button class="btn primary" id="go">Post</button></div>`;
+  $('#pf').onchange = async e => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    try { photo = await shrink(f); $('#pv').innerHTML = `<img class="center-pic" src="${photo.data}" alt="">`; } catch (err) { toast('That photo couldn’t be read.', true); }
+  };
+  $('#go').onclick = async () => {
+    const people = [...view.querySelectorAll('.check input:checked')].map(i => i.value);
+    if (!photo) { toast('Pick a photo first.', true); return; }
+    if (!people.length) { toast('Pick who it’s for.', true); return; }
+    $('#go').disabled = true;
+    try {
+      const p = await api('/api/feed', { method: 'POST', body: { image: photo.data, caption: $('#pc').value, people } });
+      toast('Posted.');
+      location.hash = '#/post/' + p.id;
+    } catch (e) { showError(e); $('#go').disabled = false; }
+  };
+}
+
 // ---------------- You (status, reality, settings) ----------------
 
 async function moreView(token) {
@@ -740,6 +869,7 @@ async function moreView(token) {
     <div class="section">Settings</div>
     <div class="switch-row"><div><div>Living mode</div><div class="muted">They think, dream and live their own days while you’re away</div></div><label class="switch"><input type="checkbox" id="living" ${hello.living ? 'checked' : ''}><span></span></label></div>
     <div class="switch-row"><div><div>Show their private thoughts</div><div class="muted">The blue lines in chats</div></div><label class="switch"><input type="checkbox" id="thoughts" ${hello.showThoughts ? 'checked' : ''}><span></span></label></div>
+    ${native && native.lockState ? '<div class="section">Lock</div><div id="lockbox"></div>' : ''}
     <div class="section">Connection</div>
     <div class="card small">Connected to <b>${esc(hello.name)}</b>${hello.modelReady ? '' : '<br><span style="color:var(--warn)">The chat model isn’t loaded on the laptop yet.</span>'}</div>
     ${native ? '<div class="btn-row"><button class="btn" id="repair">Pair with the laptop again</button></div>' : ''}`;
@@ -760,6 +890,19 @@ async function moreView(token) {
   $('#thoughts').onchange = async e => { try { hello = await api('/api/settings', { method: 'POST', body: { showThoughts: e.target.checked } }); } catch (err) { showError(err); } };
   const rp = $('#repair');
   if (rp) rp.onclick = () => native.repair();
+  drawLock();
+}
+
+function drawLock() {
+  const box = $('#lockbox');
+  if (!box) return;
+  let st = { enabled: false, method: 'phone' };
+  try { st = JSON.parse(native.lockState()); } catch (e) { /* older app */ }
+  box.innerHTML = `<div class="switch-row"><div><div>Lock the app</div><div class="muted">Ask for ${st.method === 'pin' ? 'your Aquila PIN' : 'your fingerprint, face or phone PIN'} when the app was closed or left alone for 15 minutes</div></div><label class="switch"><input type="checkbox" id="lockon" ${st.enabled ? 'checked' : ''}><span></span></label></div>
+    ${st.enabled ? '<div class="btn-row"><button class="btn" id="locknow">Lock now</button></div>' : ''}`;
+  $('#lockon').onchange = e => { native.setLock(e.target.checked); setTimeout(drawLock, 150); };
+  const ln = $('#locknow');
+  if (ln) ln.onclick = () => native.lockNow();
 }
 
 // ---------------- Routing ----------------
@@ -785,6 +928,9 @@ async function route() {
       case 'play': await playView(token); break;
       case 'drop': await dropView(token, parts[1]); break;
       case 'leave': await leaveView(token); break;
+      case 'feed': await feedView(token); break;
+      case 'post': await postView(token, parts[1]); break;
+      case 'newpost': await newPostView(token); break;
       case 'albums': await albumsView(token); break;
       case 'album': await albumView(token, parts[1]); break;
       case 'photo': await photoView(token, parts[1], parts[2]); break;

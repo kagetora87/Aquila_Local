@@ -186,3 +186,19 @@ summary { color: var(--accent); cursor: pointer; font-size: 13.5px; }
 .offline { padding: 64px 28px; text-align: center; }
 .offline img { width: 88px; height: 88px; }
 .offline h2 { margin: 16px 0 6px; }
+
+/* Feed */
+.post { border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+.post-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
+.post-head .pic { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; background: var(--s2); flex: none; }
+.post-head .mid { flex: 1; min-width: 0; }
+.post-pic { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; display: block; background: var(--s2); }
+.post-actions { display: flex; align-items: center; gap: 2px; padding: 4px 6px 0; }
+.post-actions .icon-btn { color: var(--text); text-decoration: none; font-size: 22px; }
+.post-actions .react-btn.on { font-size: 22px; }
+.post-actions .muted { padding-left: 6px; }
+.post-cap { padding: 2px 14px; font-size: 14px; word-wrap: break-word; }
+.post-cap b { font-weight: 650; }
+.post-more { display: block; padding: 2px 14px; color: var(--text3); font-size: 13.5px; text-decoration: none; }
+.post-who { padding: 4px 14px 6px; font-size: 12px; }
+.post-pic.full { aspect-ratio: auto; object-fit: contain; max-height: 75vh; background: #000; }

@@ -63,12 +63,15 @@ class NotifyWorker(context: Context, params: WorkerParameters) : Worker(context,
             "message" -> "#/chat/" + item.optString("chatId")
             "playground" -> "#/drop/" + item.optString("dropId")
             "album" -> "#/album/" + item.optString("albumId")
+            "feed" -> "#/post/" + item.optString("postId")
             else -> "#/chats"
         }
         val open = Intent(ctx, MainActivity::class.java).putExtra("go", go).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        val key = item.optString("chatId").ifEmpty { item.optString("dropId") }.ifEmpty { item.optString("albumId") }.ifEmpty { go }
+        val key = item.optString("chatId").ifEmpty { item.optString("dropId") }.ifEmpty { item.optString("albumId") }.ifEmpty { item.optString("postId") }.ifEmpty { go }
         val pending = PendingIntent.getActivity(ctx, key.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val builder = NotificationCompat.Builder(ctx, CHANNEL)
+            // With the app lock on, the lock screen shows only that something came, not what it says.
+            .setVisibility(if (Lock.enabled(ctx)) NotificationCompat.VISIBILITY_PRIVATE else NotificationCompat.VISIBILITY_PUBLIC)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle(item.optString("title"))
             .setContentText(item.optString("text"))
