@@ -374,13 +374,29 @@ public sealed class AnimationsWindow : AquilaWindow
 		};
 		Grid.SetColumn(speed, 1);
 		grid.Children.Add(speed);
-		speed.PreviewMouseUp += delegate
+		// Saved whenever the value settles, however it was changed (dragging, clicking the bar, arrow keys, the wheel).
+		// The old way saved on mouse-up, which ran before a click on the bar had moved the value, so the old speed was kept.
+		System.Windows.Threading.DispatcherTimer settle = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+		void SaveSpeed()
 		{
-			animation.Meta.Speed = Math.Round(speed.Value, 2);
+			settle.Stop();
+			double value = Math.Round(speed.Value, 2);
+			if (Math.Abs(value - animation.Meta.Speed) < 0.001)
+			{
+				return;
+			}
+			animation.Meta.Speed = value;
 			SaveMeta(animation, reload: false);
 			preview.Load(root);
 			preview.Preview(animation.Name);
+		}
+		settle.Tick += delegate { SaveSpeed(); };
+		speed.ValueChanged += delegate
+		{
+			settle.Stop();
+			settle.Start();
 		};
+		base.Closing += delegate { if (settle.IsEnabled) SaveSpeed(); };
 		CheckBox loop = new CheckBox
 		{
 			Content = (animation.Kind == SpriteKind.Gesture) ? "Keep repeating (don't go back to idle)" : "Repeat while active",
@@ -416,6 +432,15 @@ public sealed class AnimationsWindow : AquilaWindow
 				{
 					animation.Meta.Description = when.Text.Trim();
 					SaveMeta(animation, reload: true);
+				}
+			};
+			// Closing the window straight after typing doesn't always move focus first: keep the text anyway.
+			base.Closing += delegate
+			{
+				if (when.Text.Trim() != animation.Meta.Description)
+				{
+					animation.Meta.Description = when.Text.Trim();
+					SaveMeta(animation, reload: false);
 				}
 			};
 			stackPanel.Children.Add(when);
