@@ -360,8 +360,15 @@ public sealed class HelpersWindow : AquilaWindow
 			pc.Chores = chores.IsChecked == true;
 			Changed();
 		};
+		CheckBox voice = new CheckBox { Content = "Make her voice here (Kitten and cloned voices)", IsChecked = pc.Voice, Margin = new Thickness(0.0, 6.0, 0.0, 0.0) };
+		voice.Click += delegate
+		{
+			pc.Voice = voice.IsChecked == true;
+			Changed();
+		};
 		card.Children.Add(pictures);
 		card.Children.Add(chores);
+		card.Children.Add(voice);
 
 		setup.Click += async delegate
 		{
@@ -418,6 +425,10 @@ public sealed class HelpersWindow : AquilaWindow
 		if (pc.Chores && s.ChoresModel.Length > 0 && s.Files.Any((HelperFile f) => f.Path == s.ChoresModel))
 		{
 			does.Add("background jobs");
+		}
+		if (pc.Voice && s.VoiceReady)
+		{
+			does.Add("her voice");
 		}
 		if (does.Count == 0)
 		{
@@ -560,14 +571,34 @@ public sealed class HelpersWindow : AquilaWindow
 			Say(ex.Message, bad: true);
 			return;
 		}
-		if (wanted.Count == 0)
+		// Her voice: the speech runtime goes as one pack (about 10 GB), once.
+		List<(string File, string Entry)>? voicePack = null;
+		long voiceBytes = 0;
+		if (pc.Voice && !s.VoiceReady && !s.CanVoice)
+		{
+			plan.Add("not her voice yet (that PC's Aquila Helper is older: run the helper installer there again)");
+		}
+		else if (pc.Voice && !s.VoiceReady)
+		{
+			try
+			{
+				voicePack = await Task.Run(() => VoicePack.Contents(Path.Combine(AppContext.BaseDirectory, "speech"), Path.Combine(AppContext.BaseDirectory, "SpeechWorker.py")));
+				voiceBytes = VoicePack.Size(voicePack);
+				plan.Add("her voice");
+			}
+			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+			{
+				plan.Add("not her voice (" + ex.Message + ")");
+			}
+		}
+		if (wanted.Count == 0 && voicePack == null)
 		{
 			Say("Nothing to copy: " + string.Join("; ", plan) + ". Tick what this PC should do first.", bad: true);
 			return;
 		}
 		List<HelperCopy> missing = HelperSetup.Missing(wanted, s.Files);
-		long bytes = missing.Sum((HelperCopy c) => c.Bytes);
-		if (missing.Count > 0 && !AquilaDialog.Confirm(this, "Copy to " + pc.Name + "?", $"For {string.Join(" and ", plan)}, {pc.Name} needs {HelperSetup.Size(bytes)} from this laptop ({missing.Count} files). Over Wi-Fi that takes {HelperSetup.CopyTime(bytes)}. You can keep using Aquila meanwhile; keep this window open.", "Copy", "Not now"))
+		long bytes = missing.Sum((HelperCopy c) => c.Bytes) + voiceBytes;
+		if ((missing.Count > 0 || voicePack != null) && !AquilaDialog.Confirm(this, "Copy to " + pc.Name + "?", $"For {string.Join(" and ", plan)}, {pc.Name} needs {HelperSetup.Size(bytes)} from this laptop ({missing.Count + (voicePack != null ? 1 : 0)} files). Over Wi-Fi that takes {HelperSetup.CopyTime(bytes)}. You can keep using Aquila meanwhile; keep this window open.", "Copy", "Not now"))
 		{
 			return;
 		}
@@ -596,6 +627,45 @@ public sealed class HelpersWindow : AquilaWindow
 			if (chores != null)
 			{
 				await client.SetChoresAsync(chores, closing.Token);
+			}
+			if (voicePack != null)
+			{
+				string zip = Path.Combine(Path.GetTempPath(), "aquila-voice-pack.zip");
+				if (!File.Exists(zip))
+				{
+					await Task.Run(() => VoicePack.Build(voicePack, zip, delegate(long done, long total)
+					{
+						base.Dispatcher.InvokeAsync(delegate
+						{
+							if (copying.ContainsKey(pc.Id))
+							{
+								copying[pc.Id] = $"Packing her voice… {HelperSetup.Size(done)} of {HelperSetup.Size(total)}";
+								ShowPcs();
+							}
+						});
+					}, closing.Token), closing.Token);
+				}
+				await client.UploadAsync(HelperProtocol.VoicePack, zip, delegate(long done, long total)
+				{
+					base.Dispatcher.InvokeAsync(delegate
+					{
+						if (copying.ContainsKey(pc.Id))
+						{
+							copying[pc.Id] = $"Copying her voice… {HelperSetup.Size(done)} of {HelperSetup.Size(total)}";
+							ShowPcs();
+						}
+					});
+				}, closing.Token);
+				copying[pc.Id] = "Unpacking her voice on " + pc.Name + "…";
+				ShowPcs();
+				await client.InstallVoiceAsync(closing.Token);
+				try
+				{
+					File.Delete(zip);
+				}
+				catch (IOException)
+				{
+				}
 			}
 			copying.Remove(pc.Id);
 			Say(pc.Name + " is set up for " + string.Join(" and ", plan) + ".");
@@ -631,6 +701,6 @@ public sealed class HelpersWindow : AquilaWindow
 		{
 			return null;
 		}
-		return new HelperPc(pc.Id, pc.Name, pc.Address, code, pc.Pictures, pc.Chores);
+		return new HelperPc(pc.Id, pc.Name, pc.Address, code, pc.Pictures, pc.Chores, pc.Voice);
 	}
 }

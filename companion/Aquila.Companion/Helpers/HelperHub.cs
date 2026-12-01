@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 namespace AquilaLocal.Companion.Helpers;
 
 /// <summary>A paired helper PC as Aquila remembers it (the code is kept encrypted by the app and given here in plain).</summary>
-public sealed record HelperPc(string Id, string Name, string Address, string Code, bool Pictures, bool Chores);
+public sealed record HelperPc(string Id, string Name, string Address, string Code, bool Pictures, bool Chores, bool Voice = true);
 
 /// <summary>A helper lending its card to the pooled model: where its pool server listens and how much it can hold.</summary>
 public sealed record PoolMember(string Id, string Name, string Endpoint, long FreeBytes, long TotalBytes);
@@ -159,6 +159,14 @@ public sealed class HelperHub(Func<IReadOnlyList<HelperPc>> pcs, int discoveryPo
     public HelperPc? PictureHelper(string model) => Online()
         .Where(x => x.Pc.Pictures && !x.Live.Status!.Pooling && x.Live.Status.PictureModels.Contains(model))
         .OrderByDescending(x => x.Live.Status!.VramBytes)
+        .Select(x => x.Pc)
+        .FirstOrDefault();
+
+    /// <summary>The helper that makes her voice, or null (the laptop does). Only one that has her voice runtime.</summary>
+    public HelperPc? VoiceHelper() => Online()
+        .Where(x => x.Pc.Voice && !x.Live.Status!.Pooling && x.Live.Status.VoiceReady)
+        .OrderByDescending(x => x.Live.Status!.VoiceLoaded)
+        .ThenByDescending(x => x.Live.Status!.VramBytes)
         .Select(x => x.Pc)
         .FirstOrDefault();
 

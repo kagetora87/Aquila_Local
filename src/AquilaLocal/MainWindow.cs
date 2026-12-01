@@ -1845,7 +1845,8 @@ public partial class MainWindow : AquilaWindow
 	/// </summary>
 	private async Task SpeakTurnAsync(ChatSession? session, Turn turn, VoiceOptions options)
 	{
-		bool pause = options.SpeakOnGraphicsCard && options.UsesKitten && options.Device != "cpu" && engine.Ready && session?.IsCall != true && !featuresClosing;
+		// With a helper PC making her voice, nothing on the laptop needs to move aside.
+		bool pause = options.SpeakOnGraphicsCard && options.UsesKitten && options.Device != "cpu" && engine.Ready && session?.IsCall != true && !featuresClosing && helperHub?.VoiceHelper() == null;
 		if (pause)
 		{
 			// Let the reply's own follow-up work that uses the model (her memory summary, learning) finish first.

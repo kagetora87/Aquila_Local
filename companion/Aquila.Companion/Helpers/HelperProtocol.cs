@@ -26,7 +26,10 @@ public static class HelperProtocol
     public const int Version = 1;
 
     /// <summary>The folders a helper keeps files in (beside the helper program). Nothing else can be written.</summary>
-    public static readonly IReadOnlyList<string> FileRoots = new[] { "sd", "models", "llm" };
+    public static readonly IReadOnlyList<string> FileRoots = new[] { "sd", "models", "llm", "voice" };
+
+    /// <summary>Her voice runtime and models, sent as one file and unpacked on the helper.</summary>
+    public const string VoicePack = "voice/speech-pack.zip";
 
     // No 0/O, 1/I/L, 5/S, 2/Z: easy to read off one screen and type on another.
     private const string CodeLetters = "346789ABCDEFGHJKMNPQRTUVWXY";
@@ -139,7 +142,10 @@ public sealed record HelperStatus(
     int ChoresContext,
     bool ChoresLoaded,
     bool Pooling,
-    string Busy);
+    string Busy,
+    bool VoiceReady = false,
+    bool VoiceLoaded = false,
+    bool CanVoice = false);
 
 /// <summary>Which model the helper should keep for background chores, and how much it should read at once.</summary>
 public sealed record ChoresConfig(string Model, int Context);
@@ -154,3 +160,12 @@ public sealed record PictureProgress(int Step = 0, int Of = 0, string? Png = nul
 
 /// <summary>Where a helper's pool server is listening and how much card memory it can give.</summary>
 public sealed record PoolReply(int Port, long VramFreeBytes, long VramBytes);
+
+/// <summary>
+/// One piece of her speech to make on the helper (the same fields the speech worker takes). A cloned voice's sample
+/// travels with it the first time, by its id.
+/// </summary>
+public sealed record VoiceOrder(string Text, string Speaker, string Mood, double Intensity, string Pace, string Direction, string? ReferenceKey = null, string? ReferenceBase64 = null, string? ReferenceText = null);
+
+/// <summary>The finished speech (a 24 kHz mono WAV, base64), or what went wrong.</summary>
+public sealed record VoiceReply(string? Wav = null, string? Error = null, double Seconds = 0, string Backend = "");

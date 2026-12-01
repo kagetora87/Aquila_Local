@@ -292,6 +292,9 @@ public sealed class HelperPcSettings
 
 	/// <summary>Do background chores (memory notes, summaries, picture descriptions) there when it has a chores model.</summary>
 	public bool Chores { get; set; } = true;
+
+	/// <summary>Make her voice there (Kitten and cloned voices), so the laptop's card never sets the chat model aside to speak.</summary>
+	public bool Voice { get; set; } = true;
 }
 
 /// <summary>Living mode: thoughts of her own while you're away, kept in a journal and in her memory.</summary>

@@ -241,6 +241,35 @@ public sealed class HelperClient : IDisposable
         }, ct, ct);
     }
 
+    /// <summary>Makes one piece of her speech on the helper and returns the WAV bytes.</summary>
+    public async Task<byte[]> SpeakAsync(VoiceOrder order, CancellationToken ct)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        // The first piece also loads the voice model there (about 15 seconds).
+        deadline.CancelAfter(TimeSpan.FromMinutes(3));
+        return await Call(async t =>
+        {
+            VoiceReply reply = await ReadJson<VoiceReply>(await Send(HttpMethod.Post, "voice/speak", JsonContent(order), t), t);
+            if (reply.Error != null || reply.Wav == null)
+            {
+                throw new HelperException(reply.Error ?? "The helper sent no audio.", picture: true);
+            }
+            return Convert.FromBase64String(reply.Wav);
+        }, deadline.Token, ct);
+    }
+
+    /// <summary>Unpacks her voice runtime on the helper once <see cref="HelperProtocol.VoicePack"/> has been copied there.</summary>
+    public async Task InstallVoiceAsync(CancellationToken ct)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromMinutes(20));
+        await Call(async t =>
+        {
+            using HttpResponseMessage r = await Send(HttpMethod.Post, "voice/install", JsonContent(new { }), t);
+            return 0;
+        }, deadline.Token, ct);
+    }
+
     /// <summary>Asks the helper to lend its card to a pooled model (it puts its own jobs aside meanwhile).</summary>
     public async Task<PoolReply> PoolStartAsync(CancellationToken ct)
     {

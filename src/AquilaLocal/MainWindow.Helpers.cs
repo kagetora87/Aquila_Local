@@ -36,6 +36,7 @@ public partial class MainWindow
 		settings.Helpers.Pcs ??= new List<HelperPcSettings>();
 		RebuildHelperSnapshot();
 		helperHub = new HelperHub(() => helperSnapshot);
+		speech.Remote = SpeakOnHelperAsync;
 		helperHub.Moved += delegate(string id, string address)
 		{
 			base.Dispatcher.InvokeAsync(delegate
@@ -104,7 +105,7 @@ public partial class MainWindow
 			{
 				code = "";
 			}
-			list.Add(new HelperPc(p.Id, p.Name, p.Address, code, p.Pictures, p.Chores));
+			list.Add(new HelperPc(p.Id, p.Name, p.Address, code, p.Pictures, p.Chores, p.Voice));
 		}
 		helperSnapshot = list;
 	}
@@ -135,6 +136,35 @@ public partial class MainWindow
 		}
 		catch (OperationCanceledException)
 		{
+		}
+	}
+
+	/// <summary>
+	/// Makes a piece of her speech on a helper PC that has her voice. Null (and the laptop makes it) when there's none or
+	/// it couldn't; a helper that stopped answering is set aside until the next check.
+	/// </summary>
+	private async Task<byte[]?> SpeakOnHelperAsync(string text, VoiceOptions options, string mood, VoiceReference? reference, CancellationToken ct)
+	{
+		HelperPc? pc = helperHub?.VoiceHelper();
+		if (pc == null)
+		{
+			return null;
+		}
+		VoiceOrder order = new VoiceOrder(text, options.Speaker, mood, options.Intensity, options.Pace, options.Instruction(mood),
+			reference?.Id, reference == null ? null : Convert.ToBase64String(await File.ReadAllBytesAsync(reference.AudioFile, ct)), reference?.Transcript);
+		try
+		{
+			using HelperClient client = helperHub!.Client(pc);
+			return await client.SpeakAsync(order, ct);
+		}
+		catch (HelperException ex) when (!ct.IsCancellationRequested)
+		{
+			if (!ex.Picture)
+			{
+				helperHub!.MarkDown(pc.Id, ex.Message);
+			}
+			await base.Dispatcher.InvokeAsync(() => Notice("Voice: " + pc.Name + " couldn't make it (" + ex.Message.Truncate(160) + "), so this laptop does."));
+			return null;
 		}
 	}
 

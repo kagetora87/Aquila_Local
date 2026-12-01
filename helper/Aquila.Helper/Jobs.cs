@@ -17,7 +17,7 @@ namespace AquilaHelper;
 /// card to a pooled model. One kind of work holds the card at a time: pooling puts chores and pictures aside, and a
 /// picture unloads the chores model first (it reloads by itself when the next chore comes).
 /// </summary>
-internal sealed class Jobs(string root, HelperConfig config, Gpu gpu, Engines engines, Log log, int poolPort)
+internal sealed partial class Jobs(string root, HelperConfig config, Gpu gpu, Engines engines, Log log, int poolPort)
 {
     /// <summary>The chores model is unloaded after this long without work, so the card is free for this PC's own use.</summary>
     private static readonly TimeSpan ChoresIdle = TimeSpan.FromMinutes(10);
@@ -72,7 +72,7 @@ internal sealed class Jobs(string root, HelperConfig config, Gpu gpu, Engines en
         List<string> pictures = PictureModels.All.Select(m => m.Key).Where(m => kit.Check(m).Ready).ToList();
         return new HelperStatus(config.Id, config.Name, HelperProtocol.Version, g.Name, g.TotalBytes, g.FreeBytes, g.Driver,
             engines.Ready, engines.Problem, Files(), pictures, config.Chores?.Model ?? "", config.Chores?.Context ?? 0,
-            ChoresRunning, PoolRunning, busy);
+            ChoresRunning, PoolRunning, busy, VoiceReady, VoiceRunning, CanVoice: true);
     }
 
     private bool ChoresRunning
@@ -526,6 +526,7 @@ internal sealed class Jobs(string root, HelperConfig config, Gpu gpu, Engines en
         try
         {
             StopChores("making room for a picture");
+            StopVoice("making room for a picture");
             log.Write($"Drawing a picture ({PictureModels.Label(order.Model)}, {order.Width}×{order.Height})…");
             var watch = Stopwatch.StartNew();
             string error = await RunPictureAsync(files.Engine, kit.EngineFolder, args, output, (s, of) => _ = Send(new PictureProgress(s, of)), ctx.RequestAborted);
@@ -653,6 +654,7 @@ internal sealed class Jobs(string root, HelperConfig config, Gpu gpu, Engines en
             try
             {
                 StopChores("lending the card to the pooled model");
+                StopVoice("lending the card to the pooled model");
                 // Only the graphics card is lent: without -d the server would also offer this PC's ordinary memory,
                 // which is far too slow for the model's layers. If the card isn't called CUDA0, try without.
                 bool started = await StartPoolServerAsync(exe, OperatingSystem.IsWindows() ? "CUDA0" : null, ct)
@@ -768,6 +770,10 @@ internal sealed class Jobs(string root, HelperConfig config, Gpu gpu, Engines en
             {
                 StopChores("no chores for 10 minutes");
             }
+            if (VoiceRunning && DateTime.UtcNow - voiceUsed > VoiceIdle)
+            {
+                StopVoice("no speech for 30 minutes");
+            }
             if (PoolRunning && DateTime.UtcNow - poolSeen > PoolIdle)
             {
                 PoolStop("Aquila hasn't been in touch for 15 minutes");
@@ -778,6 +784,7 @@ internal sealed class Jobs(string root, HelperConfig config, Gpu gpu, Engines en
     public void StopAll()
     {
         StopChores("");
+        StopVoice("");
         PoolStop("");
     }
 

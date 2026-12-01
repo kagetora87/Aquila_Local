@@ -90,6 +90,8 @@ app.MapPost("/chores/config", async (HttpContext ctx, CancellationToken _) =>
 });
 app.MapPost("/chores/v1/chat/completions", async (HttpContext ctx, CancellationToken _) => await jobs.ChatAsync(ctx));
 app.MapPost("/picture", async (HttpContext ctx, CancellationToken _) => await jobs.PictureAsync(ctx));
+app.MapPost("/voice/install", async (CancellationToken ct) => await jobs.InstallVoiceAsync(ct));
+app.MapPost("/voice/speak", async (HttpContext ctx, CancellationToken _) => await jobs.SpeakAsync(ctx));
 app.MapPost("/pool/start", async (CancellationToken ct) => await jobs.PoolStartAsync(ct));
 app.MapPost("/pool/stop", () => jobs.PoolStop("Aquila asked"));
 
