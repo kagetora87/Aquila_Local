@@ -723,6 +723,7 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 						throw new IOException("The model returned an empty response. Try a new chat or different model settings.");
 					}
 					turn.Status = "complete";
+					turn.RepliedAt = DateTimeOffset.Now;
 				}
 				turn.Metrics = ((genTokens > 0 && genMs > 0.0) ? ($"{watch.Elapsed.TotalSeconds:0.0}s · writing {(double)genTokens * 1000.0 / genMs:0.0} tokens/s · read {readTokens:N0} new tokens in {readMs / 1000.0:0.0}s" + ((reusedTokens > 0) ? $" ({reusedTokens:N0} reused)" : "")) : ($"{watch.Elapsed.TotalSeconds:0.0}s" + ((generated > 0) ? $" · {generated} tokens" : "")));
 				if (turn.WebSources.Count > 0)

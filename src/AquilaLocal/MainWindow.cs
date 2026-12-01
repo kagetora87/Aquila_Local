@@ -2498,6 +2498,7 @@ public partial class MainWindow : AquilaWindow
 				}
 			}
 			MessageView messageView = new MessageView("You");
+			messageView.SetTime(turn.Created);
 			messageView.ShowPictures(turn.Attachments);
 			messageView.Update(Attachments.VisibleText(turn), "", null, "", renderMarkdown: false);
 			messageView.SetReaction(turn.Reaction, current.Speaker);
@@ -2922,6 +2923,7 @@ public partial class MainWindow : AquilaWindow
 		if (!cued)
 		{
 			MessageView messageView = new MessageView("You", animate: true);
+			messageView.SetTime(turn.Created);
 			messageView.ShowPictures(turn.Attachments);
 			messageView.Update(Attachments.VisibleText(turn), "", null, "", renderMarkdown: false);
 			Messages.Children.Add(messageView);

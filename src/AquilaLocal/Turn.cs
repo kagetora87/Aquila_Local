@@ -142,6 +142,9 @@ public class Turn
 
 	public DateTimeOffset Created { get; set; } = DateTimeOffset.Now;
 
+	/// <summary>When the reply finished (null for older chats and replies still being written; Created stands in).</summary>
+	public DateTimeOffset? RepliedAt { get; set; }
+
 	public List<string> Activity { get; set; } = new List<string>();
 
 	public string Metrics { get; set; } = "";

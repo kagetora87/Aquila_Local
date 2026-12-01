@@ -481,6 +481,7 @@ public partial class MainWindow
 		pendingAttachments.Clear();
 		RenderAttachmentChips();
 		MessageView mine = new MessageView("You", animate: true);
+		mine.SetTime(turn.Created);
 		mine.Update(Attachments.VisibleText(turn), "", null, "", renderMarkdown: false);
 		Messages.Children.Add(mine);
 		userViews[turn.Id] = mine;
@@ -742,6 +743,7 @@ public partial class MainWindow
 			}
 			turn.Answer = reply;
 			turn.Status = "complete";
+			turn.RepliedAt = DateTimeOffset.Now;
 			turn.AnsweredAt = DateTimeOffset.Now;
 			if (current == session && IsActive)
 			{
