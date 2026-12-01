@@ -45,4 +45,13 @@ public sealed class YourDayTests
         Assert.Equal("at home and free", d.StatusAt(new DateTimeOffset(2026, 12, 1, 16, 30, 0, Pt)));
         Assert.Contains("out with friends until 10:00 PM", d.SinceLine("Ru", new DateTimeOffset(2026, 12, 1, 16, 30, 0, Pt), new DateTimeOffset(2026, 12, 1, 23, 0, 0, Pt)));
     }
+
+    [Fact]
+    public void Being_with_someone_replaces_what_the_schedule_said()
+    {
+        YourDay d = Takeru();
+        var with = new[] { (new DateTimeOffset(2026, 12, 1, 17, 0, 0, Pt), new DateTimeOffset(2026, 12, 1, 20, 0, 0, Pt), "with Mae") };
+        string since = d.SinceLine("Ru", new DateTimeOffset(2026, 12, 1, 16, 30, 0, Pt), new DateTimeOffset(2026, 12, 1, 21, 0, 0, Pt), with);
+        Assert.Equal("Since then Ru was at home and free until 5:00 PM, then with Mae until 8:00 PM, then at home and free until now.", since);
+    }
 }

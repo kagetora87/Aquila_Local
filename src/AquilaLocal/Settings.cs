@@ -108,6 +108,9 @@ public class Settings
 	/// <summary>What you're doing (your usual day and a status set by hand), so your companions know where you are.</summary>
 	public AquilaLocal.Companion.YourDay YourDay { get; set; } = new AquilaLocal.Companion.YourDay();
 
+	/// <summary>Your status and usual day in each reality (by reality id); a new reality starts from <see cref="YourDay"/>'s usual day.</summary>
+	public Dictionary<string, AquilaLocal.Companion.YourDay> YourDays { get; set; } = new Dictionary<string, AquilaLocal.Companion.YourDay>();
+
 	/// <summary>Your other PCs, lending their graphics cards (Settings › Other PCs).</summary>
 	public HelperOptions Helpers { get; set; } = new HelperOptions();
 

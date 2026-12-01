@@ -30,7 +30,101 @@ public partial class MainWindow
 	/// <summary>Back after at least this long: before her reply she goes over what happened in between.</summary>
 	private static readonly TimeSpan BridgeAfter = TimeSpan.FromHours(3);
 
-	private YourDay YourDay => settings.YourDay ??= new YourDay();
+	/// <summary>A gap this long between your messages ends a scene with someone.</summary>
+	private static readonly TimeSpan SceneGap = TimeSpan.FromMinutes(45);
+
+	/// <summary>A scene is taken to go on this long after your last message in it.</summary>
+	private static readonly TimeSpan SceneTail = TimeSpan.FromMinutes(15);
+
+	/// <summary>Your status and usual day in the reality you're in now.</summary>
+	private YourDay YourDay => YourDayIn(ActiveRealityId());
+
+	private string ActiveRealityId()
+	{
+		try
+		{
+			return Realities.Active.Id;
+		}
+		catch (InvalidOperationException)
+		{
+			return "";
+		}
+	}
+
+	/// <summary>Your status and usual day in one reality; a reality you haven't set one for starts from your usual day.</summary>
+	private YourDay YourDayIn(string realityId)
+	{
+		settings.YourDay ??= new YourDay();
+		if (realityId.Length == 0)
+		{
+			return settings.YourDay;
+		}
+		settings.YourDays ??= new Dictionary<string, YourDay>();
+		if (!settings.YourDays.TryGetValue(realityId, out YourDay? day))
+		{
+			day = new YourDay { Blocks = settings.YourDay.Blocks.Select((YourBlock b) => new YourBlock { From = b.From, To = b.To, Status = b.Status }).ToList(), Manual = settings.YourDay.Manual, ManualFrom = settings.YourDay.ManualFrom };
+			settings.YourDays[realityId] = day;
+		}
+		return day;
+	}
+
+	/// <summary>Your status and usual day as this companion knows them: the ones in her reality.</summary>
+	private YourDay YourDayFor(string personaId) => YourDayIn(Realities.Of(personaId)?.Id ?? ActiveRealityId());
+
+	/// <summary>
+	/// The times you were actually with another companion (chatting in her reality) between two moments, as she
+	/// (the viewer) would know them: "with Mae" if she knows Mae, else "busy with someone". Her own chats aren't here.
+	/// </summary>
+	private List<(DateTimeOffset From, DateTimeOffset To, string Status)> ScenesWithOthers(string viewerId, DateTimeOffset from, DateTimeOffset to)
+	{
+		var scenes = new List<(DateTimeOffset From, DateTimeOffset To, string Status)>();
+		string? reality = Realities.Of(viewerId)?.Id;
+		foreach (ChatSession c in chats)
+		{
+			if (string.Equals(c.PersonaId, viewerId, StringComparison.OrdinalIgnoreCase) || IsSelf(c.PersonaId)
+				|| c.PresentGuests.Any((AquilaLocal.Companion.Group.ChatGuest g) => string.Equals(g.PersonaId, viewerId, StringComparison.OrdinalIgnoreCase))
+				|| !string.Equals(Realities.Of(c.PersonaId)?.Id, reality, StringComparison.OrdinalIgnoreCase))
+			{
+				continue;
+			}
+			string label = Relationships.Known(viewerId, c.PersonaId) ? "with " + c.PersonaName : "busy with someone";
+			List<DateTimeOffset> times = c.Turns.Where((Turn t) => !t.Unprompted && t.Status == "complete")
+				.SelectMany((Turn t) => t.AnsweredAt is DateTimeOffset a ? new[] { t.Created, a } : new[] { t.Created })
+				.Where((DateTimeOffset t) => t > from - SceneGap && t < to).OrderBy((DateTimeOffset t) => t).ToList();
+			int i = 0;
+			while (i < times.Count)
+			{
+				DateTimeOffset start = times[i], end = times[i];
+				while (i + 1 < times.Count && times[i + 1] - end < SceneGap)
+				{
+					end = times[++i];
+				}
+				i++;
+				end += SceneTail;
+				if (end > from && start < to)
+				{
+					scenes.Add((start.ToLocalTime(), end.ToLocalTime(), label));
+				}
+			}
+		}
+		return scenes;
+	}
+
+	/// <summary>What you did between two moments, as this companion knows it: your usual day there, with your real scenes with others laid over it.</summary>
+	private string SinceFor(string personaId, DateTimeOffset from, DateTimeOffset now) =>
+		YourDayFor(personaId).SinceLine(UserNameForCompanions(), from.ToLocalTime(), now.ToLocalTime(), ScenesWithOthers(personaId, from, now));
+
+	/// <summary>Where you are right now, as this companion knows it: with someone else if you're mid-scene with them, else your status there.</summary>
+	private string NowFor(string personaId, DateTimeOffset now)
+	{
+		string userName = UserNameForCompanions();
+		var current = ScenesWithOthers(personaId, now - TimeSpan.FromHours(6), now).Where((s) => s.To > now).OrderByDescending((s) => s.From).ToList();
+		if (current.Count > 0)
+		{
+			return "Right now " + userName + " is " + current[0].Status + ".";
+		}
+		return YourDayFor(personaId).NowLine(userName, now.ToLocalTime());
+	}
 
 	private void BuildYourStatus()
 	{
@@ -76,6 +170,10 @@ public partial class MainWindow
 		ContextMenu menu = new ContextMenu { PlacementTarget = yourStatusButton, Placement = PlacementMode.Right, HorizontalOffset = 6 };
 		string currentStatus = YourDay.StatusAt(now);
 		bool following = YourDay.FollowingSchedule(now);
+		if (Realities.All.Count > 1)
+		{
+			menu.Items.Add(new MenuItem { Header = "In " + Realities.Active.Name, IsEnabled = false, ToolTip = "Each reality has its own status and usual day" });
+		}
 		MenuItem auto = new MenuItem { Header = "Follow my usual day", IsCheckable = true, IsChecked = following, ToolTip = YourDay.Blocks.Count > 0 ? "Your status changes by itself with your usual day" : "Set your usual day first (below)" };
 		auto.Click += delegate { SetManualStatus(""); };
 		menu.Items.Add(auto);
@@ -106,6 +204,8 @@ public partial class MainWindow
 			if (window.ShowDialog() == true)
 			{
 				YourDay.Blocks = window.Blocks;
+				// The newest usual day is what a new reality starts from.
+				(settings.YourDay ??= new YourDay()).Blocks = window.Blocks.Select((YourBlock b) => new YourBlock { From = b.From, To = b.To, Status = b.Status }).ToList();
 				SaveSettingsQuietly();
 				RefreshYourStatus();
 			}
@@ -135,7 +235,15 @@ public partial class MainWindow
 	}
 
 	/// <summary>Where you are right now, for her reply (empty when nothing's set).</summary>
-	private string YourStatusNote(DateTimeOffset now) => YourDay.NowLine(UserNameForCompanions(), now);
+	private string YourStatusNote(string personaId, DateTimeOffset now)
+	{
+		string line = NowFor(personaId, now);
+		if (line.Length == 0)
+		{
+			return "";
+		}
+		return line + " (That's from " + UserNameForCompanions() + "'s status and usual day. If your conversation or scene together says where they are, that comes first.)";
+	}
 
 	private const string BridgeSystem =
 		"You are a companion going over, in your own head, what happened between the last time you were with the user and now, so you can pick up naturally. " +
@@ -180,7 +288,7 @@ public partial class MainWindow
 		catch (Exception ex) when (ex is System.IO.IOException || ex is UnauthorizedAccessException || ex is PersonaConfigException)
 		{
 		}
-		string since = YourDay.SinceLine(userName, leftAt.ToLocalTime(), now.ToLocalTime());
+		string since = SinceFor(session.PersonaId, leftAt, now);
 		string user = "You are " + name + ". The user is " + userName + ".\n"
 			+ "Your last scene together ended " + leftAt.ToLocalTime().ToString("dddd h:mm tt", System.Globalization.CultureInfo.InvariantCulture) + " (" + HealthCheck.Ago(now - leftAt) + "). It's now " + now.ToLocalTime().ToString("dddd h:mm tt", System.Globalization.CultureInfo.InvariantCulture) + ".\n"
 			+ (since.Length > 0 ? since + "\n" : userName + "'s whereabouts since then are unknown; keep it vague.\n")

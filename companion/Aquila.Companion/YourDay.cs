@@ -164,10 +164,56 @@ public sealed partial class YourDay
         return $"Right now {name} is {status} (until about {Clock(until)}).";
     }
 
-    /// <summary>"Since then Ru was asleep until 6:00 AM, then at home until 7:00 AM, then at work until now." Empty when nothing's set.</summary>
-    public string SinceLine(string name, DateTimeOffset from, DateTimeOffset local)
+    /// <summary>
+    /// The timeline with what really happened laid over the schedule: stretches where you were actually with
+    /// someone (a scene in a chat) replace whatever the schedule said for those times.
+    /// </summary>
+    public List<(DateTimeOffset From, DateTimeOffset To, string Status)> Timeline(DateTimeOffset from, DateTimeOffset to, IEnumerable<(DateTimeOffset From, DateTimeOffset To, string Status)> overrides)
     {
-        List<(DateTimeOffset From, DateTimeOffset To, string Status)> parts = Timeline(from, local).Where(p => p.Status.Length > 0).ToList();
+        List<(DateTimeOffset From, DateTimeOffset To, string Status)> parts = Timeline(from, to);
+        foreach ((DateTimeOffset of, DateTimeOffset ot, string os) in overrides.Where(o => o.To > from && o.From < to).OrderBy(o => o.From))
+        {
+            DateTimeOffset a = of < from ? from : of, b = ot > to ? to : ot;
+            var next = new List<(DateTimeOffset, DateTimeOffset, string)>();
+            foreach ((DateTimeOffset pf, DateTimeOffset pt, string ps) in parts)
+            {
+                if (pt <= a || pf >= b)
+                {
+                    next.Add((pf, pt, ps));
+                    continue;
+                }
+                if (pf < a)
+                {
+                    next.Add((pf, a, ps));
+                }
+                if (pt > b)
+                {
+                    next.Add((b, pt, ps));
+                }
+            }
+            next.Add((a, b, os));
+            parts = next.OrderBy(p => p.Item1).ToList();
+        }
+        // Join neighbours that say the same.
+        var joined = new List<(DateTimeOffset From, DateTimeOffset To, string Status)>();
+        foreach (var p in parts)
+        {
+            if (joined.Count > 0 && joined[^1].Status == p.Status && joined[^1].To >= p.From)
+            {
+                joined[^1] = (joined[^1].From, p.To, p.Status);
+            }
+            else
+            {
+                joined.Add(p);
+            }
+        }
+        return joined;
+    }
+
+    /// <summary>"Since then Ru was asleep until 6:00 AM, then at home until 7:00 AM, then at work until now." Empty when nothing's set.</summary>
+    public string SinceLine(string name, DateTimeOffset from, DateTimeOffset local, IEnumerable<(DateTimeOffset From, DateTimeOffset To, string Status)>? overrides = null)
+    {
+        List<(DateTimeOffset From, DateTimeOffset To, string Status)> parts = (overrides == null ? Timeline(from, local) : Timeline(from, local, overrides)).Where(p => p.Status.Length > 0).ToList();
         if (parts.Count == 0)
         {
             return "";
