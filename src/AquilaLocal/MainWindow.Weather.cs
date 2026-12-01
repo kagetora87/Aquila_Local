@@ -269,12 +269,12 @@ public partial class MainWindow
 	internal static FrameworkElement WeatherCard(WeatherNow w)
 	{
 		DateTimeOffset now = DateTimeOffset.Now;
-		(Color top, Color bottom) = WeatherArt.Sky(w.Kind, w.IsDay);
+		(Color skyTop, Color skyBottom) = WeatherArt.Sky(w.Kind, w.IsDay);
 		Border card = new Border
 		{
 			CornerRadius = new CornerRadius(14),
 			Padding = new Thickness(16, 14, 16, 12),
-			Background = new LinearGradientBrush(top, bottom, new Point(0, 0), new Point(1, 1)),
+			Background = new LinearGradientBrush(skyTop, skyBottom, new Point(0, 0), new Point(1, 1)),
 			SnapsToDevicePixels = true
 		};
 		Brush white = Brushes.White;
