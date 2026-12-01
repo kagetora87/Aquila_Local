@@ -22,9 +22,10 @@ public static class MemoryPick
 
     /// <param name="query">Lazily embeds the recent conversation (only asked for when not everything fits); may return null.</param>
     /// <param name="vectorOf">Embeds one memory (the runtime caches these).</param>
-    public static List<MemoryEntry> Choose(IReadOnlyList<MemoryEntry> active, int maxTokens, Func<float[]?>? query, Func<MemoryEntry, float[]> vectorOf)
+    /// <param name="perEntry">Extra tokens each shown memory costs (the date in front of it).</param>
+    public static List<MemoryEntry> Choose(IReadOnlyList<MemoryEntry> active, int maxTokens, Func<float[]?>? query, Func<MemoryEntry, float[]> vectorOf, int perEntry = 0)
     {
-        if (Fits(active, maxTokens))
+        if (Fits(active, maxTokens, perEntry))
         {
             return active.ToList();
         }
@@ -40,7 +41,7 @@ public static class MemoryPick
             chosen.Add(e.Id);
         }
         // Seeds alone too big (they're capped at setup, so only with a tiny window): keep what fits of them.
-        if (!Fits(active.Where(e => chosen.Contains(e.Id)).ToList(), maxTokens))
+        if (!Fits(active.Where(e => chosen.Contains(e.Id)).ToList(), maxTokens, perEntry))
         {
             chosen.Clear();
             if (standing != null)
@@ -58,11 +59,11 @@ public static class MemoryPick
             double relevance = q == null ? 0 : Math.Max(0, VectorMemory.Cosine(q, vectorOf(e)));
             rank[e.Id] = RelevanceWeight * relevance + RecencyWeight * recency + (e.Layer == MemoryLayers.Facts ? FactLean : 0);
         }
-        int used = TokenEstimate.Of(Render(active.Where(e => chosen.Contains(e.Id)).ToList()));
+        int used = TokenEstimate.Of(Render(active.Where(e => chosen.Contains(e.Id)).ToList())) + perEntry * chosen.Count;
         // Layer headings ("Facts:", …) are counted once up front, so each item is just its own line.
         foreach (MemoryEntry e in active.Where(e => !chosen.Contains(e.Id)).OrderByDescending(e => rank[e.Id]))
         {
-            int cost = TokenEstimate.Of("- " + e.Text.Trim() + "\n");
+            int cost = TokenEstimate.Of("- " + e.Text.Trim() + "\n") + perEntry;
             if (used + cost > maxTokens - 10)
             {
                 continue;
@@ -72,7 +73,7 @@ public static class MemoryPick
         }
         List<MemoryEntry> result = active.Where(e => chosen.Contains(e.Id)).ToList();
         // Rounding can leave it a hair over: drop the lowest ranked until the block really fits.
-        while (result.Count > 0 && !Fits(result, maxTokens))
+        while (result.Count > 0 && !Fits(result, maxTokens, perEntry))
         {
             MemoryEntry worst = result.Where(e => e.Id != standing?.Id).OrderBy(e => rank[e.Id]).FirstOrDefault() ?? result[0];
             result.Remove(worst);
@@ -80,7 +81,7 @@ public static class MemoryPick
         return result;
     }
 
-    public static bool Fits(IReadOnlyList<MemoryEntry> entries, int maxTokens) => TokenEstimate.Of(Render(entries)) <= maxTokens;
+    public static bool Fits(IReadOnlyList<MemoryEntry> entries, int maxTokens, int perEntry = 0) => TokenEstimate.Of(Render(entries)) + perEntry * entries.Count <= maxTokens;
 
     private static string Render(IReadOnlyList<MemoryEntry> entries) => new StateBlock
     {

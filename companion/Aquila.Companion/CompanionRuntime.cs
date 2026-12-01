@@ -225,7 +225,7 @@ public sealed class CompanionRuntime
         {
             pinnedFor = PinKey;
             knownIds = active.Select(e => e.Id).ToHashSet();
-            pinnedIds = MemoryPick.Choose(active, MemoryCap - active.Count * 4, pinQuery, VectorOf).Select(e => e.Id).ToHashSet();
+            pinnedIds = MemoryPick.Choose(active, MemoryCap, pinQuery, VectorOf, perEntry: 4).Select(e => e.Id).ToHashSet();
             LastPin = (pinnedIds.Count, active.Count);
         }
         List<MemoryEntry> pinned = active.Where(e => pinnedIds.Contains(e.Id)).ToList();

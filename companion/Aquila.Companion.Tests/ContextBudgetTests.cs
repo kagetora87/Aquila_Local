@@ -108,7 +108,7 @@ public sealed class ContextBudgetTests
         {
             store.AddMemory(MemoryLayers.Feelings, $"Ordinary feeling {i} about a quiet afternoon at home with tea.", MemoryAuthors.Persona, "test", TestPersona.T0.AddMinutes(i));
         }
-        store.AddMemory(MemoryLayers.Facts, "Their sister Akiko plays the bassoon in Osaka.", MemoryAuthors.Persona, "test", TestPersona.T0.AddMinutes(1));
+        store.AddMemory(MemoryLayers.Facts, "Their sister Akiko plays the bassoon in the Osaka city orchestra on most weekends, and teaches it too.", MemoryAuthors.Persona, "test", TestPersona.T0.AddMinutes(1));
         CompanionRuntime rt = CompanionRuntime.ForTests(c, store, new FakeEmbedder());
         rt.PinKey = "chat:0";
 
