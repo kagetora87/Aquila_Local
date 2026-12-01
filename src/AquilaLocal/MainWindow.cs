@@ -121,6 +121,9 @@ public partial class MainWindow : AquilaWindow
 
 	private MessageView? live;
 
+	/// <summary>The chat her reply is being written in, while it is: you can look at other chats meanwhile.</summary>
+	private ChatSession? liveSession;
+
 	/// <summary>The reply view of each turn in the open chat, so notices like "New memory created" can be added later.</summary>
 	private readonly Dictionary<string, MessageView> replyViews = new Dictionary<string, MessageView>();
 
@@ -2517,6 +2520,13 @@ public partial class MainWindow : AquilaWindow
 			}
 			Messages.Children.Add(messageView);
 			userViews[turn.Id] = messageView;
+			if (live != null && turn == activeTurn && current == liveSession)
+			{
+				// Back in the chat she's still writing in: show the same reply, still filling in.
+				Messages.Children.Add(live);
+				replyViews[turn.Id] = live;
+				continue;
+			}
 			MessageView messageView2 = turn.ByGuest ? new MessageView(turn.SpeakerName, animate: false, GuestPicture(turn.SpeakerId)) : new MessageView(current.Speaker, animate: false, avatar);
 			ShowReply(messageView2, turn, generating: false);
 			messageView2.SetReaction(turn.UserReaction, "You");
@@ -2944,6 +2954,7 @@ public partial class MainWindow : AquilaWindow
 		UiSounds.Play(UiSound.Send);
 		sendStarted = DateTime.UtcNow;
 		activeTurn = turn;
+		liveSession = session;
 		if (!cued && again == null)
 		{
 			Composer.Clear();
@@ -3133,6 +3144,7 @@ public partial class MainWindow : AquilaWindow
 			}
 			activeTurn = null;
 			live = null;
+			liveSession = null;
 			operation.Dispose();
 			operation = null;
 			SetBusy(value: false);
@@ -3154,7 +3166,7 @@ public partial class MainWindow : AquilaWindow
 			ShowReply(live, activeTurn, activeTurn.Status == "generating");
 			RefreshUsage();
 			dirtyRender = false;
-			if (followBottom)
+			if (followBottom && (liveSession == null || current == liveSession))
 			{
 				ChatScroll.ScrollToEnd();
 			}
@@ -3165,7 +3177,8 @@ public partial class MainWindow : AquilaWindow
 	{
 		busy = value;
 		NewButton.IsEnabled = !value;
-		ChatsList.IsEnabled = !value;
+		// While she writes a reply you can still look at your other chats (sending waits until she's done).
+		ChatsList.IsEnabled = !value || liveSession != null;
 		SetupControls.IsEnabled = !value;
 		VoiceReplayButton.IsEnabled = !value;
 		PictureMomentButton.IsEnabled = !value && !drawingMoment;
