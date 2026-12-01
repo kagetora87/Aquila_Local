@@ -2320,6 +2320,7 @@ public partial class MainWindow : AquilaWindow
 		renderTimer.Start();
 		InitializeFeatures();
 		InitializeHelpers();
+		InitializePhone();
 		InitializeAvatar();
 		InitializeVoice();
 		InitializeShell();
@@ -3614,6 +3615,7 @@ public partial class MainWindow : AquilaWindow
 				// So the next start doesn't re-read the whole chat before the first reply.
 				await engine.SaveForNextStartAsync(saveDeadline.Token);
 			}
+			await StopPhoneAsync();
 			await StopHelpersAsync();
 			engine.Dispose();
 			semantic.Dispose();
