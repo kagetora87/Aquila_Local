@@ -198,27 +198,27 @@ public partial class MainWindow
 		MenuItem remove = MenuEntry("", "Remove a paused reality…", "Its companions join this one; nothing is deleted from their memories", !book.Active.Inner && book.Stories.Any((Reality r) => r.Id != book.ActiveId), delegate { RemoveReality(); });
 		menu.Items.Add(remove);
 		menu.Items.Add(new Separator());
-		MenuItem lives = new MenuItem { Header = "Lives in paused realities", ToolTip = "Normally everyone in a paused reality is frozen in time. Tick one to let its companions go on thinking, going out and talking to each other while you're elsewhere. They message you once you're back there." };
-		MenuItem every = new MenuItem { Header = "Every reality", IsCheckable = true, IsChecked = book.AllKeepLiving, ToolTip = "All paused realities go on living, new ones too" };
+		// The app's menus have no submenus, so these sit in the menu itself under a heading.
+		MenuItem lives = new MenuItem { Header = "Lives in paused realities (ticked = they go on living)", IsEnabled = false, ToolTip = "Normally everyone in a paused reality is frozen in time. Tick one to let its companions go on thinking, going out and talking to each other while you're elsewhere. They message you once you're back there." };
+		menu.Items.Add(lives);
+		MenuItem every = new MenuItem { Header = "    Every reality", IsCheckable = true, IsChecked = book.AllKeepLiving, ToolTip = "All paused realities go on living, new ones too" };
 		every.Click += delegate { SetRealitiesLiving(null, !book.AllKeepLiving); };
-		lives.Items.Add(every);
-		lives.Items.Add(new Separator());
+		menu.Items.Add(every);
 		foreach (Reality r in book.Stories)
 		{
 			string rid = r.Id;
 			bool on = r.KeepsLiving || book.AllKeepLiving;
 			MenuItem one = new MenuItem
 			{
-				Header = r.Name + (r.Id == book.ActiveId ? "  ·  going on now" : ""),
+				Header = "    " + r.Name + (r.Id == book.ActiveId ? " (also after you leave it)" : ""),
 				IsCheckable = true,
 				IsChecked = on,
 				IsEnabled = !book.AllKeepLiving,
 				ToolTip = r.Id == book.ActiveId ? "Ticked, it keeps living after you switch away from it" : on ? "Its companions are living while it's paused" : "Frozen in time while paused"
 			};
 			one.Click += delegate { SetRealitiesLiving(rid, !r.KeepsLiving); };
-			lives.Items.Add(one);
+			menu.Items.Add(one);
 		}
-		menu.Items.Add(lives);
 		menu.IsOpen = true;
 	}
 
