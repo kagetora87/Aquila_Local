@@ -79,6 +79,7 @@ public sealed class CompanionRuntime
     public PreparedTurn Prepare(string userText, ISet<string> verbatimTurnIds, bool sameSession, DateTimeOffset now, bool withUser = true)
     {
         using IDisposable connection = Store.Hold();
+        turnText = withUser ? userText : "";
         string[] names = Config.Drives.Select(d => d.Name).ToArray();
         Dictionary<string, DriveValue> drives = Store.ReadDrives(names);
         // Read (and size-check) her card before anything is changed, so a bad card stops the turn cleanly.
@@ -118,6 +119,11 @@ public sealed class CompanionRuntime
         (InjectedContext context, string top, card) = Assemble(q, () => PinQuery(userText));
         // Only moments that are really about the same thing come to mind (0.2 let nearly anything in).
         List<Recalled> recalled = Memory.Search(q, Config.Memory.RetrieveTopK, verbatimTurnIds, RecallAbove);
+        // Names, places and dates the meaning search can miss: moments that share a rare word with the message.
+        foreach (Recalled k in Memory.KeywordSearch(userText, MaxByWord, verbatimTurnIds).Where(k => recalled.All(r => r.Exchange.Id != k.Exchange.Id)))
+        {
+            recalled.Add(k);
+        }
         string recalledText = ContextInjector.RecalledBlock(recalled, now);
         // Now and then a looser association drifts up, the way one thing reminds a person of another.
         if (Chance != null && Chance.NextDouble() < AssociationChance)
@@ -215,6 +221,12 @@ public sealed class CompanionRuntime
 
     public const double ResurfaceAbove = 0.35;
 
+    /// <summary>At most this many past moments, and this many left-out memories, come back by a shared rare word.</summary>
+    public const int MaxByWord = 2;
+
+    /// <summary>The message being answered, for recall by exact words.</summary>
+    private string turnText = "";
+
     /// <summary>What happened at the last pin, for the activity log: memories pinned of all, and how many were left out.</summary>
     public (int Pinned, int Total) LastPin { get; private set; }
 
@@ -239,13 +251,34 @@ public sealed class CompanionRuntime
         string fresh = newer.Count == 0 ? "" : "[Newly in your long-term memory (since this chat's memory was pinned)]\n" + string.Join("\n", newer.Select(e => "- " + Dated(e))) + "\n[End new memories]";
         if (turnQuery != null)
         {
-            List<MemoryEntry> back = active.Where(e => knownIds.Contains(e.Id) && !pinnedIds.Contains(e.Id))
+            List<MemoryEntry> leftOut = active.Where(e => knownIds.Contains(e.Id) && !pinnedIds.Contains(e.Id)).ToList();
+            List<MemoryEntry> back = leftOut
                 .Select(e => (Entry: e, Sim: VectorMemory.Cosine(turnQuery, VectorOf(e))))
                 .Where(x => x.Sim >= ResurfaceAbove)
                 .OrderByDescending(x => x.Sim)
                 .Take(MaxResurfaced)
                 .Select(x => x.Entry)
                 .ToList();
+            if (turnText.Length > 0 && leftOut.Count > 0)
+            {
+                // The rarity of a word is judged against all her memories, not just the left-out ones.
+                List<HashSet<string>> terms = active.Select(e => KeywordRecall.Terms(e.Text)).ToList();
+                var leftIds = leftOut.Select(e => e.Id).ToHashSet();
+                int byWord = 0;
+                foreach ((int index, _) in KeywordRecall.Rank(terms, turnText, active.Count))
+                {
+                    MemoryEntry e = active[index];
+                    if (byWord >= MaxByWord)
+                    {
+                        break;
+                    }
+                    if (leftIds.Contains(e.Id) && !back.Contains(e))
+                    {
+                        back.Add(e);
+                        byWord++;
+                    }
+                }
+            }
             if (back.Count > 0)
             {
                 string came = "[From your long-term memory, this came back to you just now]\n" + string.Join("\n", back.Select(e => "- " + Dated(e))) + "\n[End]";

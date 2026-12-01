@@ -115,6 +115,49 @@ public sealed class VectorMemory(PersonaStore store, IEmbedder embedder)
         return chosen.Select(c => new Recalled(c.E, c.Sim)).ToList();
     }
 
+    private readonly Dictionary<long, HashSet<string>> termCache = new();
+
+    /// <summary>
+    /// Past moments that share a rare, specific word with the message (a name, a place, a date): the ones the meaning
+    /// search can miss. See <see cref="KeywordRecall"/>.
+    /// </summary>
+    public List<Recalled> KeywordSearch(string query, int topK, ISet<string>? excludeTurnIds = null)
+    {
+        if (topK <= 0 || string.IsNullOrWhiteSpace(query) || KeywordRecall.Terms(query).Count == 0)
+        {
+            return new List<Recalled>();
+        }
+        List<long> ids = Snapshot().Select(x => x.Id).ToList();
+        List<long> missing;
+        lock (termCache)
+        {
+            missing = ids.Where(id => !termCache.ContainsKey(id)).ToList();
+        }
+        if (missing.Count > 0)
+        {
+            foreach (Exchange e in store.ExchangesById(missing))
+            {
+                HashSet<string> terms = KeywordRecall.Terms(e.User + " " + e.Reply);
+                lock (termCache)
+                {
+                    termCache[e.Id] = terms;
+                }
+            }
+        }
+        List<HashSet<string>> docs;
+        lock (termCache)
+        {
+            docs = ids.Select(id => termCache.TryGetValue(id, out HashSet<string>? t) ? t : new HashSet<string>()).ToList();
+        }
+        List<(int Index, double Score)> hits = KeywordRecall.Rank(docs, query, topK * 3);
+        Dictionary<long, Exchange> rows = store.ExchangesById(hits.Select(h => ids[h.Index])).ToDictionary(e => e.Id);
+        return hits.Select(h => rows.TryGetValue(ids[h.Index], out Exchange? e) ? e : null)
+            .Where(e => e != null && !(excludeTurnIds?.Contains(e.TurnId) ?? false))
+            .Take(topK)
+            .Select(e => new Recalled(e!, 0))
+            .ToList();
+    }
+
     public static double Cosine(float[] a, float[] b)
     {
         if (a.Length != b.Length)
