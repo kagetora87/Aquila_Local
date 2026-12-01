@@ -72,6 +72,35 @@ public partial class MainWindow
 		}
 	}
 
+	/// <summary>Whether she goes on living: in the reality you're in, or in a paused one you let keep living.</summary>
+	private bool IsAlive(string personaId)
+	{
+		if (personaId.Length == 0 || companion == null)
+		{
+			return true;
+		}
+		try
+		{
+			return Realities.IsAlive(personaId);
+		}
+		catch (PersonaConfigException)
+		{
+			return true;
+		}
+	}
+
+	private bool SameReality(string a, string b)
+	{
+		try
+		{
+			return string.Equals(Realities.Of(a)?.Id, Realities.Of(b)?.Id, StringComparison.OrdinalIgnoreCase);
+		}
+		catch (PersonaConfigException)
+		{
+			return true;
+		}
+	}
+
 	/// <summary>A chat belongs to the reality of the companion it's with; chats without one show everywhere.</summary>
 	private bool InActiveReality(ChatSession c) => !c.IsCompanion || c.PersonaId.Length == 0 || IsLive(c.PersonaId);
 
@@ -168,6 +197,28 @@ public partial class MainWindow
 		menu.Items.Add(MenuEntry("", "Rename “" + book.Active.Name + "”…", "", !book.Active.Inner, delegate { RenameReality(); }));
 		MenuItem remove = MenuEntry("", "Remove a paused reality…", "Its companions join this one; nothing is deleted from their memories", !book.Active.Inner && book.Stories.Any((Reality r) => r.Id != book.ActiveId), delegate { RemoveReality(); });
 		menu.Items.Add(remove);
+		menu.Items.Add(new Separator());
+		MenuItem lives = new MenuItem { Header = "Lives in paused realities", ToolTip = "Normally everyone in a paused reality is frozen in time. Tick one to let its companions go on thinking, going out and talking to each other while you're elsewhere. They message you once you're back there." };
+		MenuItem every = new MenuItem { Header = "Every reality", IsCheckable = true, IsChecked = book.AllKeepLiving, ToolTip = "All paused realities go on living, new ones too" };
+		every.Click += delegate { SetRealitiesLiving(null, !book.AllKeepLiving); };
+		lives.Items.Add(every);
+		lives.Items.Add(new Separator());
+		foreach (Reality r in book.Stories)
+		{
+			string rid = r.Id;
+			bool on = r.KeepsLiving || book.AllKeepLiving;
+			MenuItem one = new MenuItem
+			{
+				Header = r.Name + (r.Id == book.ActiveId ? "  ·  going on now" : ""),
+				IsCheckable = true,
+				IsChecked = on,
+				IsEnabled = !book.AllKeepLiving,
+				ToolTip = r.Id == book.ActiveId ? "Ticked, it keeps living after you switch away from it" : on ? "Its companions are living while it's paused" : "Frozen in time while paused"
+			};
+			one.Click += delegate { SetRealitiesLiving(rid, !r.KeepsLiving); };
+			lives.Items.Add(one);
+		}
+		menu.Items.Add(lives);
 		menu.IsOpen = true;
 	}
 
@@ -187,7 +238,8 @@ public partial class MainWindow
 		}
 		InterruptLiving();
 		DateTimeOffset now = DateTimeOffset.Now;
-		List<string> leaving = book.Active.PersonaIds.ToList();
+		// A reality you let keep living goes on after you leave it.
+		List<string> leaving = book.Lives(book.Active) && (book.Active.KeepsLiving || book.AllKeepLiving) ? new List<string>() : book.Active.PersonaIds.ToList();
 		TimeSpan pause = book.Switch(realityId, now);
 		Reality back = book.Active;
 		try
@@ -252,6 +304,93 @@ public partial class MainWindow
 			}
 		}
 		StatusText.Text = "Now in “" + back.Name + "”";
+	}
+
+	/// <summary>Lets one paused reality (or all, with a null id) go on living, or freezes it again. Frozen time doesn't count for them.</summary>
+	private void SetRealitiesLiving(string? realityId, bool on)
+	{
+		RealityBook book = Realities;
+		book.Reload();
+		DateTimeOffset now = DateTimeOffset.Now;
+		List<(Reality Reality, TimeSpan Pause)> thawed = new List<(Reality, TimeSpan)>();
+		List<string> frozen = new List<string>();
+		if (realityId == null)
+		{
+			List<string> wasLiving = book.Stories.Where((Reality r) => r.Id != book.ActiveId && book.Lives(r)).Select((Reality r) => r.Id).ToList();
+			thawed = book.SetAllKeepLiving(on, now);
+			frozen = book.Stories.Where((Reality r) => wasLiving.Contains(r.Id) && !book.Lives(r)).SelectMany((Reality r) => r.PersonaIds).ToList();
+		}
+		else if (book.All.FirstOrDefault((Reality x) => x.Id == realityId) is Reality one)
+		{
+			bool was = book.Lives(one);
+			TimeSpan pause = book.SetKeepsLiving(one, on, now);
+			if (!was && book.Lives(one))
+			{
+				thawed.Add((one, pause));
+			}
+			else if (was && !book.Lives(one))
+			{
+				frozen.AddRange(one.PersonaIds);
+			}
+		}
+		try
+		{
+			book.Save();
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+		{
+			Notice("Couldn't save the realities: " + ex.Message);
+			return;
+		}
+		if (frozen.Count > 0)
+		{
+			InterruptLiving();
+			EndMeetupsOf(frozen);
+		}
+		foreach ((Reality back, TimeSpan pause) in thawed)
+		{
+			if (pause <= TimeSpan.Zero)
+			{
+				continue;
+			}
+			List<string> waking = back.PersonaIds.ToList();
+			foreach (string id in waking)
+			{
+				MoveWhereaboutsOn(id, pause);
+			}
+			pendingCompanion = AfterPending(pendingCompanion, () => Task.Run(delegate
+			{
+				try
+				{
+					foreach (string id in waking)
+					{
+						MoveClocksOn(id, pause);
+					}
+				}
+				catch (Exception ex)
+				{
+					App.LogError(ex);
+				}
+			}));
+		}
+		string what = realityId == null ? "Every reality" : "“" + (book.All.FirstOrDefault((Reality x) => x.Id == realityId)?.Name ?? "That reality") + "”";
+		StatusText.Text = what + (on ? " keeps living while paused." : " is frozen in time while paused.");
+	}
+
+	private void EndMeetupsOf(List<string> personaIds)
+	{
+		try
+		{
+			Meetups.Reload();
+			foreach (Meetup m in Meetups.All.Where((Meetup m) => !m.Ended && (personaIds.Contains(m.A) || personaIds.Contains(m.B))).ToList())
+			{
+				m.Ended = true;
+			}
+			Meetups.Save();
+		}
+		catch (Exception ex) when (ex is PersonaConfigException || ex is IOException)
+		{
+		}
 	}
 
 	/// <summary>Her paused time doesn't count: drives, "since we last talked", plans and whereabouts all move on by the pause.</summary>

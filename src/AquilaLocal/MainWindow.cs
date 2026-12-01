@@ -2766,11 +2766,6 @@ public partial class MainWindow : AquilaWindow
 				string personaId = session.PersonaId;
 				items.Add((ids.Count == 1 ? "New memory created" : $"{ids.Count} new memories created", delegate
 				{
-					if (busy)
-					{
-						Notice("Wait for the reply to finish, then open the memory.");
-						return;
-					}
 					OpenCompanions(personaId, ids);
 				}));
 			}
@@ -2787,11 +2782,6 @@ public partial class MainWindow : AquilaWindow
 				string personaId = session.PersonaId;
 				items.Add(("Changed outfit", delegate
 				{
-					if (busy)
-					{
-						Notice("Wait for the reply to finish, then open her wardrobe diary.");
-						return;
-					}
 					OpenCompanions(personaId, null, outfits);
 				}));
 			}
@@ -3523,15 +3513,8 @@ public partial class MainWindow : AquilaWindow
 
 	private void OpenMemories(string? selectId)
 	{
-		if (busy)
-		{
-			if (selectId != null)
-			{
-				Notice("Wait for the reply to finish, then open the memory.");
-			}
-			return;
-		}
-		if (!ReadSettings())
+		// Memories are saved one change at a time behind a lock, so they can be looked at (and edited) while someone replies.
+		if (!busy && !ReadSettings())
 		{
 			return;
 		}

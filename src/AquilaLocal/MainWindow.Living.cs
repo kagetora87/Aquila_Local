@@ -89,8 +89,8 @@ public partial class MainWindow
 	{
 		List<PersonaEntry> all = (companion?.Registry?.Load()?.Personas ?? new List<PersonaEntry>()).Where((PersonaEntry p) => p != null && companion!.IsSetUp(p.Id)).ToList();
 		List<string> chosen = settings?.Living?.PersonaIds ?? new List<string>();
-		// Companions in a paused reality are frozen in time.
-		all = all.Where((PersonaEntry p) => IsLive(p.Id)).ToList();
+		// Companions in a paused reality are frozen in time, unless you let that reality keep living.
+		all = all.Where((PersonaEntry p) => IsAlive(p.Id)).ToList();
 		return chosen.Count == 0 ? all : all.Where((PersonaEntry p) => chosen.Contains(p.Id)).ToList();
 	}
 
@@ -354,6 +354,11 @@ public partial class MainWindow
 	/// <summary>Why she can't message you now (the same rules as any message she sends first), or null.</summary>
 	private string? WhyNotTell(string personaId, DateTimeOffset now, LivingPolicy policy)
 	{
+		if (!IsLive(personaId))
+		{
+			// Her reality is living on while you're in another one: what she'd tell you waits until you're back there.
+			return "her reality isn't the one you're in";
+		}
 		bool waiting = LatestChatWith(personaId)?.Turns.LastOrDefault()?.Unprompted == true;
 		List<DateTimeOffset> earlier = Journal.Read(personaId).Where((JournalEntry e) => e.MessagedYou).Select((JournalEntry e) => e.At).ToList();
 		return LivingSchedule.WhyNoMessage(now, now.LocalDateTime.Hour, 1.0, earlier, waiting, policy, GenderOf(personaId));
@@ -561,7 +566,7 @@ public partial class MainWindow
 				}
 			}
 
-			if (settings.Living.MessageFirst)
+			if (settings.Living.MessageFirst && IsLive(personaId))
 			{
 				ChatSession? chat = chats.Where((ChatSession c) => c.PersonaId == personaId && !c.IsCall && c.Turns.Count > 0).OrderByDescending((ChatSession c) => c.Updated).FirstOrDefault();
 				bool waiting = chat?.Turns.LastOrDefault()?.Unprompted == true;

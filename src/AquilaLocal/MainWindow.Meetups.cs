@@ -78,7 +78,8 @@ public partial class MainWindow
 		Meetups.NextCheck = now + MeetupRules.NextWait(Random.Shared);
 		Meetups.Save();
 		Relationships.Reload();
-		List<(string A, string B)> pairs = MeetupRules.Pairs(ids, Relationships).Where(((string A, string B) p) => MeetupRules.WhyNot(p.A, p.B, Meetups, now) == null).ToList();
+		// Only companions in the same reality meet (paused realities that keep living have their own talks).
+		List<(string A, string B)> pairs = MeetupRules.Pairs(ids, Relationships).Where(((string A, string B) p) => MeetupRules.WhyNot(p.A, p.B, Meetups, now) == null && SameReality(p.A, p.B)).ToList();
 		if (pairs.Count == 0)
 		{
 			return false;
