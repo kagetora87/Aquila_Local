@@ -230,7 +230,8 @@ public sealed record InnerLifeInput(
     string Gender = Genders.Female,
     string ImageOfYou = "",
     string DreamTheme = "",
-    IReadOnlyList<string>? UsedDreams = null);
+    IReadOnlyList<string>? UsedDreams = null,
+    IReadOnlyList<string>? WornWords = null);
 
 /// <summary>
 /// What a dream is about tonight, picked at random so dreams don't all come out the same: sometimes led by her
@@ -238,6 +239,44 @@ public sealed record InnerLifeInput(
 /// </summary>
 public static class DreamThemes
 {
+    private static readonly HashSet<string> Common = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "about","above","across","after","again","against","almost","along","already","also","although","always","among","another","anything","around","away","back","because","been","before","behind","being","below","beneath","beside","between","both","came","cannot","could","didn't","does","doesn't","doing","done","don't","down","during","each","even","ever","every","everything","feel","feeling","feels","felt","find","first","from","further","going","gone","have","having","here","herself","himself","into","it's","itself","just","keep","know","last","like","little","long","look","looking","made","make","making","many","maybe","more","most","much","must","myself","need","never","next","nothing","once","only","other","over","really","right","same","seem","seems","should","since","some","something","still","such","than","that","that's","their","them","themselves","then","there","these","they","thing","things","think","this","those","though","through","till","time","together","toward","under","until","upon","very","want","wanted","wants","well","went","were","what","when","where","whether","which","while","with","within","without","would","you're","your","yours","yourself","i'm","i've","i'd","can't","won't","isn't","wasn't","make","dream","dreams","tonight","today","right","just","let","lets","onto","myself","around","every","enough","which"
+    };
+
+    /// <summary>
+    /// Words that keep turning up across many recent dreams and thoughts (in at least <paramref name="minTexts"/>
+    /// of them), most used first, leaving out common words and names. The model drifts back to the same few
+    /// images otherwise ("skin", "paper", "a physical weight").
+    /// </summary>
+    public static List<string> WornWords(IEnumerable<string> texts, IEnumerable<string> names, int minTexts = 3, int max = 14)
+    {
+        var skip = new HashSet<string>(names.SelectMany(n => n.Split(' ', StringSplitOptions.RemoveEmptyEntries)), StringComparer.OrdinalIgnoreCase);
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (string text in texts)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string raw in System.Text.RegularExpressions.Regex.Split(text ?? "", "[^A-Za-z']+"))
+            {
+                string w = raw.Trim('\'').ToLowerInvariant();
+                if (w.Length < 4 || Common.Contains(w) || skip.Contains(w))
+                {
+                    continue;
+                }
+                // "weights" and "weight" count as one.
+                if (w.EndsWith("s") && !w.EndsWith("ss") && w.Length > 4)
+                {
+                    w = w[..^1];
+                }
+                if (seen.Add(w))
+                {
+                    counts[w] = counts.TryGetValue(w, out int c) ? c + 1 : 1;
+                }
+            }
+        }
+        return counts.Where(kv => kv.Value >= minTexts).OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal).Take(max).Select(kv => kv.Key).ToList();
+    }
+
     public static readonly IReadOnlyList<string> Themes = new[]
     {
         "a place from {p} past, changed in some impossible way",
@@ -273,10 +312,9 @@ public static class DreamThemes
         "with a sound or a voice",
         "with a single strange image",
         "with a line of dialogue",
-        "with a feeling in the body (cold, weightless, heavy, burning)",
+        "with a feeling in the body",
         "with the light or the colour of the sky",
         "with an object in {p} hands",
-        "with a smell or a taste",
     };
 
     /// <summary>
@@ -459,6 +497,20 @@ public static class InnerLifePrompt
             {
                 sb.Append("- ").Append(Braces(Clip(Flatten(d), 220))).Append('\n');
             }
+            // The openings especially drift together ("A heavy…", "The taste of…").
+            List<string> starts = input.UsedDreams!.Take(10).Select(d => string.Join(' ', Flatten(d).Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2)).TrimEnd(',', '.'))
+                .Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (starts.Count > 0)
+            {
+                sb.Append("Don't begin the way those begin (").Append(string.Join("; ", starts.Select(x => "\"" + Braces(x) + "…\""))).Append("), and don't open on a smell, a taste or something heavy.\n");
+            }
+        }
+        if ((input.WornWords?.Count ?? 0) > 0)
+        {
+            // The same model writes everyone's dreams and thoughts, and it keeps reaching for the same few words.
+            sb.Append("\nWords that keep coming up in everyone's dreams and thoughts lately, so they've gone stale: ")
+              .Append(string.Join(", ", input.WornWords!.Select(Braces)))
+              .Append(". Leave every one of them out this time (and their obvious stand-ins), and find other images.\n");
         }
         if (input.Asleep && input.DreamTheme.Trim().Length > 0)
         {

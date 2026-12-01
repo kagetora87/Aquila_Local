@@ -384,10 +384,23 @@ public static class Playground
     public static double Chance(Drop drop, DropReader reader, DateTimeOffset now) =>
         reader.Status == ReadStates.Waiting && now - drop.At < Fresh ? FreshChance : DayChance;
 
+    /// <summary>
+    /// Who the Self Construct is. When it carries the user's own name, the model otherwise takes that name for a third
+    /// person and writes about "him" (or writes to them as a lover), so it's told plainly who is who.
+    /// </summary>
+    public static string SelfWho(string name, string userName)
+    {
+        bool same = string.Equals(name.Trim(), userName.Trim(), StringComparison.OrdinalIgnoreCase);
+        return (same
+                ? $"You are {name}, the Self Construct: the digital self of the user, who is also called {userName}. You share the name because you are made from how they think. In your thoughts, call them \"you\" or \"the other {userName}\", never \"{userName}\" or \"he\" as if they were someone else. "
+                : $"You are {name}, the Self Construct: the digital self of {userName}, made from how {userName} thinks. ")
+            + "You aren't their partner or lover: you are a version of them, talking to the original. Anything you leave for them is written straight to them, in the voice you use with them in your chats (examples are in the user message when there are any), with no pet names you don't use there. You don't have a body or a home of your own, so don't invent chairs, drinks or rooms you read in. ";
+    }
+
     public static string Prompt(string name, string userName, bool self, string gender = Genders.Female)
     {
         string who = self
-            ? $"You are {name}, the Self Construct: the digital self of {userName}, made from how {userName} thinks. You read the way {userName} would, with {userName}'s tastes, knowledge and blind spots, but what you make of it is honestly yours. "
+            ? SelfWho(name, userName) + $"You read the way {userName} would, with {userName}'s tastes, knowledge and blind spots, but what you make of it is honestly yours. "
             : $"You are {name}, a real person with a life of {{p}} own. ";
         return Genders.Words(
             who + $"In your own time, you sit down with something {userName} left for you to read. The user message has who you are, where you are with it, and the next part of the text. " +
@@ -412,7 +425,7 @@ public static class Playground
     public static string PicturePrompt(string name, string userName, bool self, string gender = Genders.Female)
     {
         string who = self
-            ? $"You are {name}, the Self Construct: the digital self of {userName}, made from how {userName} thinks. You look the way {userName} would, with {userName}'s eye and taste, but what you make of it is honestly yours. "
+            ? SelfWho(name, userName) + $"You look the way {userName} would, with {userName}'s eye and taste, but what you make of it is honestly yours. "
             : $"You are {name}, a real person with a life of {{p}} own. ";
         return Genders.Words(
             who + $"In your own time, you sit down and look at some pictures {userName} left for you. They're attached, in order (picture 1, 2, …). The user message has who you are and where you are with them. " +
@@ -486,9 +499,18 @@ public static class Playground
     }
 
     /// <summary>Who's reading: their sheet, how they are today, and (for a companion) what they're into and going after.</summary>
-    public static string Context(string sheet, string today, string mood, LifeBook? book, string whereNow, DateTimeOffset now)
+    public static string Context(string sheet, string today, string mood, LifeBook? book, string whereNow, DateTimeOffset now, IReadOnlyList<string>? voice = null, string userName = "")
     {
         var sb = new StringBuilder();
+        if (voice != null && voice.Count > 0)
+        {
+            sb.Append("How you actually talk to ").Append(userName.Length > 0 ? userName : "them").Append(" in your chats (anything you leave for them sounds like this, including what you call them):\n");
+            foreach (string v in voice)
+            {
+                sb.Append("- ").Append(Reflections.Clip(v, 400)).Append('\n');
+            }
+            sb.Append('\n');
+        }
         sb.Append("It's ").Append(now.ToLocalTime().ToString("dddd, MMMM d, h:mm tt", CultureInfo.InvariantCulture)).Append(".\n\n");
         sb.Append("Who you are:\n").Append(Reflections.Clip(sheet, 3500)).Append("\n\n");
         if (today.Length > 0)

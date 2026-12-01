@@ -344,6 +344,26 @@ public partial class MainWindow
 		return all.OrderByDescending((JournalEntry e) => e.At).Take(10).Select((JournalEntry e) => e.Text).ToList();
 	}
 
+	/// <summary>Words everyone's dreams and thoughts of the last day and a half keep coming back to.</summary>
+	private List<string> WornWordsOfAll(DateTimeOffset now)
+	{
+		List<string> texts = new List<string>();
+		List<string> names = new List<string> { UserNameForCompanions() };
+		foreach (PersonaEntry p in companion.Registry.Load().Companions)
+		{
+			names.Add(p.Name);
+			try
+			{
+				texts.AddRange(Journal.Read(p.Id).Where((JournalEntry e) => now - e.At < TimeSpan.FromHours(36)).Select((JournalEntry e) => e.Text));
+			}
+			catch (Exception ex) when (ex is IOException || ex is PersonaConfigException || ex is UnauthorizedAccessException)
+			{
+			}
+		}
+		// Only once there's enough to tell a habit from chance.
+		return texts.Count < 8 ? new List<string>() : DreamThemes.WornWords(texts, names, Math.Max(3, texts.Count / 6));
+	}
+
 	/// <summary>When telling you about a dream failed, the next try waits a while.</summary>
 	private readonly Dictionary<string, DateTimeOffset> shareRetryAfter = new Dictionary<string, DateTimeOffset>();
 
@@ -480,7 +500,8 @@ public partial class MainWindow
 				config.Gender,
 				config.ImageOfYou.Trim().Length > 0 ? config.ImageOfYou : companion.LoadAboutYou().Appearance,
 				asleep ? DreamThemes.Pick(Random.Shared, top, config.Drives.FirstOrDefault((DriveSpec d) => d.Name == top)?.Description ?? "") : "",
-				asleep ? RecentDreamsOfAll(now) : null);
+				asleep ? RecentDreamsOfAll(now) : null,
+				WornWordsOfAll(now));
 
 			// Her own sleeping mind picks what the dream grows from; now and then it's just an odd dream from the list.
 			DreamSeed? seed = null;

@@ -869,7 +869,7 @@ public partial class MainWindow
 			{
 				Dictionary<string, Companion.MemoryEntry> known = SelfUnderstanding();
 				string me = known.TryGetValue(SelfConstruct.Me, out Companion.MemoryEntry? m) ? "\n\nWhat you understand about " + userName + ":\n" + m.Text : "";
-				context = Playground.Context(SelfSheet() + me, "", "", null, "", now);
+				context = Playground.Context(SelfSheet() + me, "", "", null, "", now, VoiceSamples(personaId), userName);
 			}
 			else
 			{
@@ -877,7 +877,7 @@ public partial class MainWindow
 				DailyState? today = Today.Load(personaId, now);
 				MoodState? moodNow = companion.Moods.Current(personaId);
 				string moodText = moodNow == null ? "" : moodNow.Word + ", " + MoodRules.Decayed(moodNow, now).ToString("0") + "/10" + (moodNow.Why.Length > 0 ? " (" + moodNow.Why + ")" : "");
-				context = Playground.Context(runtime.Config.PersonalitySheet, today?.Line(now) ?? "", moodText, book, Whereabouts.Get(personaId)?.Line(now) ?? "", now);
+				context = Playground.Context(runtime.Config.PersonalitySheet, today?.Line(now) ?? "", moodText, book, Whereabouts.Get(personaId)?.Line(now) ?? "", now, VoiceSamples(personaId), userName);
 			}
 			string system = looking ? Playground.PicturePrompt(name, userName, self, gender) : Playground.Prompt(name, userName, self, gender);
 			string user = looking ? Playground.PictureUser(context, drop, reader, keys.Count, remaining, userName) : Playground.User(context, drop, reader, passage, end, userName);
@@ -998,5 +998,21 @@ public partial class MainWindow
 			livingCts?.Dispose();
 			livingCts = null;
 		}
+	}
+
+	/// <summary>
+	/// A few of her latest replies to you in your own chats (her own turns only), so what she writes for you in her
+	/// own time sounds like her and calls you what she calls you, not like the model's default voice.
+	/// </summary>
+	private List<string> VoiceSamples(string personaId, int count = 6)
+	{
+		return chats.Where((ChatSession c) => string.Equals(c.PersonaId, personaId, StringComparison.OrdinalIgnoreCase) && !c.IsCall)
+			.SelectMany((ChatSession c) => c.Turns.Where((Turn t) => t.Status == "complete" && !t.ByGuest && t.Answer.Trim().Length > 0))
+			.OrderByDescending((Turn t) => t.AnsweredAt ?? t.Created)
+			.Select((Turn t) => ThoughtMarkup.StripThoughts(t.Answer).Trim())
+			.Where((string a) => a.Length > 20)
+			.Take(count)
+			.Reverse()
+			.ToList();
 	}
 }
