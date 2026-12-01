@@ -390,7 +390,7 @@ public partial class MainWindow
 
 	private static bool IsVideo(string path) => Path.GetExtension(path).Equals(".mp4", StringComparison.OrdinalIgnoreCase) || Path.GetExtension(path).Equals(".webm", StringComparison.OrdinalIgnoreCase);
 
-	private object? Media(string path, int width = 720)
+	private object? PhoneMedia(string path, int width = 720)
 	{
 		if (string.IsNullOrEmpty(path) || !File.Exists(path))
 		{
@@ -619,7 +619,7 @@ public partial class MainWindow
 			status = t.Status,
 			generating,
 			repliedAt = t.RepliedAt ?? t.AnsweredAt,
-			pictures = t.Pictures.Select((string p) => Media(p)).Where((object? m) => m != null).ToList(),
+			pictures = t.Pictures.Select((string p) => PhoneMedia(p)).Where((object? m) => m != null).ToList(),
 			reaction = t.Reaction,
 			userReaction = t.UserReaction,
 			mood = t.Mood
@@ -1013,7 +1013,7 @@ public partial class MainWindow
 							scene = o.Scene,
 							consequences = o.Consequences,
 							mood = o.MoodWord,
-							picture = Media(o.Picture)
+							picture = PhoneMedia(o.Picture)
 						}).ToList()
 					});
 				}
@@ -1067,8 +1067,8 @@ public partial class MainWindow
 				kind = e.Kind,
 				icon = ThoughtKinds.Icon(e.Kind),
 				text = e.Text,
-				picture = Media(e.Picture),
-				video = Media(e.Video),
+				picture = PhoneMedia(e.Picture),
+				video = PhoneMedia(e.Video),
 				mood = e.MoodWord,
 				message = e.Message
 			}).ToList());
@@ -1153,7 +1153,7 @@ public partial class MainWindow
 			note = d.Note,
 			source = d.Source,
 			text = text.Length > 400000 ? text[..400000] + "\n\n[…the rest is on the laptop]" : text,
-			pictures = d.Pictures.Select((string key) => Media(PicturePath(d, key))).Where((object? m) => m != null).ToList(),
+			pictures = d.Pictures.Select((string key) => PhoneMedia(PicturePath(d, key))).Where((object? m) => m != null).ToList(),
 			readers = d.Readers.Select((DropReader r) => new
 			{
 				name = r.Name,

@@ -72,12 +72,15 @@ jobs:
           AQUILA_VERSION_CODE: ${{ github.run_number }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --stacktrace
-      - name: Deliver to the -android branch (fetchable with plain git)
+          set -o pipefail
+          ./gradlew assembleRelease --no-daemon --console=plain 2>&1 | tee ../android-build.log
+      - name: Deliver to the -android branch (fetchable with plain git; the build log goes too, even when it fails)
+        if: always()
         run: |
           sha=$(echo "${{ github.sha }}" | cut -c1-7)
           mkdir deliver
-          cp android/app/build/outputs/apk/release/app-release-unsigned.apk deliver/aquila-unsigned.apk
+          cp android-build.log deliver/ || true
+          cp android/app/build/outputs/apk/release/app-release-unsigned.apk deliver/aquila-unsigned.apk || true
           echo "commit $sha versionCode ${{ github.run_number }}" > deliver/README.txt
           cd deliver
           git init -q -b build
