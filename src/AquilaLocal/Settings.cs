@@ -105,6 +105,9 @@ public class Settings
 	/// <summary>Living mode: personas think on their own while you're away.</summary>
 	public LivingOptions Living { get; set; } = new LivingOptions();
 
+	/// <summary>What you're doing (your usual day and a status set by hand), so your companions know where you are.</summary>
+	public AquilaLocal.Companion.YourDay YourDay { get; set; } = new AquilaLocal.Companion.YourDay();
+
 	/// <summary>Your other PCs, lending their graphics cards (Settings › Other PCs).</summary>
 	public HelperOptions Helpers { get; set; } = new HelperOptions();
 

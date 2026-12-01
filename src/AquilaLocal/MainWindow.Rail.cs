@@ -113,6 +113,7 @@ public partial class MainWindow
 		settingsButton.Click += delegate { OpenSettingsMenu(settingsButton); };
 		DockPanel.SetDock(settingsButton, Dock.Bottom);
 		RailPanel.Children.Add(settingsButton);
+		BuildYourStatus();
 
 		// Clicking a chat (or New chat) always brings you back to the conversation.
 		ChatsList.PreviewMouseLeftButtonDown += delegate

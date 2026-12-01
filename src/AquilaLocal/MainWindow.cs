@@ -3007,6 +3007,20 @@ public partial class MainWindow : AquilaWindow
 			{
 				agent.ExtraInnerState = (agent.ExtraInnerState + "\n" + meetupNote).Trim();
 			}
+			// Where you are right now (your status), and after hours apart, what happened in between as she remembers it.
+			string statusNote = YourStatusNote(DateTimeOffset.Now);
+			if (statusNote.Length > 0)
+			{
+				agent.ExtraInnerState = (agent.ExtraInnerState + "\n" + statusNote).Trim();
+			}
+			if (!quiet && !IsSelf(session.PersonaId))
+			{
+				string bridge = await BridgeTheGapAsync(session, turn, operation.Token);
+				if (bridge.Length > 0)
+				{
+					agent.ExtraInnerState = (agent.ExtraInnerState + "\n" + bridge).Trim();
+				}
+			}
 		}
 		if (settings.Pictures.Enabled && !quiet)
 		{
