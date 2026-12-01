@@ -189,7 +189,7 @@ public partial class MainWindow
 				return;
 			}
 			// By day, companions who know each other call, text and meet up while you're away.
-			if (away && !night && !LivingBusy && engine.Ready && await MaybeMeetupAsync(personas, now))
+			if (away && !night && !LivingBusy && engine.Ready && await MaybeMeetupAsync(personas.Where((PersonaEntry p) => !StillWithYou(p.Id, now)).ToList(), now))
 			{
 				return;
 			}

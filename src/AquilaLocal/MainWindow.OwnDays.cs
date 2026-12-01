@@ -80,6 +80,11 @@ public partial class MainWindow
 		{
 			return false;
 		}
+		if (StillWithYou(personaId, now))
+		{
+			// You were with her moments ago: a few minutes away from the app doesn't end the scene.
+			return false;
+		}
 		await OutingAsync(personaId, name, away, night);
 		return true;
 	}
@@ -134,6 +139,26 @@ public partial class MainWindow
 				thoughts, talks, withYou, Whereabouts.Get(personaId)?.Line(now) ?? "", now, ReadingPlanLine(personaId),
 				(Pursuit p) => OwnDays.AimsAt(p.Title + " \n " + p.Want, absent) != null);
 			bool canLookUp = settings.Living.WebLookups && !night;
+			// Where your last scene left her: she starts from there, or stays if she wouldn't leave.
+			try
+			{
+				LastScene? scene = await ReadLastSceneAsync(personaId, name, now, night, ct);
+				if (scene != null && !scene.CanLeave)
+				{
+					SetLivingStatus(name + " stayed where your last scene left off" + (scene.Why.Length > 0 ? ": " + scene.Why : "."));
+					return null;
+				}
+				if (scene != null && scene.State.Length > 0)
+				{
+					context += LastSceneNote(scene, UserNameForCompanions());
+				}
+			}
+			catch (Exception ex) when (ex is JsonException || ex is HttpRequestException || ex is IOException)
+			{
+				// Can't tell where things stand: better she stays than walks out of a scene.
+				SetLivingStatus(name + " stayed in (couldn't tell how your last scene left off: " + ex.Message.Truncate(120) + ").");
+				return null;
+			}
 
 			OutingPlan plan = OwnDays.ParsePlan(await AskInnerLifeAsync(OwnDays.PlanPrompt(name, night, canLookUp, gender), context + "\nReturn the JSON now.", ct, 500, 0.95), book, now)
 				?? throw new InvalidDataException("the chat model's plan for " + name + "'s day wasn't usable.");
