@@ -290,7 +290,7 @@ Files: `Data\living\playground\<id>.json` (who it's for, bookmarks, sittings) an
 
 ## Albums (pictures they look back through)
 
-My Media has an **Albums** button. Make an album, say whose it is (yours or a companion's) and who it's shared with, and add pictures: from any picture's card (**Add to album…**) or photos from your PC (copied into `Data\pictures\albums\files`). Each picture gets a caption, emoji reactions and threaded comments, like a social feed; you can react, comment and reply too.
+My Media has an **Albums** button. Make an album, say whose it is (yours or a companion's) and who it's shared with, and add pictures: from any picture's card (**Add to album…**), from inside the album (**Add your Aquila pictures…**, pick several at once), or photos from your PC (copied into `Data\pictures\albums\files`). Each picture gets a caption, emoji reactions and threaded comments, like a social feed; you can react, comment and reply too.
 
 Who sees what: your albums are seen only by the companions you tick. A companion's album is seen by that companion, and by those you tick who have a relationship with them and live in the same reality; nobody else, even if a relationship or reality changes later. A picture's backstory (the chat lines around it) is only told to the companion whose chat it was; someone close to them just hears it came from their chat, and anyone else only the date.
 

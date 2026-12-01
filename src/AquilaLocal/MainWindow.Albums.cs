@@ -279,11 +279,172 @@ public partial class MainWindow
 		{
 			return;
 		}
-		new AlbumWindow(AlbumShelf, a, UserNameForCompanions(), (Album x) => EditAlbum(x), CompanionNames().ToDictionary(((string Id, string Name) p) => p.Id, ((string Id, string Name) p) => p.Name))
+		RelinkCopies(a);
+		new AlbumWindow(AlbumShelf, a, UserNameForCompanions(), (Album x) => EditAlbum(x), CompanionNames().ToDictionary(((string Id, string Name) p) => p.Id, ((string Id, string Name) p) => p.Name), (Window owner, Album x) => PickAquilaPictures(owner, x))
 		{
 			Owner = this
 		}.ShowDialog();
 		RefreshMediaIfShowing();
+	}
+
+	/// <summary>
+	/// Aquila pictures that were added through "from your PC" got copied, which loses their story. Point any such copy
+	/// back at the identical Aquila picture (same size and bytes), so who looks at it can be told when and how it was made.
+	/// </summary>
+	private void RelinkCopies(Album album)
+	{
+		try
+		{
+			string files = System.IO.Path.GetFullPath(AlbumShelf.Folder);
+			List<AlbumPhoto> copies = album.Photos.Where((AlbumPhoto p) => System.IO.Path.GetFullPath(p.Path).StartsWith(files, StringComparison.OrdinalIgnoreCase) && File.Exists(p.Path)).ToList();
+			if (copies.Count == 0)
+			{
+				return;
+			}
+			ILookup<long, string> bySize = Media.Scan().Select((MediaItem i) => i.Path).Where(File.Exists).ToLookup((string p) => new FileInfo(p).Length);
+			bool changed = false;
+			foreach (AlbumPhoto photo in copies)
+			{
+				byte[] mine = File.ReadAllBytes(photo.Path);
+				string? same = bySize[mine.Length].FirstOrDefault((string p) => File.ReadAllBytes(p).AsSpan().SequenceEqual(mine));
+				if (same != null && !album.Photos.Any((AlbumPhoto x) => string.Equals(x.Path, same, StringComparison.OrdinalIgnoreCase)))
+				{
+					photo.Path = same;
+					changed = true;
+				}
+			}
+			if (changed)
+			{
+				AlbumShelf.Save(album);
+			}
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PersonaConfigException || ex is ArgumentException)
+		{
+		}
+	}
+
+	/// <summary>
+	/// Pick pictures made in Aquila (chats, dreams, days out, Generate) for an album, several at once. They're added
+	/// as they are (not copied), so whoever looks at them later can be told when and how each was made.
+	/// </summary>
+	private List<string> PickAquilaPictures(Window owner, Album album)
+	{
+		List<PersonaEntry> people;
+		List<MediaItem> items;
+		Dictionary<string, string> owners;
+		try
+		{
+			people = companion.Registry.Load().Personas;
+			items = Media.Scan();
+			owners = MediaOwners(people, items);
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PersonaConfigException)
+		{
+			Notice("Your pictures couldn't be read: " + ex.Message);
+			return new List<string>();
+		}
+		HashSet<string> already = new HashSet<string>(album.Photos.Select((AlbumPhoto p) => p.Path), StringComparer.OrdinalIgnoreCase);
+		HashSet<string> chosen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		List<string> result = new List<string>();
+		AquilaWindow dialog = new AquilaWindow { Title = "Aquila · Add to “" + album.Name + "”", Width = 1000, Height = 800, MinWidth = 640, MinHeight = 480, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = owner, CloseOnEscape = true };
+		ComboBox who = new ComboBox { Width = 240, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 12) };
+		who.Items.Add("Everyone's pictures");
+		foreach (PersonaEntry p in people)
+		{
+			who.Items.Add(p.Name + "'s pictures");
+		}
+		// Start on the album owner's pictures, else everyone's.
+		int start = album.OwnedByYou ? -1 : people.FindIndex((PersonaEntry p) => p.Id == album.Owner);
+		who.SelectedIndex = start + 1;
+		UniformGrid grid = new UniformGrid { Columns = 5 };
+		StackPanel list = new StackPanel();
+		list.Children.Add(grid);
+		Button more = Ui.Button("Show more", "Btn.Secondary", delegate { });
+		more.HorizontalAlignment = HorizontalAlignment.Center;
+		more.Margin = new Thickness(0, 10, 0, 10);
+		list.Children.Add(more);
+		TextBlock status = new TextBlock { TextWrapping = TextWrapping.Wrap };
+		Button add = Ui.Button("Add the chosen pictures", "Btn.Primary", delegate
+		{
+			result = items.Where((MediaItem i) => chosen.Contains(i.Path)).OrderBy((MediaItem i) => i.At).Select((MediaItem i) => i.Path).ToList();
+			dialog.Close();
+		});
+		add.IsEnabled = false;
+		List<MediaItem> shown = new List<MediaItem>();
+		int count = 0;
+		void Fill(bool reset)
+		{
+			if (reset)
+			{
+				string id = who.SelectedIndex > 0 ? people[who.SelectedIndex - 1].Id : "";
+				shown = items.Where((MediaItem i) => id.Length == 0 || (owners.TryGetValue(i.Path, out string? o) && o == id)).ToList();
+				grid.Children.Clear();
+				count = 0;
+			}
+			foreach (MediaItem item in shown.Skip(count).Take(40))
+			{
+				grid.Children.Add(PickTile(item));
+			}
+			count = Math.Min(shown.Count, count + 40);
+			more.Visibility = count < shown.Count ? Visibility.Visible : Visibility.Collapsed;
+			if (shown.Count == 0)
+			{
+				status.Text = "No pictures here yet.";
+			}
+		}
+		FrameworkElement PickTile(MediaItem item)
+		{
+			bool inAlbum = already.Contains(item.Path);
+			Grid face = new Grid { Height = 150 };
+			ImageSource? thumb = MediaThumb(item.Path, 260);
+			face.Children.Add(thumb != null ? new Border { CornerRadius = new CornerRadius(8), Background = new ImageBrush(thumb) { Stretch = Stretch.UniformToFill } } : Ui.Icon("\uE91B", 22, "Text.Tertiary"));
+			Border tick = new Border
+			{
+				Width = 26,
+				Height = 26,
+				CornerRadius = new CornerRadius(13),
+				Background = Ui.Brush("Accent"),
+				HorizontalAlignment = HorizontalAlignment.Right,
+				VerticalAlignment = VerticalAlignment.Top,
+				Margin = new Thickness(0, 6, 6, 0),
+				IsHitTestVisible = false,
+				Child = new TextBlock { Text = "\u2713", Foreground = Brushes.White, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+				Visibility = chosen.Contains(item.Path) ? Visibility.Visible : Visibility.Collapsed
+			};
+			face.Children.Add(tick);
+			if (inAlbum)
+			{
+				face.Children.Add(new Border { Background = new SolidColorBrush(Color.FromArgb(150, 0, 0, 0)), CornerRadius = new CornerRadius(8), IsHitTestVisible = false, Child = new TextBlock { Text = "Already in it", Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } });
+			}
+			StackPanel content = new StackPanel();
+			content.Children.Add(new Border { CornerRadius = new CornerRadius(8), ClipToBounds = true, Background = Ui.Brush("Surface.2"), Child = face });
+			string ownerName = owners.TryGetValue(item.Path, out string? o) ? people.FirstOrDefault((PersonaEntry p) => p.Id == o)?.Name ?? "" : "";
+			content.Children.Add(new TextBlock { Text = item.At.ToLocalTime().ToString("MMM d, h:mm tt", CultureInfo.InvariantCulture) + (ownerName.Length > 0 ? " · " + ownerName : ""), FontSize = 12, Foreground = Ui.Brush("Text.Secondary"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(2, 4, 0, 0) });
+			Button b = new Button { Style = Ui.Style("Btn.Ghost"), Content = content, Padding = new Thickness(0), Margin = new Thickness(0, 0, 10, 12), MinHeight = 0, HorizontalContentAlignment = HorizontalAlignment.Stretch, IsEnabled = !inAlbum, ToolTip = item.Prompt.Length > 0 ? Squeeze(item.Prompt, 200) : null };
+			b.Click += delegate
+			{
+				if (!chosen.Remove(item.Path))
+				{
+					chosen.Add(item.Path);
+				}
+				tick.Visibility = chosen.Contains(item.Path) ? Visibility.Visible : Visibility.Collapsed;
+				add.IsEnabled = chosen.Count > 0;
+				add.Content = chosen.Count == 0 ? "Add the chosen pictures" : "Add " + chosen.Count + (chosen.Count == 1 ? " picture" : " pictures");
+				status.Text = "";
+			};
+			return b;
+		}
+		more.Click += delegate { Fill(reset: false); };
+		who.SelectionChanged += delegate { status.Text = ""; Fill(reset: true); };
+		Fill(reset: true);
+		DockPanel body = new DockPanel();
+		DockPanel.SetDock(who, Dock.Top);
+		body.Children.Add(who);
+		body.Children.Add(new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+		Button cancel = Ui.Button("Cancel", "Btn.Secondary", delegate { dialog.Close(); });
+		dialog.Content = Ui.DialogScaffold("Add your Aquila pictures", "Click pictures to choose them (click again to unchoose). Pictures from a chat, dream or day out keep their story: whoever looks back at them is told when and how they were made.", body, status, cancel, add);
+		dialog.ShowDialog();
+		return result;
 	}
 
 	/// <summary>Copies photos from your PC into an album (sized like the originals, kept even if you move yours).</summary>
@@ -453,6 +614,10 @@ public partial class MainWindow
 		if (Albums.Theirs(albums, personaId).Count == 0)
 		{
 			return false;
+		}
+		foreach (Album a in Albums.Theirs(albums, personaId))
+		{
+			RelinkCopies(a);
 		}
 		List<string> feelings = new List<string>();
 		MoodState? mood = companion.Moods.Current(personaId);

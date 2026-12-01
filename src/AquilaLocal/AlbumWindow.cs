@@ -24,14 +24,17 @@ public sealed class AlbumWindow : AquilaWindow
 
 	private readonly Func<Album, Album?> edit;
 
+	private readonly Func<Window, Album, List<string>> pickAquila;
+
 	private readonly Dictionary<string, string> names;
 
 	private readonly StackPanel body = new StackPanel();
 
 	private readonly TextBlock status = new TextBlock { TextWrapping = TextWrapping.Wrap };
 
-	public AlbumWindow(AlbumStore store, Album album, string userName, Func<Album, Album?> edit, Dictionary<string, string> names)
+	public AlbumWindow(AlbumStore store, Album album, string userName, Func<Album, Album?> edit, Dictionary<string, string> names, Func<Window, Album, List<string>> pickAquila)
 	{
+		this.pickAquila = pickAquila;
 		this.store = store;
 		this.album = album;
 		this.userName = userName;
@@ -44,6 +47,7 @@ public sealed class AlbumWindow : AquilaWindow
 		MinHeight = 480;
 		WindowStartupLocation = WindowStartupLocation.CenterOwner;
 		CloseOnEscape = true;
+		Button fromAquila = Ui.Button(Ui.IconLabel("\uE91B", "Add your Aquila pictures…"), "Btn.Primary", delegate { AddFromAquila(); });
 		Button add = Ui.Button(Ui.IconLabel("", "Add photos from your PC…"), "Btn.Secondary", delegate { AddFromPc(); });
 		Button change = Ui.Button(Ui.IconLabel("", "Edit album…"), "Btn.Secondary", delegate
 		{
@@ -55,8 +59,8 @@ public sealed class AlbumWindow : AquilaWindow
 			}
 		});
 		Button delete = Ui.Button("Delete album…", "Btn.Ghost", delegate { Delete(); });
-		Button close = Ui.Button("Close", "Btn.Primary", delegate { Close(); });
-		Content = Ui.DialogScaffold(album.Name, About(), body, status, delete, change, add, close);
+		Button close = Ui.Button("Close", "Btn.Secondary", delegate { Close(); });
+		Content = Ui.DialogScaffold(album.Name, About(), body, status, delete, change, add, close, fromAquila);
 		Build();
 	}
 
@@ -64,7 +68,7 @@ public sealed class AlbumWindow : AquilaWindow
 	{
 		string who = string.Join(", ", album.People.Select((string id) => names.TryGetValue(id, out string? n) ? n : "").Where((string n) => n.Length > 0));
 		string whose = album.OwnedByYou ? "Your album. " : (names.TryGetValue(album.Owner, out string? on) ? on : "A companion") + "'s album: they look back through it now and then. ";
-		return (album.Description.Length > 0 ? album.Description + " · " : "") + whose + (who.Length > 0 ? "Shared with " + who + ": they look back through it now and then, react and comment." : album.OwnedByYou ? "Not shared with anyone yet: press Edit album to choose who sees it." : "") + " To add your Aquila pictures, open one in My Media and press Add to album.";
+		return (album.Description.Length > 0 ? album.Description + " · " : "") + whose + (who.Length > 0 ? "Shared with " + who + ": they look back through it now and then, react and comment." : album.OwnedByYou ? "Not shared with anyone yet: press Edit album to choose who sees it." : "");
 	}
 
 	private void Build()
@@ -112,6 +116,33 @@ public sealed class AlbumWindow : AquilaWindow
 		return b;
 	}
 
+	private void AddFromAquila()
+	{
+		List<string> picked = pickAquila(this, album);
+		if (picked.Count == 0)
+		{
+			return;
+		}
+		try
+		{
+			Album a = store.Load(album.Id) ?? album;
+			int added = 0;
+			foreach (string p in picked.Where((string p) => !a.Photos.Any((AlbumPhoto x) => string.Equals(x.Path, p, StringComparison.OrdinalIgnoreCase))))
+			{
+				a.Photos.Add(new AlbumPhoto { Path = p, Added = DateTimeOffset.Now });
+				added++;
+			}
+			store.Save(a);
+			album = a;
+			Say(added + (added == 1 ? " picture added." : " pictures added."), bad: false);
+			Build();
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PersonaConfigException)
+		{
+			Say(ex.Message, bad: true);
+		}
+	}
+
 	private void AddFromPc()
 	{
 		OpenFileDialog dialog = new OpenFileDialog { Title = "Photos for “" + album.Name + "”", Filter = "Pictures|*.jpg;*.jpeg;*.png;*.bmp;*.webp;*.gif", Multiselect = true };
@@ -121,7 +152,11 @@ public sealed class AlbumWindow : AquilaWindow
 		}
 		try
 		{
-			List<string> copied = MainWindow.CopyIntoAlbum(dialog.FileNames, store.FilesFolder(album.Id));
+			// Aquila's own pictures (picked from its pictures folder) stay where they are, so their story can be found.
+			string albums = System.IO.Path.GetFullPath(store.Folder);
+			string root = System.IO.Path.GetDirectoryName(albums)! + System.IO.Path.DirectorySeparatorChar;
+			List<string> own = dialog.FileNames.Where((string f) => System.IO.Path.GetFullPath(f).StartsWith(root, StringComparison.OrdinalIgnoreCase) && !System.IO.Path.GetFullPath(f).StartsWith(albums, StringComparison.OrdinalIgnoreCase)).ToList();
+			List<string> copied = own.Concat(MainWindow.CopyIntoAlbum(dialog.FileNames.Except(own), store.FilesFolder(album.Id))).ToList();
 			Album a = store.Load(album.Id) ?? album;
 			foreach (string c in copied)
 			{
