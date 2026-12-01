@@ -232,6 +232,10 @@ public static class ContextInjector
         {
             sb.Append("How you picture them in your mind (your own image of them; it can grow as you learn more):\n").Append(config.ImageOfYou.Trim()).Append("\n\n");
         }
+        if (config.Home.Trim().Length > 0)
+        {
+            sb.Append("Your home (where you live, unless the story shows you've moved): ").Append(config.Home.Trim()).Append("\n\n");
+        }
         sb.Append(ReactionGuidance).Append('\n');
         sb.Append(ThoughtMarkup.Guidance(config.Name)).Append('\n');
         sb.Append(ConversationBalance.Guidance).Append('\n');

@@ -623,6 +623,28 @@ public sealed class CompanionWindow : AquilaWindow
 		voiceNote.TextWrapping = TextWrapping.Wrap;
 		panel.Children.Add(voiceNote);
 
+		panel.Children.Add(Label(W("{P} home (what it's like)")));
+		TextBox home = Multiline(config.Home, 50);
+		home.MaxLength = PersonaConfig.MaxHomeChars;
+		home.ToolTip = W("A few words, like: a modern luxury apartment downtown, or: the red house by the lake. {S} knows it in chats, and the pictures of {p} home under the avatar follow it. It only changes on its own if the story really shows {s} moved or {p} home changed.");
+		Ui.SetPlaceholder(home, "For example: a modern luxury apartment downtown");
+		panel.Children.Add(home);
+		if (config.HomeChangedAt is DateTimeOffset homeChanged)
+		{
+			TextBlock homeNote = Ui.Text(W("Changed on its own on ") + homeChanged.ToLocalTime().ToString("ddd d MMM, h:mm tt", System.Globalization.CultureInfo.InvariantCulture)
+				+ (config.HomeChangedWhy.Length > 0 ? " (" + config.HomeChangedWhy + ")" : "") + ". Before: " + (config.HomeBefore.Length > 0 ? config.HomeBefore : "(empty)") + ".", "Type.Caption");
+			homeNote.TextWrapping = TextWrapping.Wrap;
+			panel.Children.Add(homeNote);
+			Button homeBack = Ui.Button("Put back what it was", "Btn.Secondary", delegate
+			{
+				home.Text = config.HomeBefore;
+			});
+			homeBack.HorizontalAlignment = HorizontalAlignment.Left;
+			homeBack.Margin = new Thickness(0, 6, 0, 0);
+			homeBack.ToolTip = "Puts the old home back in the box. Press Save settings to keep it.";
+			panel.Children.Add(homeBack);
+		}
+
 		panel.Children.Add(Label(W("{P} favourite colour ({p} name is shown in it, under the avatar)")));
 		TextBox favourite = new TextBox { Text = config.FavoriteColor, Width = 320, HorizontalAlignment = HorizontalAlignment.Left, ToolTip = "A colour name like teal, crimson or lavender, or a code like #4FC3F7. Leave empty for the app's colour." };
 		Border swatch = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(4), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -732,6 +754,15 @@ public sealed class CompanionWindow : AquilaWindow
 					throw new PersonaConfigException("\u201C" + favourite.Text.Trim() + "\u201D isn't a colour Aquila knows. Use a name like teal or a code like #4FC3F7.");
 				}
 				edited.FavoriteColor = favourite.Text.Trim();
+				string homeText = home.Text.Trim();
+				if (homeText != edited.Home)
+				{
+					// You set it yourself: it's no longer a change she made on her own.
+					edited.Home = homeText;
+					edited.HomeChangedAt = null;
+					edited.HomeBefore = "";
+					edited.HomeChangedWhy = "";
+				}
 				string ageText = age.Text.Trim();
 				if (ageText.Length == 0)
 				{

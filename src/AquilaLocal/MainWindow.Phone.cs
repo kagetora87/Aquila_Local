@@ -1047,6 +1047,7 @@ public partial class MainWindow
 			live = IsLive(id),
 			mood = entry.Self ? null : MoodOf(id),
 			now = entry.Self ? "" : DoingNow(id),
+			place = entry.Self ? null : PhonePlace(id, null),
 			today,
 			life,
 			days,

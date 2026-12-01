@@ -519,6 +519,7 @@ async function personView(token, id, tab) {
       ${p.mood ? `<div class="mood">${esc(p.mood.word)}${p.mood.why ? ' · ' + esc(p.mood.why) : ''}</div>` : ''}
       ${p.now ? `<div class="muted" style="margin-top:4px">${esc(p.now)}</div>` : ''}
       ${p.today ? `<div class="small" style="margin-top:8px">${esc(p.today)}</div>` : ''}
+      ${p.place ? `<div class="place">${p.place.picture ? `<img src="${esc(p.place.picture)}" alt="">` : `<div class="place-wait muted small">Picturing this place…</div>`}<div class="small muted">📍 ${esc(p.place.name)}</div></div>` : ''}
     </div>
     <div class="btn-row">
       ${lastChat ? `<a class="btn primary" style="text-align:center;text-decoration:none" href="#/chat/${lastChat}">Message</a>` : ''}

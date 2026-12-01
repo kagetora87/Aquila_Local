@@ -91,10 +91,14 @@ public sealed class WhereaboutsBook
 
     public Whereabouts? Get(string personaId) => all.TryGetValue(personaId, out Whereabouts? w) ? w : null;
 
+    /// <summary>Someone's whereabouts were set (a new place, maybe): the place picture under the avatar follows.</summary>
+    public event Action<Whereabouts>? Changed;
+
     public void Set(Whereabouts w)
     {
         all[w.PersonaId] = w;
         Save();
+        Changed?.Invoke(w);
     }
 
     public void Save()

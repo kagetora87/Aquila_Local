@@ -484,11 +484,13 @@ public partial class MainWindow
 		if (current == null || !current.IsCompanion)
 		{
 			LocationChip.Visibility = Visibility.Collapsed;
+			ShowPlacePicture();
 			return;
 		}
 		LocationChip.Visibility = Visibility.Visible;
 		LocationChipText.Text = current.Location.Length > 0 ? current.Location : "Where are we?";
 		ShowOutfit();
+		ShowPlacePicture();
 	}
 
 	/// <summary>What she's wearing, under the location: the latest entry of her wardrobe diary.</summary>

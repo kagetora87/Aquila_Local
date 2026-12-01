@@ -275,6 +275,23 @@ public sealed class PersonaConfig
     public const int MaxImageOfYouChars = 800;
 
     /// <summary>
+    /// What her home is like, in a few words ("a modern luxury apartment downtown", "the red house"). She knows it in chats,
+    /// and pictures of her home follow it. It changes on its own only when the story really shows she moved or her home changed.
+    /// </summary>
+    public string Home { get; set; } = "";
+
+    /// <summary>What <see cref="Home"/> was before it last changed on its own (for undo), or "".</summary>
+    public string HomeBefore { get; set; } = "";
+
+    /// <summary>When <see cref="Home"/> last changed on its own (null if you set it).</summary>
+    public DateTimeOffset? HomeChangedAt { get; set; }
+
+    /// <summary>Why it changed on its own ("from the story: Mae's new place").</summary>
+    public string HomeChangedWhy { get; set; } = "";
+
+    public const int MaxHomeChars = 300;
+
+    /// <summary>
     /// How hard the engine steers her away from repeating her own wording: "off", "light" (the default) or "strong".
     /// Only sampling changes, so her prompt (and the model's cache of it) stays the same.
     /// </summary>
@@ -352,6 +369,10 @@ public sealed class PersonaConfig
         if (Gender != Genders.Female && Gender != Genders.Male)
         {
             throw new PersonaConfigException($"{Name}'s gender must be \"{Genders.Female}\" or \"{Genders.Male}\".");
+        }
+        if (Home.Length > MaxHomeChars)
+        {
+            throw new PersonaConfigException($"{Name}'s home is {Home.Length} characters; keep it under {MaxHomeChars}.");
         }
         if (ImageOfYou.Length > MaxImageOfYouChars)
         {

@@ -32,7 +32,14 @@ public partial class MainWindow
 
 	private ChangesBetween? changesBetween;
 
-	private WhereaboutsBook Whereabouts => whereaboutsBook ??= new WhereaboutsBook(Path.Combine(companion.Registry.Root, "whereabouts.json"));
+	private WhereaboutsBook Whereabouts => whereaboutsBook ??= NewWhereaboutsBook();
+
+	private WhereaboutsBook NewWhereaboutsBook()
+	{
+		WhereaboutsBook book = new WhereaboutsBook(Path.Combine(companion.Registry.Root, "whereabouts.json"));
+		book.Changed += OnWhereaboutsChanged;
+		return book;
+	}
 
 	private MeetupBook Meetups => meetupBook ??= new MeetupBook(Path.Combine(companion.LivingRoot, "meetups", "meetups.json"));
 

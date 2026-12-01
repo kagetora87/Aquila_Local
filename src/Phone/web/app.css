@@ -88,6 +88,10 @@ body.in-chat #tabs { display: none; }
 .hero { display: flex; flex-direction: column; align-items: center; padding: 18px 16px 8px; text-align: center; }
 .hero img { width: 112px; height: 112px; border-radius: 50%; object-fit: cover; background: var(--s2); border: 2px solid var(--line2); }
 .hero h2 { margin: 10px 0 2px; font-size: 22px; }
+.hero .place { width: 100%; max-width: 520px; margin-top: 12px; }
+.hero .place img { width: 100%; height: auto; aspect-ratio: 3 / 2; border-radius: 12px; object-fit: cover; border: 1px solid var(--line2); }
+.hero .place .place-wait { padding: 18px 0; border: 1px dashed var(--line2); border-radius: 12px; }
+.hero .place .small { margin-top: 6px; }
 .mood { color: var(--accent); font-size: 14px; }
 .segs { display: flex; gap: 6px; overflow-x: auto; padding: 10px 12px 2px; scrollbar-width: none; }
 .segs::-webkit-scrollbar { display: none; }
