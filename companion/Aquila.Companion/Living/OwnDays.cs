@@ -364,6 +364,36 @@ public static class OwnDays
         "The user is not with {o} and wasn't there: {s} does this without them. Never write the user into it (not as company, not as \"we\" or \"us\", not as someone {s} met), " +
         "and never claim {s} and the user did something together unless it really happened in their chats. {S} may think of them, miss them or want to tell them about it later. ";
 
+    /// <summary>
+    /// Whether a plan, place or pursuit is about someone who can't be part of their own time: the user (by the name
+    /// they go by, or "the user") or another companion. Whole words, any case. Such things belong in chats with that
+    /// person, not on an outing.
+    /// </summary>
+    public static string? AimsAt(string text, IEnumerable<string> names)
+    {
+        foreach (string n in names.Select(n => n.Trim()).Where(n => n.Length >= 2).Append("the user"))
+        {
+            if (Regex.IsMatch(text ?? "", @"(?<![\p{L}\p{N}])" + Regex.Escape(n) + @"(?![\p{L}\p{N}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+            {
+                return n;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Who a plan (its intent, place, company, or the pursuit it serves) is about, if it's someone who can't be there; else null.</summary>
+    public static string? PlanAimsAt(OutingPlan plan, Pursuit? pursuit, IEnumerable<string> names)
+    {
+        List<string> list = names.ToList();
+        return AimsAt(plan.Intent + " \n " + plan.Place + " \n " + plan.With, list)
+            ?? (pursuit == null ? null : AimsAt(pursuit.Title + " \n " + pursuit.Want, list));
+    }
+
+    /// <summary>What the planner is told when its idea was about someone who can't be there.</summary>
+    public static string NotAbout(string who) =>
+        "\n\nYour last idea was about " + who + ". They aren't part of your own time: you can't go to them, meet them or do it with them now, and a pursuit can't be about them. " +
+        "What you want with them belongs in your chats with them. Pick something in your own life instead: a pursuit that isn't about them, or a new one that's truly yours.";
+
     // ---------------------------------------------------------------- step 1: what she sets out to do
 
     public static string PlanPrompt(string name, bool night, bool canLookUp, string gender = Genders.Female) => Genders.Words(
@@ -373,6 +403,7 @@ public static class OwnDays
             : "Pick from {p} pursuits (the things {s} actually wants right now), or start a new one if something is pulling at {o}. ") +
         WithoutUser +
         "Let {p} strongest drive, {p} personality, {p} interests, how {s} is today, what's been happening lately and what came up in talks (with the user or others) decide, the way they would for a real person; don't just pick the safest or most flattering thing. " +
+        "A pursuit belongs to {p} own life: never one whose aim is the user or another companion (wanting them, reaching them, being with them); what {s} wants with them is for {p} chats with them, not an outing. Never go to where the user is. " +
         "Be concrete: a real kind of place and a specific thing to do there. Whatever {s} wants, including intimate or sexual things, is {hers} to go after honestly. " +
         "Return only JSON {\"pursuit\":\"\",\"new_pursuit\":{\"title\":\"\",\"want\":\"\",\"drive\":\"\"},\"intent\":\"\",\"place\":\"\",\"with\":\"\",\"look_up\":\"\"}. " +
         "pursuit: the id of one of {p} pursuits, or \"new\". new_pursuit: only when pursuit is \"new\": a short title, why {s} wants it (one sentence, first person), and which of {p} drives it feeds (its name, or empty). " +
@@ -384,7 +415,7 @@ public static class OwnDays
 
     /// <summary>What the planner and writer are shown about her.</summary>
     public static string Context(string sheet, string driveBlock, string topDrive, string today, string mood, LifeBook book, IReadOnlyList<Outing> recent,
-        IEnumerable<string> thoughts, IEnumerable<string> talks, IEnumerable<string> withUser, string whereNow, DateTimeOffset now, string reading = "")
+        IEnumerable<string> thoughts, IEnumerable<string> talks, IEnumerable<string> withUser, string whereNow, DateTimeOffset now, string reading = "", Func<Pursuit, bool>? notForOutings = null)
     {
         var sb = new StringBuilder();
         sb.Append("It's ").Append(now.ToLocalTime().ToString("dddd, MMMM d, h:mm tt", CultureInfo.InvariantCulture)).Append(".\n\n");
@@ -410,7 +441,7 @@ public static class OwnDays
             sb.Append("Where you are now: ").Append(whereNow).Append('\n');
         }
         sb.Append("\nYour pursuits:\n");
-        List<Pursuit> active = book.ActivePursuits.ToList();
+        List<Pursuit> active = book.ActivePursuits.Where(p => notForOutings == null || !notForOutings(p)).ToList();
         if (active.Count == 0)
         {
             sb.Append("- none yet (start one that truly fits you)\n");

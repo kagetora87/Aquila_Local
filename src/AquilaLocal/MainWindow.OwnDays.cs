@@ -110,6 +110,8 @@ public partial class MainWindow
 				drives[change.Drive] = drives[change.Drive] with { Value = change.New };
 			}
 			string top = DriveEngine.TopDrive(config, drives);
+			// Who can't be part of their own time: you (by the name they call you) and the other companions.
+			List<string> absent = CompanionNames().Where(((string Id, string Name) c) => c.Id != personaId).Select(((string Id, string Name) c) => c.Name).Prepend(UserNameForCompanions()).Where((string n) => n != "You").ToList();
 			LifeBook book = LoadLife(personaId);
 			List<Outing> recent = Life.Recent(personaId, now, 4);
 			DailyState? today = Today.Load(personaId, now);
@@ -129,11 +131,25 @@ public partial class MainWindow
 			List<string> withYou = runtime.Store.RecentExchanges(10).Where((Exchange e) => !InnerLife.IsThought(e)).TakeLast(6)
 				.Select((Exchange e) => "They said: " + e.User.Truncate(220) + " / You said: " + ThoughtMarkup.Plain(e.Reply).Truncate(220)).ToList();
 			string context = OwnDays.Context(config.PersonalitySheet, ContextInjector.DriveBlock(config, drives, top), top, today?.Line(now) ?? "", moodText, book, recent,
-				thoughts, talks, withYou, Whereabouts.Get(personaId)?.Line(now) ?? "", now, ReadingPlanLine(personaId));
+				thoughts, talks, withYou, Whereabouts.Get(personaId)?.Line(now) ?? "", now, ReadingPlanLine(personaId),
+				(Pursuit p) => OwnDays.AimsAt(p.Title + " \n " + p.Want, absent) != null);
 			bool canLookUp = settings.Living.WebLookups && !night;
 
 			OutingPlan plan = OwnDays.ParsePlan(await AskInnerLifeAsync(OwnDays.PlanPrompt(name, night, canLookUp, gender), context + "\nReturn the JSON now.", ct, 500, 0.95), book, now)
 				?? throw new InvalidDataException("the chat model's plan for " + name + "'s day wasn't usable.");
+			// Their own time is theirs: an outing can't be about going to you or another companion. One more try, then they stay in.
+			string? aimsAt = OwnDays.PlanAimsAt(plan, plan.NewPursuit ?? book.Find(plan.PursuitId), absent);
+			if (aimsAt != null)
+			{
+				plan = OwnDays.ParsePlan(await AskInnerLifeAsync(OwnDays.PlanPrompt(name, night, canLookUp, gender), context + OwnDays.NotAbout(aimsAt) + "\nReturn the JSON now.", ct, 500, 0.9), book, now)
+					?? throw new InvalidDataException("the chat model's plan for " + name + "'s day wasn't usable.");
+				aimsAt = OwnDays.PlanAimsAt(plan, plan.NewPursuit ?? book.Find(plan.PursuitId), absent);
+				if (aimsAt != null)
+				{
+					SetLivingStatus(name + " stayed in: what " + Genders.Subject(gender) + " wanted today was about " + aimsAt + ", and that's for your chats, not an outing.");
+					return null;
+				}
+			}
 			Outing outing = new Outing
 			{
 				PersonaId = personaId,

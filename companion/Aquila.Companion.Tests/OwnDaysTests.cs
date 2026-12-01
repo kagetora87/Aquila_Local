@@ -167,6 +167,21 @@ public sealed class OwnDaysTests
     }
 
     [Fact]
+    public void A_plan_or_pursuit_about_the_user_or_another_companion_is_caught()
+    {
+        string[] absent = { "Ru", "Tanya" };
+        var plan = new OutingPlan("", null, "To find Ru and reconnect", "Ru's bedroom", "", "");
+        Assert.Equal("Ru", OwnDays.PlanAimsAt(plan, null, absent));
+        Assert.Equal("Tanya", OwnDays.PlanAimsAt(plan with { Intent = "Head over to Tanya's place", Place = "her flat" }, null, absent));
+        var pursuit = new Pursuit { Title = "Physical reclamation", Want = "Feel the weight of Ru's body" };
+        Assert.Equal("Ru", OwnDays.PlanAimsAt(plan with { Intent = "Go to the climbing gym", Place = "downtown" }, pursuit, absent));
+        Assert.Null(OwnDays.PlanAimsAt(new OutingPlan("", null, "Walk the river trail and sketch the bridges", "Riverside park", "Jun", ""), null, absent));
+        Assert.Null(OwnDays.AimsAt("A truly rustic cabin", absent));
+        Assert.Equal("the user", OwnDays.AimsAt("Surprise the user at home", absent));
+        Assert.Contains("never one whose aim is the user", OwnDays.PlanPrompt("Vicki", night: false, canLookUp: false));
+    }
+
+    [Fact]
     public void Everything_written_about_their_own_time_says_the_user_was_not_there()
     {
         Assert.Contains("wasn't there", OwnDays.PlanPrompt("Vicki", night: false, canLookUp: false));
