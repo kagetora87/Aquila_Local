@@ -391,7 +391,8 @@ public partial class MainWindow
 	/// <summary>Draws one picture (pausing the chat model for the best model) and saves the prompt beside it.</summary>
 	/// <param name="lockIfLaptop">The caller didn't hold the chat because another PC was to draw it. If that PC can't,
 	/// wait for any reply to finish and hold the chat while this laptop draws (it may pause the chat model).</param>
-	private async Task<string> DrawAsync(string model, string prompt, (int Width, int Height) size, IReadOnlyList<string> references, string about, CancellationToken ct, string? saveAs = null, bool lockIfLaptop = false)
+	/// <param name="edit">A brush edit: the picture to start from, the mask (white = redraw) and how strongly; always drawn on this laptop.</param>
+	private async Task<string> DrawAsync(string model, string prompt, (int Width, int Height) size, IReadOnlyList<string> references, string about, CancellationToken ct, string? saveAs = null, bool lockIfLaptop = false, (string Init, string Mask, double Strength)? edit = null)
 	{
 		bool tookLock = false;
 		if (!PictureModels.TakesReferences(model))
@@ -406,14 +407,16 @@ public partial class MainWindow
 		try
 		{
 			long seed = Random.Shared.NextInt64(1, int.MaxValue);
-			PictureJob job = new PictureJob(prompt, size.Width, size.Height, references, seed, output);
+			PictureJob job = edit is { } e
+				? new PictureJob(prompt, size.Width, size.Height, references, seed, output, e.Init, e.Mask, e.Strength)
+				: new PictureJob(prompt, size.Width, size.Height, references, seed, output);
 			Action<int, int> progress = delegate(int step, int of)
 			{
 				base.Dispatcher.InvokeAsync(() => PictureStatus($"Drawing a picture… {step}/{of}"));
 			};
 			// Another PC with this model draws it while the chat model stays loaded here.
 			string drewOn = helperHub?.PictureHelper(model)?.Name ?? "";
-			if (await TryDrawOnHelperAsync(model, job, progress, ct))
+			if (edit == null && await TryDrawOnHelperAsync(model, job, progress, ct))
 			{
 				File.WriteAllText(Path.ChangeExtension(output, ".txt"), prompt + Environment.NewLine + Environment.NewLine + "Model: " + PictureModels.Label(model) + Environment.NewLine + "Seed: " + seed + Environment.NewLine + "References: " + string.Join(", ", references.Select(Path.GetFileName)) + Environment.NewLine + "Drawn on: " + drewOn);
 				return output;

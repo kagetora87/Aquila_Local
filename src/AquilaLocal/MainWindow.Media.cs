@@ -115,6 +115,10 @@ public partial class MainWindow
 			favorites.IsEnabled = false;
 			order.IsEnabled = false;
 		}
+		Button brushFromPc = Ui.Button(Ui.IconLabel("\uE76D", "Brush edit a picture from your PC…"), "Btn.Ghost", delegate { BrushEditFromPc(); });
+		brushFromPc.Margin = new Thickness(10, 0, 0, 0);
+		brushFromPc.ToolTip = "Open any picture on this computer, paint over a part of it and say what it should become. The edit is saved here as a new picture; your file isn't changed.";
+		bar.Children.Add(brushFromPc);
 		DockPanel.SetDock(bar, Dock.Top);
 		page.Children.Add(bar);
 		if (mediaFeed)
@@ -392,6 +396,13 @@ public partial class MainWindow
 		}
 		if (!item.IsVideo)
 		{
+			Add(Ui.Button(Ui.IconLabel("\uE76D", "Brush edit…"), "Btn.Secondary", delegate
+			{
+				if (OpenBrushEditor(item.Path, ownerName, card))
+				{
+					card.Close();
+				}
+			}));
 			Button toAlbum = Ui.Button(Ui.IconLabel("\uE8B9", "Add to album…"), "Btn.Secondary", delegate { });
 			toAlbum.Click += delegate { AddToAlbumMenu(toAlbum, item.Path, text => Say(text)); };
 			Add(toAlbum);
@@ -406,7 +417,7 @@ public partial class MainWindow
 		}
 
 		// Edit: say what to change.
-		side.Children.Add(Ui.Section("Edit", 14));
+		side.Children.Add(Ui.Section("Edit the whole picture", 14));
 		TextBox change = new TextBox { TextWrapping = TextWrapping.Wrap, Height = 64, VerticalContentAlignment = VerticalAlignment.Top, MaxLength = 400 };
 		Ui.SetPlaceholder(change, "Small changes: \"make her hair wet\", \"evening light\", \"she's smiling\"");
 		side.Children.Add(change);

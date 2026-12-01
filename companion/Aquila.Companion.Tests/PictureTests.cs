@@ -256,6 +256,76 @@ public sealed class PictureTests
         Assert.Equal(new[] { "a.jpg", "b.png" }, PictureFiles.References(dir.File("vicki")).Select(Path.GetFileName));
     }
 
+    [Fact]
+    public void A_brush_edit_starts_from_the_picture_and_redraws_only_the_mask_on_every_model()
+    {
+        using var dir = new TempDir();
+        PictureKit kit = Kit(dir);
+        File.WriteAllText(Path.Combine(kit.ModelsFolder, "waiIllustriousSDXL_v170.safetensors"), "");
+        File.WriteAllText(Path.Combine(kit.ModelsFolder, "sdxl_vae-fp16-fix.safetensors"), "");
+        foreach (string model in new[] { PictureModels.Fast, PictureModels.Best, PictureModels.Anime })
+        {
+            List<string> args = PictureCommand.Arguments(kit.Resolve(model), new PictureJob("a cup", 1024, 1024, Array.Empty<string>(), 1, "o.png", "in.png", "mask.png", 0.6));
+            Assert.Equal("in.png", args[args.IndexOf("-i") + 1]);
+            Assert.Equal("mask.png", args[args.IndexOf("--mask") + 1]);
+            Assert.Equal("0.60", args[args.IndexOf("--strength") + 1]);
+        }
+        List<string> plain = PictureCommand.Arguments(kit.Resolve(PictureModels.Fast), new PictureJob("a cup", 1024, 1024, Array.Empty<string>(), 1, "o.png"));
+        Assert.DoesNotContain("-i", plain);
+        Assert.DoesNotContain("--mask", plain);
+        Assert.DoesNotContain("--strength", plain);
+        Assert.Throws<PersonaConfigException>(() => PictureCommand.Arguments(kit.Resolve(PictureModels.Fast), new PictureJob("x", 1024, 1024, Array.Empty<string>(), 1, "o.png", "in.png", "m.png", 1.5)));
+        Assert.Throws<PersonaConfigException>(() => PictureCommand.Arguments(kit.Resolve(PictureModels.Fast), new PictureJob("x", 1024, 1024, Array.Empty<string>(), 1, "o.png", null, "m.png")));
+    }
+
+    [Fact]
+    public void Brush_edits_draw_at_about_a_megapixel_in_the_pictures_shape()
+    {
+        Assert.Equal((896, 1152), Inpaint.DrawSize(896, 1152));
+        (int w, int h) = Inpaint.DrawSize(512, 640);
+        Assert.Equal((896, 1152), (w, h));
+        (w, h) = Inpaint.DrawSize(4000, 3000);
+        Assert.Equal((1152, 896), (w, h));
+        Assert.True(w % 64 == 0 && h % 64 == 0);
+    }
+
+    [Fact]
+    public void The_soft_edge_keeps_the_painted_area_whole_and_leaves_far_pixels_alone()
+    {
+        const int W = 40, H = 20;
+        byte[] mask = new byte[W * H];
+        for (int y = 5; y < 15; y++)
+        {
+            for (int x = 15; x < 25; x++)
+            {
+                mask[y * W + x] = 255;
+            }
+        }
+        byte[] soft = Inpaint.Soften(mask, W, H, 4);
+        Assert.Equal(255, soft[10 * W + 20]);
+        Assert.Equal(255, soft[5 * W + 15]);
+        Assert.InRange(soft[10 * W + 13], (byte)1, (byte)254);
+        Assert.Equal(0, soft[10 * W + 2]);
+        Assert.Equal(0, soft[10 * W + 38]);
+        Assert.InRange(Inpaint.PaintedShare(mask), 0.124, 0.126);
+
+        byte[] original = Enumerable.Repeat((byte)10, W * H * 4).ToArray();
+        byte[] redrawn = Enumerable.Repeat((byte)200, W * H * 4).ToArray();
+        byte[] mixed = Inpaint.Composite(original, redrawn, soft);
+        Assert.Equal(200, mixed[(10 * W + 20) * 4]);
+        Assert.Equal(10, mixed[(10 * W + 2) * 4]);
+        Assert.Equal(10, mixed[(10 * W + 20) * 4 + 3]);
+    }
+
+    [Fact]
+    public void Brush_edit_prompts_say_what_changes()
+    {
+        Assert.StartsWith("Edit the reference picture: holding a coffee cup. Change only that", Inpaint.EditInstruction(" holding a coffee cup. "));
+        Assert.Equal("1girl, solo, holding cup", Inpaint.Describe("holding cup", "1girl, solo,"));
+        Assert.Equal("holding cup", Inpaint.Describe("holding cup", ""));
+        Assert.Throws<PersonaConfigException>(() => Inpaint.EditInstruction(" "));
+    }
+
     [Theory]
     [InlineData("  5/16 - 0.65s/it", 5, 16)]
     [InlineData("|=====>      | 12/20 - 1.53s/it", 12, 20)]
