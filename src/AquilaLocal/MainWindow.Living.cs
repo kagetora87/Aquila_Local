@@ -508,7 +508,8 @@ public partial class MainWindow
 			if (asleep && Random.Shared.NextDouble() >= DreamSeeds.OddDreamShare)
 			{
 				SetLivingStatus(name + " is drifting off…");
-				seed = DreamSeeds.Parse(await AskInnerLifeAsync(DreamSeeds.Prompt(name, config.Gender), InnerLifePrompt.WriterUser(input with { DreamTheme = "" }), ct));
+				string kind = Genders.Words(DreamSeeds.KindLine(Random.Shared, history.Where((JournalEntry e) => e.Kind == ThoughtKinds.Dream).Select((JournalEntry e) => e.Text)), config.Gender);
+				seed = DreamSeeds.Parse(await AskInnerLifeAsync(DreamSeeds.Prompt(name, config.Gender), InnerLifePrompt.WriterUser(input with { DreamTheme = "" }) + kind, ct));
 				if (seed != null)
 				{
 					input = input with { DreamTheme = DreamSeeds.Line(Random.Shared, seed) };

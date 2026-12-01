@@ -344,14 +344,51 @@ public sealed record DreamSeed(string Source, string Theme, string Why);
 public static class DreamSeeds
 {
     /// <summary>How often a dream ignores all that and comes from the random list instead (dreams are sometimes just odd).</summary>
-    public const double OddDreamShare = 0.15;
+    public const double OddDreamShare = 0.25;
+
+    /// <summary>
+    /// The kind of dream tonight, drawn at random, so one person's dreams aren't all the same sort (all longing, all
+    /// sex, all dread). What it grows from still comes from her own life.
+    /// </summary>
+    public static readonly IReadOnlyList<string> Kinds = new[]
+    {
+        "a silly, absurd dream that would make {o} laugh in the morning",
+        "an anxiety dream: late, lost, unprepared, or something ordinary going wrong",
+        "a dream about {p} childhood, family or the past",
+        "an adventure or a quest somewhere {s}'s never been",
+        "a dream about someone in {p} life other than the person {s} talks with (a friend, a rival, family, someone from work)",
+        "a dream about {p} work, craft or ambitions",
+        "an ordinary, mundane dream where one detail is quietly wrong",
+        "a nightmare",
+        "a tender, quiet dream with nothing sexual in it",
+        "a wish coming true in a way that's slightly off",
+        "a dream about the person {s} talks with",
+        "a dream where {s} is someone else, or somewhere else entirely",
+    };
+
+    /// <summary>Tonight's kind, plus what her last few dreams were, so this one comes from somewhere else.</summary>
+    public static string KindLine(Random random, IEnumerable<string> herRecentDreams)
+    {
+        var sb = new StringBuilder("\nTonight's dream is ").Append(Kinds[random.Next(Kinds.Count)]).Append(". Pick what it grows from to fit that.\n");
+        List<string> mine = herRecentDreams.Where(d => d.Trim().Length > 0).TakeLast(5).ToList();
+        if (mine.Count > 0)
+        {
+            sb.Append("{P} last few dreams were these; tonight's grows from a different part of {p} life and has a different feel:\n");
+            foreach (string d in mine)
+            {
+                string t = d.Replace('\n', ' ').Trim();
+                sb.Append("- ").Append((t.Length > 160 ? t[..160] + "…" : t).Replace("{", "(").Replace("}", ")")).Append('\n');
+            }
+        }
+        return sb.ToString();
+    }
 
     public static string Prompt(string name, string gender = Genders.Female) => Genders.Words(
         $"You are the sleeping mind of {name}, deciding what tonight's dream grows from. Dreams come from what's on someone's mind: " +
         "something that happened lately (an argument, a loss, good news, a kiss, a worry {s} mentioned), a feeling {s} hasn't settled, a fear, a wish {s} hasn't said aloud, " +
         "or simply who {s} is (a morbid mind dreams darkly, a playful one absurdly, an anxious one of being late or lost). " +
         "Look at everything about {o} in the user message, notice what is weighing on {o} most right now or what {p} nature would bring up, and choose one thing. " +
-        "Prefer what's emotionally charged and recent over what's pleasant and settled. Don't pick what recent dreams in the house already used. " +
+        "Prefer what's emotionally charged over what's settled, but follow tonight's kind of dream (given in the user message). Don't pick what recent dreams in the house, or {p} own last dreams, already used. " +
         "Return only JSON {\"source\":\"\",\"theme\":\"\",\"why\":\"\"}. " +
         "source: the real thing in {p} life it grows from, in a few words (for example \"Ru going quiet after their argument\" or \"{p} fear of being forgotten\"). " +
         "theme: what the dream is about, as dream material, in one sentence, without telling the whole dream (for example \"searching an empty station for someone who left without saying goodbye\"). " +
