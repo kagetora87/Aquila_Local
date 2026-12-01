@@ -698,8 +698,43 @@ internal sealed partial class Jobs(string root, HelperConfig config, Gpu gpu, En
         }
         info.Environment["LLAMA_CACHE"] = Path.Combine(root, "pool-cache");
         Process proc = Process.Start(info) ?? throw new IOException("The pool server didn't start.");
-        proc.OutputDataReceived += (_, e) => { };
-        proc.ErrorDataReceived += (_, e) => { };
+        // Keep the last lines it printed, so a crash during a pooled load says why in the helper's log.
+        var said = new Queue<string>();
+        void Keep(string? line)
+        {
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                return;
+            }
+            lock (said)
+            {
+                said.Enqueue(line);
+                while (said.Count > 15)
+                {
+                    said.Dequeue();
+                }
+            }
+        }
+        proc.OutputDataReceived += (_, e) => Keep(e.Data);
+        proc.ErrorDataReceived += (_, e) => Keep(e.Data);
+        proc.EnableRaisingEvents = true;
+        proc.Exited += (_, _) =>
+        {
+            bool expected;
+            lock (gate)
+            {
+                expected = !ReferenceEquals(pool, proc);
+            }
+            if (!expected)
+            {
+                string tail;
+                lock (said)
+                {
+                    tail = string.Join("\n", said);
+                }
+                log.Write("The pool server stopped by itself (exit " + proc.ExitCode + "):\n" + tail);
+            }
+        };
         proc.BeginOutputReadLine();
         proc.BeginErrorReadLine();
         lock (gate)

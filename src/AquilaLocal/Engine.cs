@@ -138,6 +138,9 @@ public sealed class Engine : IDisposable
 	/// <summary>The helpers the running model is spread over (empty when it runs on the laptop alone).</summary>
 	public IReadOnlyList<AquilaLocal.Companion.Helpers.PoolMember> PooledWith { get; private set; } = Array.Empty<AquilaLocal.Companion.Helpers.PoolMember>();
 
+	/// <summary>The helpers a pooled load is being spread over right now (their cards must stay lent while it loads).</summary>
+	public IReadOnlyList<AquilaLocal.Companion.Helpers.PoolMember> PoolLoading { get; private set; } = Array.Empty<AquilaLocal.Companion.Helpers.PoolMember>();
+
 	/// <summary>The model file that's loaded (the sharper copy while shared, else the usual one).</summary>
 	public string LoadedModelPath { get; private set; } = "";
 
@@ -288,6 +291,8 @@ public sealed class Engine : IDisposable
 		}
 		try
 		{
+			// A pooled load takes minutes; until it's done the helpers must keep lending their cards.
+			PoolLoading = members;
 			await StartCoreAsync(settings, members, token);
 			poolDeclined = false;
 		}
@@ -297,7 +302,12 @@ public sealed class Engine : IDisposable
 			Log("[aquila] pooled load failed, loading on this laptop alone: " + ex.Message);
 			this.Status?.Invoke("Sharing the model with your other PCs didn't work (" + ex.Message.Truncate(160) + "). Loading it on this laptop alone…");
 			poolDeclined = true;
+			PoolLoading = Array.Empty<AquilaLocal.Companion.Helpers.PoolMember>();
 			await StartCoreAsync(settings, Array.Empty<AquilaLocal.Companion.Helpers.PoolMember>(), token);
+		}
+		finally
+		{
+			PoolLoading = Array.Empty<AquilaLocal.Companion.Helpers.PoolMember>();
 		}
 	}
 

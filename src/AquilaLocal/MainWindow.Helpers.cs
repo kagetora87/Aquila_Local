@@ -129,7 +129,9 @@ public partial class MainWindow
 		{
 			return;
 		}
-		helperHub.Lending = engine.PooledWith.Select((PoolMember m) => m.Id).ToList();
+		// The cards in use, and the ones a pooled load still in progress is spreading over: telling those to stop
+		// mid-load used to cut the load off (and it fell back to the laptop alone).
+		helperHub.Lending = engine.PooledWith.Concat(engine.PoolLoading).Select((PoolMember m) => m.Id).Distinct().ToList();
 		try
 		{
 			await helperHub.RefreshAsync(helperStop.Token);
