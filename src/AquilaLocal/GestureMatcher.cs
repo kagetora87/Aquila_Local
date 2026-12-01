@@ -69,6 +69,9 @@ public sealed class GestureMatcher : IDisposable
 
 	private bool plannedFired;
 
+	/// <summary>The reply ended while the side engine was still deciding: if it picks nothing, her plan plays.</summary>
+	private bool planAfterPick;
+
 	/// <summary>
 	/// Her chats, where she's told the animations and picks one with a &lt;gesture&gt; cue: guessing from what she
 	/// does still works when she doesn't, but only for clear matches.
@@ -192,6 +195,7 @@ public sealed class GestureMatcher : IDisposable
 			planned = null;
 			planText.Clear();
 			plannedFired = false;
+			planAfterPick = false;
 			picksThisReply = 0;
 			pickRunning = false;
 			pickWaiting = null;
@@ -397,6 +401,34 @@ public sealed class GestureMatcher : IDisposable
 		}
 	}
 
+	/// <summary>
+	/// The reply is over and nothing played: the animation she planned while thinking plays after all, so a reply
+	/// never ends with her intended gesture lost (the side engine's pick from what she did still comes first).
+	/// </summary>
+	private void FirePlanAtEnd()
+	{
+		string? name = null;
+		lock (gate)
+		{
+			if (pickRunning)
+			{
+				planAfterPick = true;
+				return;
+			}
+			if (planned != null && firedThisReply == 0 && !cueChosen)
+			{
+				name = planned;
+				cueChosen = true;
+				firedThisReply++;
+				lastFired[name] = DateTime.UtcNow;
+			}
+		}
+		if (name != null)
+		{
+			this.Fired?.Invoke(name);
+		}
+	}
+
 	/// <summary>Call when the reply ends so a final sentence without trailing space is checked too.</summary>
 	public void Flush()
 	{
@@ -407,6 +439,7 @@ public sealed class GestureMatcher : IDisposable
 				pending.Clear();
 				insideAction = false;
 			}
+			FirePlanAtEnd();
 			return;
 		}
 		string text;
@@ -495,6 +528,17 @@ public sealed class GestureMatcher : IDisposable
 		if (next != null)
 		{
 			await PickAsync(next).ConfigureAwait(false);
+			return;
+		}
+		bool planNow;
+		lock (gate)
+		{
+			planNow = planAfterPick && reply == replyNumber;
+			planAfterPick = false;
+		}
+		if (planNow)
+		{
+			FirePlanAtEnd();
 		}
 	}
 

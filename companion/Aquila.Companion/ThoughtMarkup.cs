@@ -163,14 +163,14 @@ public static class ThoughtMarkup
 
     /// <summary>How thoughts and actions work, for a persona's system prompt.</summary>
     public static string Guidance(string name) =>
-        "Thoughts and actions: write what you visibly do inside <action>...</action> (everyone present sees it) and what you privately think inside <thought>...</thought> (nobody in the story hears it). Everything else is what you say aloud. Use both in most replies, the way a person in a story would: nearly every reply has at least one short action (a gesture, an expression, what your hands are doing), and a short thought whenever you feel or notice something you wouldn't say out loud. Keep each one brief. "
+        "Thoughts and actions: write what you visibly do inside <action>...</action> (everyone present sees it) and what you privately think inside <thought>...</thought> (nobody in the story hears it). Everything outside the tags is what you say aloud, and only that: any sentence that tells what you do, feel or how your body reacts (\"I shiver\", \"a shudder runs through me\", \"my hips tilt\") is an action and goes inside <action> tags, however many there are; never leave description or narration outside the tags. Use as many actions and thoughts as the moment needs, one for each separate thing you do or think, and put each spoken line between them. Nearly every reply has at least one action, and a thought whenever you feel or notice something you wouldn't say out loud. "
         + PersonRule(name) + " "
         + "The user can use them too. Their <action> is something they visibly do, and your character sees it. Their <thought> is private: your character cannot hear or know it, so never mention it, answer it, or act as if you knew it. As the storyteller you may let it quietly shape where things go, only when that fits naturally.";
 
     /// <summary>A one-line nudge given with every message (near the end of the context, where models listen most),
     /// because a rule only in the system prompt fades as a chat grows and earlier replies without tags set the habit.</summary>
     public static string TurnReminder(string name) =>
-        $"[Style: as {name}, include at least one short <action>...</action> in this reply, and a short <thought>...</thought> if you feel something you wouldn't say aloud.]";
+        $"[Style: as {name}, put everything you do or how your body reacts inside <action>...</action> (one for each thing you do, as many as needed) and private feelings inside <thought>...</thought>; outside the tags write only words you say aloud.]";
 
     /// <summary>The first- or third-person rule for one persona's thoughts and actions.</summary>
     public static string PersonRule(string name) => Person == MarkupPerson.Third
