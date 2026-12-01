@@ -134,6 +134,13 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 				// Her pinned memory only changes when the chat is re-cut anyway (a summary pass folds turns), so the
 				// model keeps reusing what it already read of this chat.
 				runtime.PinKey = session.Id + ":" + folded.Count;
+				try
+				{
+					runtime.OfferStyleExamples(AquilaLocal.Companion.Living.RatingStore.ExamplesBlock(new AquilaLocal.Companion.Living.RatingStore(Companion.LivingRoot).All(session.PersonaId)));
+				}
+				catch (AquilaLocal.Companion.PersonaConfigException)
+				{
+				}
 				return runtime.Prepare(userText, verbatim, earlier.Count > 0, DateTimeOffset.Now);
 			}, ct);
 			CompanionTurn = prepared;

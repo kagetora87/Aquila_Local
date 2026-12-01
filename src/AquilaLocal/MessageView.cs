@@ -289,6 +289,15 @@ public sealed class MessageView : Border
 		actions.Children.Add(button);
 	}
 
+	/// <summary>Colours an action button in the accent colour, to show it's switched on (such as a 👍 you gave).</summary>
+	public void MarkAction(string tooltip)
+	{
+		foreach (Button b in actions.Children.OfType<Button>().Where((Button b) => b.Tag as string == tooltip))
+		{
+			b.Foreground = Ui.Brush("Accent");
+		}
+	}
+
 	/// <summary>Shows (or, with an empty string, hides) the persona's emoji reaction to this message.</summary>
 	public void SetReaction(string emoji, string who)
 	{

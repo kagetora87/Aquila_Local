@@ -1998,6 +1998,46 @@ public partial class MainWindow : AquilaWindow
 
 	private const string TryAgainTip = "Try this reply again";
 
+	private const string LikeTip = "Good reply: she learns from replies you like";
+	private const string LikedTip = "You liked this reply (click to take it back)";
+	private const string DislikeTip = "Not a good reply (kept for later training)";
+	private const string DislikedTip = "You marked this as not good (click to take it back)";
+
+	/// <summary>👍 / 👎 on her reply. Liked replies become examples of her at her best; both are kept for later training.</summary>
+	private void AddRatingActions(MessageView view, ChatSession session, Turn turn)
+	{
+		foreach (string tip in new[] { LikeTip, LikedTip, DislikeTip, DislikedTip })
+		{
+			view.RemoveAction(tip);
+		}
+		view.AddAction("\uE8E1", turn.Rating > 0 ? LikedTip : LikeTip, delegate
+		{
+			Rate(view, session, turn, turn.Rating > 0 ? 0 : 1);
+		});
+		view.AddAction("\uE8E0", turn.Rating < 0 ? DislikedTip : DislikeTip, delegate
+		{
+			Rate(view, session, turn, turn.Rating < 0 ? 0 : -1);
+		});
+		view.MarkAction(LikedTip);
+		view.MarkAction(DislikedTip);
+	}
+
+	private void Rate(MessageView view, ChatSession session, Turn turn, int score)
+	{
+		try
+		{
+			new AquilaLocal.Companion.Living.RatingStore(companion.LivingRoot).Set(session.PersonaId, session.Id, turn.Id, Attachments.VisibleText(turn), turn.Answer, score, DateTimeOffset.Now);
+			turn.Rating = score;
+			store.SaveChat(session);
+			AddRatingActions(view, session, turn);
+			StatusText.Text = score > 0 ? "Liked. " + session.PersonaName + " will see it among her best replies from her next chat." : score < 0 ? "Noted as not a good reply." : "Rating taken back.";
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is AquilaLocal.Companion.PersonaConfigException)
+		{
+			Notice("The rating couldn't be saved: " + ex.Message);
+		}
+	}
+
 	private void AddReplyActions(MessageView view, ChatSession session, Turn turn)
 	{
 		if (turn.Status != "generating" && session.IsCompanion && session.Turns.LastOrDefault() == turn)
@@ -2024,6 +2064,10 @@ public partial class MainWindow : AquilaWindow
 			{
 				ShowReactionPicker(view, session, turn);
 			});
+		}
+		if (session.IsCompanion && turn.Status == "complete" && !string.IsNullOrWhiteSpace(turn.Answer))
+		{
+			AddRatingActions(view, session, turn);
 		}
 		if (turn.Status == "complete" && !string.IsNullOrWhiteSpace(turn.Answer))
 		{

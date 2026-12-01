@@ -67,6 +67,9 @@ public class Turn
 	/// <summary>Your emoji reaction to her reply, if you gave one (she's told about it with your next message).</summary>
 	public string UserReaction { get; set; } = "";
 
+	/// <summary>Your rating of her reply: +1 👍, -1 👎, 0 none.</summary>
+	public int Rating { get; set; }
+
 	/// <summary>When her reply finished.</summary>
 	public DateTimeOffset? AnsweredAt { get; set; }
 

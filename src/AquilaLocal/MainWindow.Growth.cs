@@ -45,6 +45,11 @@ public partial class MainWindow
 				await SleepAsync(p.Id, p.Name, () => ReflectAsync(p.Id, p.Name, reflected, now));
 				return true;
 			}
+			if (TidyDue(p.Id, now))
+			{
+				await SleepAsync(p.Id, p.Name, () => TidyAsync(p.Id, p.Name, now));
+				return true;
+			}
 			if (GrowthDue(growths, p.Id, now))
 			{
 				await SleepAsync(p.Id, p.Name, () => GrowAsync(p.Id, p.Name, now));
@@ -163,6 +168,56 @@ public partial class MainWindow
 		}
 		SetLivingStatus(name + " changed a little.");
 		Notice(name + " changed a little" + (change.Summary.Length > 0 ? ": “" + change.Summary + "”" : ".") + " You can look it over, edit it or undo it: click the … on " + Genders.Possessive(config.Gender) + " card, then How " + Genders.Words("{s}'s", config.Gender) + " changed.");
+	}
+
+	private TidyStore Tidies => new TidyStore(companion.LivingRoot);
+
+	private bool TidyDue(string personaId, DateTimeOffset now)
+	{
+		try
+		{
+			return Tidies.Due(personaId, companion.Open(personaId).Store.ActiveMemory().Count, now);
+		}
+		catch (PersonaConfigException)
+		{
+			return false;
+		}
+	}
+
+	/// <summary>She goes over her whole long-term memory: duplicates become one, what no longer holds is let go. You can undo any of it.</summary>
+	private async Task TidyAsync(string personaId, string name, DateTimeOffset now)
+	{
+		CancellationToken ct = livingCts!.Token;
+		CompanionRuntime runtime = companion.Open(personaId);
+		PersonaConfig config = runtime.Config;
+		List<AquilaLocal.Companion.MemoryEntry> active = runtime.Store.ActiveMemory();
+		SetLivingStatus(name + " is asleep, tidying " + Genders.Possessive(config.Gender) + " memories…");
+		int room = Math.Clamp(active.Count * 40, 900, 4000);
+		string answer = await AskInnerLifeAsync(MemoryTidy.Prompt(name, config.Gender), MemoryTidy.User(active), ct, maxTokens: room, temperature: 0.3);
+		TidyPlan plan = MemoryTidy.Parse(answer, active);
+		List<TidyChange> changes = plan.IsEmpty ? new List<TidyChange>() : MemoryTidy.Apply(runtime.Store, plan, now);
+		Tidies.Record(personaId, changes, now);
+		if (changes.Count == 0)
+		{
+			SetLivingStatus(name + " went over " + Genders.Possessive(config.Gender) + " memories; nothing needed tidying.");
+			return;
+		}
+		// Her pinned memory is picked again on the next message, from the tidied list.
+		companion.Forget(personaId);
+		int merged = changes.Count((TidyChange c) => c.Kind == "merge");
+		int retired = changes.Count((TidyChange c) => c.Kind == "retire");
+		string what = (merged > 0 ? "combined " + merged + (merged == 1 ? " set of repeated memories" : " sets of repeated memories") : "") + (merged > 0 && retired > 0 ? " and " : "") + (retired > 0 ? "let go of " + retired + (retired == 1 ? " memory that no longer holds" : " memories that no longer hold") : "");
+		SetLivingStatus(name + " tidied " + Genders.Possessive(config.Gender) + " memories: " + what + ".");
+		Notice(name + " tidied " + Genders.Possessive(config.Gender) + " memories while asleep: " + what + ". To look it over or undo any of it, click the … on " + Genders.Possessive(config.Gender) + " card, then Memory tidy-ups.");
+	}
+
+	private void OpenTidy(string personaId, string name)
+	{
+		MemoryTidyWindow window = new MemoryTidyWindow(companion, Tidies, personaId, name)
+		{
+			Owner = this
+		};
+		window.ShowDialog();
 	}
 
 	/// <summary>On startup: tells you about changes she made that you haven't looked at yet.</summary>

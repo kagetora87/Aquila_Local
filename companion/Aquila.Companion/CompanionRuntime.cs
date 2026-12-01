@@ -160,7 +160,7 @@ public sealed class CompanionRuntime
         string top = DriveEngine.TopDrive(Config, drives);
         string achievements = ContextInjector.AchievementsBlock(Store.Achievements(ContextInjector.AchievementsShown), Store.AchievementCount());
         (StateBlock summary, string fresh) = PinnedSummary(turnQuery, pinQuery);
-        return (ContextInjector.Assemble(Config, summary, drives, top, card, achievements, AboutUser, Gestures.Trim().Length > 0 ? (Soundboard.Trim() + "\n" + Gestures.Trim()).Trim() : Soundboard, fresh, MemoryCap), top, card);
+        return (ContextInjector.Assemble(Config, summary, drives, top, card, achievements, AboutUser, Gestures.Trim().Length > 0 ? (Soundboard.Trim() + "\n" + Gestures.Trim()).Trim() : Soundboard, fresh, MemoryCap, StyleExamples), top, card);
     }
 
     /// <summary>
@@ -168,6 +168,24 @@ public sealed class CompanionRuntime
     /// Sets how much long-term memory is pinned and when older messages are folded.
     /// </summary>
     public ContextBudget? Budget { get; set; }
+
+    /// <summary>A few replies of hers you liked (RatingStore.ExamplesBlock), in her stable prompt. See <see cref="OfferStyleExamples"/>.</summary>
+    public string StyleExamples { get; private set; } = "";
+
+    private string examplesFor = "\0";
+
+    /// <summary>
+    /// Takes the latest liked examples only when the chat is re-cut (the pin key changes), like her pinned memory,
+    /// so a new 👍 doesn't make the model re-read the whole chat; it shows up from the next fold or chat.
+    /// </summary>
+    public void OfferStyleExamples(string block)
+    {
+        if (PinKey.Length == 0 || PinKey != examplesFor)
+        {
+            examplesFor = PinKey;
+            StyleExamples = block;
+        }
+    }
 
     /// <summary>How much pinned long-term memory she gets: the budget's share, never less than her own setting.</summary>
     public int MemoryCap => Math.Max(Config.Memory.SummaryTokenCap, Budget?.Memory ?? 0);

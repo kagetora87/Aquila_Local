@@ -902,6 +902,15 @@ public partial class MainWindow
 		}
 		string how = "How " + name + " has changed";
 		menu.Items.Add(MenuEntry("\uE81C", grown > 0 ? how + " (" + grown + " new)" : how, "Changes " + name + " made to " + Genders.Possessive(GenderOf(personaId)) + " own personality as " + Genders.Words("{s}", GenderOf(personaId)) + " grew: look them over, edit or undo them", setUp, delegate { OpenGrowth(personaId, name); }));
+		int tidied = 0;
+		try
+		{
+			tidied = Tidies.Unseen(personaId);
+		}
+		catch (PersonaConfigException)
+		{
+		}
+		menu.Items.Add(MenuEntry("\uE8F1", "Memory tidy-ups" + (tidied > 0 ? " (" + tidied + " new)" : ""), "While " + Genders.Words("{s}", GenderOf(personaId)) + " sleeps, " + name + " combines repeated memories and lets go of ones that no longer hold: look them over or undo any", setUp, delegate { OpenTidy(personaId, name); }));
 		int storyNew = 0;
 		try
 		{
