@@ -51,6 +51,10 @@ public class Settings
 
 	public int ThinkingBudget { get; set; } = 1024;
 
+	/// <summary>Companion chats: a quick, casual message gets no thinking and an ordinary one a little, so replies come
+	/// sooner; stories, real questions, pictures and retries still get the full thinking budget. On by default.</summary>
+	public bool SmartThinking { get; set; } = true;
+
 	[JsonIgnore]
 	public int EffectiveThinkingBudget
 	{

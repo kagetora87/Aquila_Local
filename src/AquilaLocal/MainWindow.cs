@@ -2335,6 +2335,7 @@ public partial class MainWindow : AquilaWindow
 		GpuBox.Text = settings.GpuLayers.ToString();
 		MaxTokensBox.Text = settings.MaxTokens.ToString();
 		ThinkingCheck.IsChecked = settings.Thinking;
+		SmartThinkingCheck.IsChecked = settings.SmartThinking;
 		ToolsCheck.IsChecked = settings.WorkspaceTools;
 		CpuBox.Text = settings.CpuThreads.ToString();
 		ThinkingBudgetBox.Text = settings.ThinkingBudget.ToString();
@@ -2391,6 +2392,7 @@ public partial class MainWindow : AquilaWindow
 			settings.WebMode = this.settings.WebMode;
 			settings.WebKeyProtected = this.settings.WebKeyProtected;
 			settings.Thinking = (ThinkingCheck.IsChecked == true);
+			settings.SmartThinking = (SmartThinkingCheck.IsChecked == true);
 			settings.WorkspaceTools = (ToolsCheck.IsChecked == true);
 			settings.UiSounds = (UiSoundsCheck.IsChecked == true);
 			settings.UiSoundVolume = UiSoundVolumeSlider.Value;

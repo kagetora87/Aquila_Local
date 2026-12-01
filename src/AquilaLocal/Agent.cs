@@ -59,6 +59,7 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 		CancellationToken ct = timeout.Token;
 		turn.ThinkingEnabled = settings.Thinking && settings.EffectiveThinkingBudget > 0;
 		turn.ThinkingTokenBudget = settings.EffectiveThinkingBudget;
+		ThinkingBudgetForTurn = null;
 		if (turn.Attachments.Any((Attachment a) => a.Kind == "image") && string.IsNullOrWhiteSpace(settings.ProjectorPath))
 		{
 			throw new ArgumentException("Image attachments need the model's matching vision projector (mmproj). Choose it in the Model panel. Text/PDF/DOCX attachments do not need one.");
@@ -202,6 +203,18 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 			{
 				turn.InnerState += "\n" + balance;
 				Log(turn, session.PersonaName + ": she's been asking a lot of questions, so this time she shares instead");
+			}
+			if (settings.SmartThinking && turn.ThinkingEnabled)
+			{
+				Turn? previous = session.Turns.LastOrDefault((Turn t) => t != turn && t.Status == "complete");
+				TimeSpan? sinceLast = previous == null ? null : turn.Created - (previous.RepliedAt ?? previous.Created);
+				int full = turn.ThinkingTokenBudget;
+				ThinkingBudgetForTurn = turn.Unprompted ? full : AquilaLocal.Companion.ThinkingGate.Budget(turn.User, turn.Attachments.Count > 0, RetryNote.Length > 0, sinceLast, full);
+				turn.ThinkingTokenBudget = ThinkingBudgetForTurn.Value;
+				if (ThinkingBudgetForTurn.Value < full)
+				{
+					Log(turn, session.PersonaName + ": " + AquilaLocal.Companion.ThinkingGate.Describe(ThinkingBudgetForTurn.Value, full) + " (Think only when it helps).");
+				}
 			}
 			Log(turn, $"{session.PersonaName}: top drive {prepared.TopDrive}" + (prepared.Recalled.Count > 0 ? $" · recalled {prepared.Recalled.Count} past moment(s)" : ""));
 			if (runtime.LastPin.Total > 0)
@@ -491,6 +504,11 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 				["cache_prompt"] = true
 			};
 			ChatSampling.Apply(jsonObject, settings, engine.SupportsDry);
+			if (ThinkingBudgetForTurn is int thinkBudget)
+			{
+				// Thinking stays on in the prompt (so the chat's cache is kept); only how long she may think changes.
+				jsonObject["thinking_budget_tokens"] = thinkBudget;
+			}
 			if (persona && Companion != null)
 			{
 				ChatSampling.ApplyCompanion(jsonObject, Companion.Open(session.PersonaId).Config.Repetition, engine.SupportsDry, contextLimit);
@@ -859,6 +877,9 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 
 	/// <summary>Set when a reply is tried again: what went wrong last time, so it isn't repeated. Shown with this message only.</summary>
 	public string RetryNote { get; set; } = "";
+
+	/// <summary>Companion chats with "Think only when it helps": this reply's thinking budget (null = the engine's own).</summary>
+	private int? ThinkingBudgetForTurn;
 
 	/// <summary>False keeps the web tools away for this reply (for example her reaction to a picture).</summary>
 	public bool AllowWeb { get; set; } = true;
