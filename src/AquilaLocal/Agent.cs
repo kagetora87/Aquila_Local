@@ -206,8 +206,8 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 			}
 			if (settings.SmartThinking && turn.ThinkingEnabled)
 			{
-				Turn? previous = session.Turns.LastOrDefault((Turn t) => t != turn && t.Status == "complete");
-				TimeSpan? sinceLast = previous == null ? null : turn.Created - (previous.RepliedAt ?? previous.Created);
+				Turn? lastTurn = session.Turns.LastOrDefault((Turn t) => t != turn && t.Status == "complete");
+				TimeSpan? sinceLast = lastTurn == null ? null : turn.Created - (lastTurn.RepliedAt ?? lastTurn.Created);
 				int full = turn.ThinkingTokenBudget;
 				ThinkingBudgetForTurn = turn.Unprompted ? full : AquilaLocal.Companion.ThinkingGate.Budget(turn.User, turn.Attachments.Count > 0, RetryNote.Length > 0, sinceLast, full);
 				turn.ThinkingTokenBudget = ThinkingBudgetForTurn.Value;
