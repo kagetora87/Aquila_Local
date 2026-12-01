@@ -58,6 +58,20 @@ public sealed class HelperClient : IDisposable
     {
         var found = new Dictionary<string, (HelperHello, string)>();
         using var udp = new UdpClient(new IPEndPoint(IPAddress.Any, 0)) { EnableBroadcast = true };
+        if (OperatingSystem.IsWindows())
+        {
+            // Windows quirk: a probe that reaches a computer with no helper (this laptop itself, on the loopback
+            // address) comes back as "port unreachable", and the next receive then fails with "connection reset",
+            // which ended the search before any helper's answer was read. Turn that report off.
+            const int SioUdpConnReset = -1744830452;
+            try
+            {
+                udp.Client.IOControl(SioUdpConnReset, new byte[] { 0, 0, 0, 0 }, null);
+            }
+            catch (SocketException)
+            {
+            }
+        }
         byte[] probe = Encoding.UTF8.GetBytes(HelperProtocol.Probe);
         foreach (IPAddress target in BroadcastAddresses())
         {
@@ -75,7 +89,16 @@ public sealed class HelperClient : IDisposable
         {
             while (true)
             {
-                UdpReceiveResult r = await udp.ReceiveAsync(deadline.Token);
+                UdpReceiveResult r;
+                try
+                {
+                    r = await udp.ReceiveAsync(deadline.Token);
+                }
+                catch (SocketException ex) when (ex.SocketErrorCode == SocketError.ConnectionReset)
+                {
+                    // An unreachable address answered "nobody here"; keep listening for the helpers.
+                    continue;
+                }
                 try
                 {
                     HelperHello? hello = JsonSerializer.Deserialize<HelperHello>(r.Buffer, Json);
