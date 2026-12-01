@@ -544,7 +544,12 @@ public partial class MainWindow
 		generating = true;
 		genCts = new CancellationTokenSource();
 		CancellationToken ct = genCts.Token;
-		SetBusy(value: true);
+		// Drawn on another PC: chatting carries on meanwhile.
+		bool locks = !DrawsElsewhere(model);
+		if (locks)
+		{
+			SetBusy(value: true);
+		}
 		try
 		{
 			string original = item.Prompt.Length > 0 ? item.Prompt : (ownerName.Length > 0 ? "A picture of " + ownerName + "." : "A picture.");
@@ -578,7 +583,7 @@ public partial class MainWindow
 				prompt = PicturePrompt.WithoutReferences(prompt);
 			}
 			say("Drawing…");
-			string made = await DrawAsync(model, prompt, PictureSize(item.Path), references, (ownerName.Length > 0 ? "edit " + ownerName : "edit"), ct);
+			string made = await DrawAsync(model, prompt, PictureSize(item.Path), references, (ownerName.Length > 0 ? "edit " + ownerName : "edit"), ct, lockIfLaptop: !locks);
 			say("Done. It's saved as a new picture; the first one is kept.");
 			return made;
 		}
@@ -596,7 +601,10 @@ public partial class MainWindow
 		{
 			generating = false;
 			genCts = null;
-			SetBusy(value: false);
+			if (locks)
+			{
+				SetBusy(value: false);
+			}
 			PictureStatus(null);
 		}
 	}

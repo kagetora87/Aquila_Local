@@ -910,7 +910,12 @@ public partial class MainWindow
 		makingTiles = true;
 		genCts = new CancellationTokenSource();
 		CancellationToken ct = genCts.Token;
-		SetBusy(value: true);
+		// Drawn on another PC: chatting carries on meanwhile.
+		bool locks = !DrawsElsewhere(tileEngine);
+		if (locks)
+		{
+			SetBusy(value: true);
+		}
 		refresh();
 		int done = 0;
 		string end = "";
@@ -923,7 +928,7 @@ public partial class MainWindow
 				status("Making pictures… " + (done + 1) + " of " + todo.Count + " (" + job.Name + ")", false);
 				string tilePath = Presets.StyledTilePath(job.Id);
 				Directory.CreateDirectory(Path.GetDirectoryName(tilePath)!);
-				await DrawAsync(tileEngine, job.Prompt, PresetLibrary.TileSize, job.References ?? Array.Empty<string>(), "preset", ct, tilePath);
+				await DrawAsync(tileEngine, job.Prompt, PresetLibrary.TileSize, job.References ?? Array.Empty<string>(), "preset", ct, tilePath, lockIfLaptop: !locks);
 				done++;
 				refresh();
 			}
@@ -942,7 +947,10 @@ public partial class MainWindow
 		{
 			makingTiles = false;
 			genCts = null;
-			SetBusy(value: false);
+			if (locks)
+			{
+				SetBusy(value: false);
+			}
 			PictureStatus(null);
 			refresh();
 		}
@@ -1020,7 +1028,12 @@ public partial class MainWindow
 		generating = true;
 		genCts = new CancellationTokenSource();
 		CancellationToken ct = genCts.Token;
-		SetBusy(value: true);
+		// A picture drawn on another PC lets you keep chatting; a video always uses this laptop.
+		bool locks = video || !DrawsElsewhere(model);
+		if (locks)
+		{
+			SetBusy(value: true);
+		}
 		FillTiles();
 		ShowGenStatus("Getting ready…");
 		try
@@ -1048,7 +1061,7 @@ public partial class MainWindow
 			}
 			ShowGenStatus(video ? "Drawing the video's first frame…" : "Drawing…");
 			(int, int) size = video ? VideoRequest.StillSize : request.Size();
-			string still = await DrawAsync(model, PicturePrompt.WithReferences(prompt, references.Count), size, references, "generate " + name, ct);
+			string still = await DrawAsync(model, PicturePrompt.WithReferences(prompt, references.Count), size, references, "generate " + name, ct, lockIfLaptop: !locks);
 			string clip = "";
 			if (video)
 			{
@@ -1071,7 +1084,10 @@ public partial class MainWindow
 		{
 			generating = false;
 			genCts = null;
-			SetBusy(value: false);
+			if (locks)
+			{
+				SetBusy(value: false);
+			}
 			PictureStatus(null);
 			FillTiles();
 			ShowGenStatus(genStatusText, genStatusBad);
