@@ -529,6 +529,35 @@ public partial class MainWindow
 	/// When and how a picture was made: the chat it was drawn in (the moments around it, with the date), the dream or
 	/// day of theirs it came from, or else just when it was made and what was asked for. "" if nothing's known.
 	/// </summary>
+	/// <summary>How she and the others in an album look, so she recognises herself and them in the pictures.</summary>
+	private string AlbumLooks(CompanionRuntime runtime, string name, string personaId, Album album)
+	{
+		System.Text.StringBuilder sb = new System.Text.StringBuilder("How the people in these pictures look:\n");
+		string mine;
+		try
+		{
+			mine = AppearanceCaption.For(name, runtime.Store.ReadAppearance());
+		}
+		catch (AppearanceCardUnavailableException)
+		{
+			mine = CompanionHost.Looks(runtime);
+		}
+		if (mine.Trim().Length > 0)
+		{
+			sb.Append("- You (").Append(name).Append("): ").Append(mine.Trim().Truncate(700)).Append('\n');
+		}
+		foreach ((string Name, string Gender, string Looks) other in PeopleFor(album.People.Append(album.Owner).Where((string id) => id != personaId && id != Albums.You)))
+		{
+			sb.Append("- ").Append(other.Name).Append(": ").Append(other.Looks.Trim().Truncate(500)).Append('\n');
+		}
+		(string Name, string Looks)? you = YouAsSeenBy(personaId);
+		if (you.HasValue)
+		{
+			sb.Append("- ").Append(you.Value.Name.Length > 0 ? you.Value.Name : UserNameForCompanions()).Append(": ").Append(you.Value.Looks.Trim().Truncate(500)).Append('\n');
+		}
+		return sb.ToString().TrimEnd();
+	}
+
 	private string PictureBackstory(string path, string personaId)
 	{
 		string userName = UserNameForCompanions();
@@ -685,6 +714,7 @@ public partial class MainWindow
 			string moodText = moodNow == null ? "" : moodNow.Word + ", " + MoodRules.Decayed(moodNow, now).ToString("0") + "/10" + (moodNow.Why.Length > 0 ? " (" + moodNow.Why + ")" : "");
 			string context = Playground.Context(runtime.Config.PersonalitySheet, today?.Line(now) ?? "", moodText, null, Whereabouts.Get(personaId)?.Line(now) ?? "", now);
 			Dictionary<string, string> names = CompanionNames().ToDictionary(((string Id, string Name) p) => p.Id, ((string Id, string Name) p) => p.Name);
+			context = context.TrimEnd() + "\n\n" + AlbumLooks(runtime, name, personaId, album);
 			string system = Albums.Prompt(name, userName, gender);
 			string user = Albums.User(context, album, photos, personaId, (string id) => names.TryGetValue(id, out string? n) ? n : "", userName, now, (AlbumPhoto p) => PictureBackstory(p.Path, personaId));
 			AlbumVisit visit = Albums.Parse(await AskInnerLifeAsync(system, user, ct, 1200, 0.9, images), photos.Count)
