@@ -1929,11 +1929,16 @@ public partial class MainWindow : AquilaWindow
 		}
 	}
 
-	/// <summary>Her voice first (if it's on), then any soundboard sounds she cued.</summary>
+	/// <summary>
+	/// Any soundboard sounds she cued, and her voice (if it's on). The sounds start straight away instead of waiting
+	/// for her to finish speaking: her voice takes a few seconds to make (longer on another PC), so a short sound is
+	/// usually over before she starts, and a stopped or slow voice can no longer swallow the sound.
+	/// </summary>
 	private async Task SpeakThenPlaySoundsAsync(ChatSession session, Turn turn)
 	{
+		Task cued = PlayCuedSoundsAsync(session.IsCompanion, turn.Answer);
 		await SpeakCompletedReply(session, turn);
-		await PlayCuedSoundsAsync(session.IsCompanion, turn.Answer);
+		await cued;
 	}
 
 	/// <summary>Plays the soundboard sounds a persona's reply cues, when the soundboard is on.</summary>
