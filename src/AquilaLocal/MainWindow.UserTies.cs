@@ -49,7 +49,7 @@ public partial class MainWindow
 			{
 				CompanionRuntime runtime = companion.Open(id);
 				StringBuilder memories = new StringBuilder();
-				foreach (MemoryEntry m in runtime.Store.ActiveMemory())
+				foreach (AquilaLocal.Companion.MemoryEntry m in runtime.Store.ActiveMemory())
 				{
 					memories.Append("- ").Append(m.Text.Trim()).Append('\n');
 				}
