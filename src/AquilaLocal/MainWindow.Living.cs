@@ -136,6 +136,15 @@ public partial class MainWindow
 			lastActivity = DateTimeOffset.Now;
 		}
 		bool awayNow = DateTimeOffset.Now - lastActivity >= TimeSpan.FromMinutes(settings.Living.Policy().IdleMinutes);
+		// Anyone with no relationship to you written down gets one from their own memories (a quick side question).
+		try
+		{
+			using CancellationTokenSource tiesCts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+			await FillMissingUserTiesAsync(tiesCts.Token);
+		}
+		catch (OperationCanceledException)
+		{
+		}
 		// While your construct is still becoming you, it goes first and the companions wait.
 		if (await MaybeBuildSelfAsync(DateTimeOffset.Now, awayNow) || await MaybeSelfJournalAsync(DateTimeOffset.Now, awayNow) || await MaybeSelfReadAsync(DateTimeOffset.Now, awayNow))
 		{
