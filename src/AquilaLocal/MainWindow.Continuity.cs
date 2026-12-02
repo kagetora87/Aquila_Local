@@ -104,6 +104,12 @@ public partial class MainWindow
 		return StoryNow.Block(name, moments, standing, whereNow, userNow, commitments, now);
 	}
 
+	/// <summary>The "What just happened" window for a companion (card menu).</summary>
+	private void OpenStoryNow(string personaId, string name)
+	{
+		new StoryNowWindow(EndingsBook, personaId, name, () => StoryBlock(personaId, name)) { Owner = this }.ShowDialog();
+	}
+
 	/// <summary>
 	/// Endings that stick: when a chat has gone quiet, the side model reads how it ended and notes what stands from
 	/// it for everyone who was there. One chat per tick. True if it ran.
