@@ -870,8 +870,10 @@ async function moreView(token) {
     <div class="switch-row"><div><div>Living mode</div><div class="muted">They think, dream and live their own days while you’re away</div></div><label class="switch"><input type="checkbox" id="living" ${hello.living ? 'checked' : ''}><span></span></label></div>
     <div class="switch-row"><div><div>Show their private thoughts</div><div class="muted">The blue lines in chats</div></div><label class="switch"><input type="checkbox" id="thoughts" ${hello.showThoughts ? 'checked' : ''}><span></span></label></div>
     ${native && native.lockState ? '<div class="section">Lock</div><div id="lockbox"></div>' : ''}
+    <div class="section">Chat model</div>
+    <div id="modelbox"><div class="muted" style="padding:4px 16px">Looking…</div></div>
     <div class="section">Connection</div>
-    <div class="card small">Connected to <b>${esc(hello.name)}</b>${hello.modelReady ? '' : '<br><span style="color:var(--warn)">The chat model isn’t loaded on the laptop yet.</span>'}</div>
+    <div class="card small">Connected to <b>${esc(hello.name)}</b></div>
     ${native ? '<div class="btn-row"><button class="btn" id="repair">Pair with the laptop again</button></div>' : ''}`;
   const setStatus = async s => {
     try { hello = await api('/api/status', { method: 'POST', body: { status: s } }); moreView(routeToken); } catch (e) { showError(e); }
@@ -891,6 +893,37 @@ async function moreView(token) {
   const rp = $('#repair');
   if (rp) rp.onclick = () => native.repair();
   drawLock();
+  drawModels(token);
+}
+
+async function drawModels(token, watch = false) {
+  let m;
+  try { m = await api('/api/models'); } catch (e) { return; }
+  const box = $('#modelbox');
+  if (!box || token !== routeToken) return;
+  const state = m.loaded ? '<span style="color:var(--on)">● Loaded and ready</span>'
+    : m.busy ? '<span style="color:var(--warn)">● ' + esc(m.status || 'Busy…') + '</span>'
+    : '<span style="color:var(--text3)">● Not loaded</span>';
+  box.innerHTML = `<div class="card"><div><b>${esc(m.current || 'No model chosen')}</b></div><div class="muted">${state}</div></div>
+    <div class="field"><label>Model</label><select id="msel" ${m.busy ? 'disabled' : ''}>${m.models.map(x => `<option value="${esc(x.path)}" ${x.current ? 'selected' : ''}>${esc(x.name)}${x.gb ? ' (' + x.gb + ' GB)' : ''}</option>`).join('')}</select></div>
+    <div class="btn-row">${m.loaded ? '<button class="btn" id="munload">Unload</button>' : `<button class="btn primary" id="mload" ${m.busy || !m.current ? 'disabled' : ''}>Load</button>`}</div>
+    <div class="muted" style="padding:0 16px 8px">Loading takes about a minute. Only one model fits at a time, so choosing another unloads the current one.</div>`;
+  const sel = $('#msel');
+  if (sel) sel.onchange = async () => {
+    sel.disabled = true;
+    try { await api('/api/models/select', { method: 'POST', body: { path: sel.value } }); toast('Model chosen. Press Load to start it.'); } catch (e) { showError(e); }
+    drawModels(token);
+  };
+  const ld = $('#mload');
+  if (ld) ld.onclick = async () => {
+    ld.disabled = true;
+    try { await api('/api/models/load', { method: 'POST' }); } catch (e) { showError(e); }
+    drawModels(token, true);
+  };
+  const ul = $('#munload');
+  if (ul) ul.onclick = async () => { try { await api('/api/models/unload', { method: 'POST' }); } catch (e) { showError(e); } drawModels(token); };
+  // While it loads, look again every few seconds.
+  if ((watch || m.busy) && !m.loaded) setTimeout(() => { if (token === routeToken) drawModels(token); }, 3000);
 }
 
 function drawLock() {

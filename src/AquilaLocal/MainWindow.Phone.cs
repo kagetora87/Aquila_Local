@@ -265,6 +265,7 @@ public partial class MainWindow
 		});
 		app.MapGet("/api/notify", (long? since) => OnUi(() => Ok(PhoneNotify(since ?? 0))));
 		MapPhoneFeed(app);
+		MapPhoneModels(app);
 	}
 
 	// ---------------- Files ----------------
