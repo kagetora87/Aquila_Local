@@ -275,6 +275,27 @@ memory, the last things you said to each other and her recent thoughts (so she d
 - **Journal:** `Data\living\<persona>\journal.jsonl`, one line per thought, appended. A damaged line is reported
   by number, never skipped. The Living mode window shows it newest first and has "Have a thought now".
 
+## Playground (reading for them, things from them)
+
+A rail tab of its own: an in and out tray between you and them.
+
+- **Leave something to read** (left side): paste text or a web link, or add a file (text/Markdown, Word .docx, PDF with real text, a saved web page, an EPUB without DRM; up to about a long novel). Add a note if you like, tick who it's for (any companions, and your Self Construct once it's ready), and press *Leave it for them*.
+- **They read in their own time**, a sitting (about 6,000 characters) at a time: by day, on a companion's free Living-mode turn, when something is waiting (more likely when it's fresh); at most 4 sittings a day, 90 minutes apart. The Self Construct reads while you're away, any hour, even with Living mode off. Each sitting is read as themselves: their sheet, mood, interests and pursuits decide how they take it, and they may honestly put it down.
+- **It changes them**: each sitting is a memory of something they really did; finishing it (or putting it down) leaves a lasting memory of what they took from it; it can give them a new interest, a step on a pursuit (never finishing one by itself), or a new pursuit, all shown in *Her life* with undo. They bring it up in chats and in talks with each other, and the planner of their days knows what's waiting.
+- **Pictures**: *Add pictures…* (up to 60, copied in and sized for the model's eyes) or *Add a folder…* (they look through it, subfolders too, and come back for new pictures you add later). They look at 3 per sitting with the chat model's vision (needs the model's vision projector, mmproj; without one, pictures wait and text is read). What they saw is kept in their own words, so they remember it and can talk about it.
+- **They leave things for you** (right side, *Left for you*): a reply, an essay, an idea, a poem when reading moves them to write back, and any piece of their Work they want you to see. A dot on the rail button means something new. Open one to read, copy or save it, or *Talk with them about it*.
+- *What you've left them* shows each reader's progress, every sitting (where they read, what they thought, the line that struck them, what it changed) and what they took from it.
+
+Files: `Data\living\playground\<id>.json` (who it's for, bookmarks, sittings) and `<id>.txt` (the text). Library `Living/Playground.cs`; app `MainWindow.Playground.cs`, `PlaygroundWindow.cs`, `ReadingFiles.cs`.
+
+## Albums (pictures they look back through)
+
+My Media has an **Albums** button. Make an album, say whose it is (yours or a companion's) and who it's shared with, and add pictures: from any picture's card (**Add to album…**), from inside the album (**Add your Aquila pictures…**, pick several at once), or photos from your PC (copied into `Data\pictures\albums\files`). Each picture gets a caption, emoji reactions and threaded comments, like a social feed; you can react, comment and reply too.
+
+Who sees what: your albums are seen only by the companions you tick. A companion's album is seen by that companion, and by those you tick who have a relationship with them and live in the same reality; nobody else, even if a relationship or reality changes later. A picture's backstory (the chat lines around it) is only told to the companion whose chat it was; someone close to them just hears it came from their chat, and anyone else only the date.
+
+With Living mode on, a companion now and then looks back through an album shared with her: more often when your chat sounds nostalgic ("remember when…"), and soon after you comment on one of her photos. She looks at up to 3 pictures with her own eyes (needs the vision projector), reacts, comments or replies, may message you about it, and keeps a memory of it. If a picture was made in a chat, dream or outing, she's also given what was happening at that moment (the chat lines around it, the date and place), so she knows the story behind it. Albums live in `Data\pictures\albums\<id>.json`.
+
 ## Start from a saved chat (priming)
 
 You can teach a companion from a conversation you had with an AI somewhere else, or from any document that

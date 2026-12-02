@@ -75,6 +75,25 @@ public sealed class MessageView : Border
 	/// <summary>The prose pieces of the message, in order (for tests and copy handling).</summary>
 	public IEnumerable<Emoji.Wpf.RichTextBox> ProseBoxes => bodyHost.Children.OfType<Emoji.Wpf.RichTextBox>();
 
+	/// <summary>When the message was sent or the reply finished ("Today 5:49 PM"); hidden while she's still writing.</summary>
+	private readonly TextBlock time = new TextBlock { FontSize = 11.0, Visibility = Visibility.Collapsed };
+
+	public void SetTime(DateTimeOffset? at)
+	{
+		if (at is not DateTimeOffset when)
+		{
+			time.Visibility = Visibility.Collapsed;
+			return;
+		}
+		DateTime local = when.ToLocalTime().DateTime;
+		DateTime today = DateTime.Today;
+		string day = local.Date == today ? "Today" : local.Date == today.AddDays(-1) ? "Yesterday" : local.Year == today.Year ? local.ToString("ddd, MMM d", System.Globalization.CultureInfo.CurrentCulture) : local.ToString("MMM d, yyyy", System.Globalization.CultureInfo.CurrentCulture);
+		time.Text = day + " " + local.ToString("h:mm tt", System.Globalization.CultureInfo.CurrentCulture);
+		time.ToolTip = local.ToString("dddd, MMMM d, yyyy h:mm:ss tt", System.Globalization.CultureInfo.CurrentCulture);
+		time.Foreground = Ui.Brush("Text.Tertiary");
+		time.Visibility = Visibility.Visible;
+	}
+
 	public MessageView(string role, bool animate = false, ImageSource? avatar = null)
 	{
 		user = role == "You";
@@ -125,7 +144,9 @@ public sealed class MessageView : Border
 			dock.Children.Add(border);
 			reaction.Background = Ui.Brush("Surface.3");
 			reaction.BorderBrush = Ui.Brush("Surface.1");
-			base.Child = new StackPanel { Children = { dock, reaction } };
+			time.HorizontalAlignment = HorizontalAlignment.Right;
+			time.Margin = new Thickness(0.0, 3.0, 4.0, 0.0);
+			base.Child = new StackPanel { Children = { dock, time, reaction } };
 		}
 		else
 		{
@@ -175,6 +196,9 @@ public sealed class MessageView : Border
 				VerticalAlignment = VerticalAlignment.Center,
 				TextTrimming = TextTrimming.CharacterEllipsis
 			};
+			time.VerticalAlignment = VerticalAlignment.Center;
+			time.Margin = new Thickness(8.0, 0.0, 0.0, 0.0);
+			stackPanel3.Children.Add(time);
 			stackPanel3.Children.Add(meta);
 			stackPanel2.Children.Add(stackPanel3);
 			thoughts = PlainBox(13.0, "Text.Secondary");
@@ -287,6 +311,15 @@ public sealed class MessageView : Border
 		button.Height = 28.0;
 		button.FontSize = 14.0;
 		actions.Children.Add(button);
+	}
+
+	/// <summary>Colours an action button in the accent colour, to show it's switched on (such as a 👍 you gave).</summary>
+	public void MarkAction(string tooltip)
+	{
+		foreach (Button b in actions.Children.OfType<Button>().Where((Button b) => b.Tag as string == tooltip))
+		{
+			b.Foreground = Ui.Brush("Accent");
+		}
 	}
 
 	/// <summary>Shows (or, with an empty string, hides) the persona's emoji reaction to this message.</summary>

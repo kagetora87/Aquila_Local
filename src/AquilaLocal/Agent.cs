@@ -32,6 +32,9 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 	/// <summary>Her avatar's animations for her prompt, by persona id (she picks one with a &lt;gesture&gt; cue).</summary>
 	public Func<string, string>? GesturePrompt { get; set; }
 
+	/// <summary>The real weather where she is, as a line for her message ("" when unknown).</summary>
+	public Func<ChatSession, string>? WeatherLine { get; set; }
+
 	/// <summary>Set for persona chats once the persona's turn has been prepared (drives ticked, context built).</summary>
 	public AquilaLocal.Companion.PreparedTurn? CompanionTurn { get; private set; }
 
@@ -59,6 +62,7 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 		CancellationToken ct = timeout.Token;
 		turn.ThinkingEnabled = settings.Thinking && settings.EffectiveThinkingBudget > 0;
 		turn.ThinkingTokenBudget = settings.EffectiveThinkingBudget;
+		ThinkingBudgetForTurn = null;
 		if (turn.Attachments.Any((Attachment a) => a.Kind == "image") && string.IsNullOrWhiteSpace(settings.ProjectorPath))
 		{
 			throw new ArgumentException("Image attachments need the model's matching vision projector (mmproj). Choose it in the Model panel. Text/PDF/DOCX attachments do not need one.");
@@ -93,6 +97,9 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 			}
 			AquilaLocal.Companion.CompanionRuntime runtime = Companion.Open(session.PersonaId);
 			CompanionRuntime = runtime;
+			// Her share-out of the window the engine really has: a bigger window (a bigger context setting, or the
+			// shared model across PCs) gives her more memory and more of the conversation word for word.
+			runtime.Budget = AquilaLocal.Companion.ContextBudget.For(contextLimit, replyLimit);
 			runtime.AboutUser = Companion.LoadAboutYou().Render();
 			runtime.Gestures = GesturePrompt?.Invoke(session.PersonaId) ?? "";
 			try
@@ -131,12 +138,27 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 				// Her pinned memory only changes when the chat is re-cut anyway (a summary pass folds turns), so the
 				// model keeps reusing what it already read of this chat.
 				runtime.PinKey = session.Id + ":" + folded.Count;
+				try
+				{
+					runtime.OfferStyleExamples(AquilaLocal.Companion.Living.RatingStore.ExamplesBlock(new AquilaLocal.Companion.Living.RatingStore(Companion.LivingRoot).All(session.PersonaId)));
+				}
+				catch (AquilaLocal.Companion.PersonaConfigException)
+				{
+				}
 				return runtime.Prepare(userText, verbatim, earlier.Count > 0, DateTimeOffset.Now);
 			}, ct);
 			CompanionTurn = prepared;
 			turn.PersonalityId = "persona:" + session.PersonaId;
 			turn.PersonalityName = session.PersonaName;
-			turn.InnerState = "[Now: " + DateTime.Now.ToString("dddd d MMMM yyyy, h:mm tt") + "]\n" + LocationLine(session) + prepared.InnerState;
+			string weather = "";
+			try
+			{
+				weather = WeatherLine?.Invoke(session) ?? "";
+			}
+			catch (Exception ex) when (ex is InvalidOperationException || ex is TaskCanceledException)
+			{
+			}
+			turn.InnerState = "[Now: " + DateTime.Now.ToString("dddd d MMMM yyyy, h:mm tt") + "]\n" + LocationLine(session) + weather + prepared.InnerState;
 			string balance = AquilaLocal.Companion.ConversationBalance.Cue(session.Turns.Where((Turn t) => t != turn && t.Status == "complete" && !t.Unprompted && !t.ByGuest).TakeLast(AquilaLocal.Companion.ConversationBalance.Window).Select((Turn t) => t.Answer).ToList());
 			Turn? previous = session.Turns.LastOrDefault((Turn t) => t != turn && t.Status == "complete" && !t.ByGuest);
 			if (previous != null && Companion != null)
@@ -182,12 +204,42 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 				turn.InnerState += "\n" + RetryNote;
 				Log(turn, "Trying this reply again; " + session.PersonaName + " has been told what went wrong last time.");
 			}
+			string lengthCue = AquilaLocal.Companion.LengthVariety.Cue(session.Turns.Where((Turn t) => t != turn && t.Status == "complete" && !t.Unprompted && !t.ByGuest && t.Answer.Length > 0).Select((Turn t) => t.Answer).ToList(), runtime.Config.ReplyLength);
+			if (lengthCue.Length > 0)
+			{
+				turn.InnerState += "\n" + lengthCue;
+				Log(turn, session.PersonaName + "'s replies have all been about the same length lately, so she's been reminded this one can be as long or short as the moment wants.");
+			}
+			string openingCue = AquilaLocal.Companion.OpeningVariety.Cue(session.Turns.Where((Turn t) => t != turn && t.Status == "complete" && !t.Unprompted && !t.ByGuest && t.Answer.Length > 0).Select((Turn t) => t.Answer).ToList());
+			if (openingCue.Length > 0 && RetryNote.Length == 0)
+			{
+				turn.InnerState += "\n" + openingCue;
+				Log(turn, session.PersonaName + " has been starting replies the same way lately, so she's been asked to open this one differently.");
+			}
 			if (balance.Length > 0)
 			{
 				turn.InnerState += "\n" + balance;
 				Log(turn, session.PersonaName + ": she's been asking a lot of questions, so this time she shares instead");
 			}
+			if (settings.SmartThinking && turn.ThinkingEnabled)
+			{
+				Turn? lastTurn = session.Turns.LastOrDefault((Turn t) => t != turn && t.Status == "complete");
+				TimeSpan? sinceLast = lastTurn == null ? null : turn.Created - (lastTurn.RepliedAt ?? lastTurn.Created);
+				int full = turn.ThinkingTokenBudget;
+				ThinkingBudgetForTurn = turn.Unprompted ? full : AquilaLocal.Companion.ThinkingGate.Budget(turn.User, turn.Attachments.Count > 0, RetryNote.Length > 0, sinceLast, full);
+				turn.ThinkingTokenBudget = ThinkingBudgetForTurn.Value;
+				if (ThinkingBudgetForTurn.Value < full)
+				{
+					Log(turn, session.PersonaName + ": " + AquilaLocal.Companion.ThinkingGate.Describe(ThinkingBudgetForTurn.Value, full) + " (Think only when it helps).");
+				}
+			}
 			Log(turn, $"{session.PersonaName}: top drive {prepared.TopDrive}" + (prepared.Recalled.Count > 0 ? $" · recalled {prepared.Recalled.Count} past moment(s)" : ""));
+			if (runtime.LastPin.Total > 0)
+			{
+				Log(turn, runtime.LastPin.Pinned == runtime.LastPin.Total
+					? $"{session.PersonaName}'s long-term memory: all {runtime.LastPin.Total} memories in view."
+					: $"{session.PersonaName}'s long-term memory: {runtime.LastPin.Pinned} of {runtime.LastPin.Total} memories in view (picked for what you've been talking about; the rest come back when something you say matches them).");
+			}
 			system = prepared.SystemPrompt;
 		}
 		else
@@ -469,6 +521,11 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 				["cache_prompt"] = true
 			};
 			ChatSampling.Apply(jsonObject, settings, engine.SupportsDry);
+			if (ThinkingBudgetForTurn is int thinkBudget)
+			{
+				// Thinking stays on in the prompt (so the chat's cache is kept); only how long she may think changes.
+				jsonObject["thinking_budget_tokens"] = thinkBudget;
+			}
 			if (persona && Companion != null)
 			{
 				ChatSampling.ApplyCompanion(jsonObject, Companion.Open(session.PersonaId).Config.Repetition, engine.SupportsDry, contextLimit);
@@ -701,6 +758,7 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 						throw new IOException("The model returned an empty response. Try a new chat or different model settings.");
 					}
 					turn.Status = "complete";
+					turn.RepliedAt = DateTimeOffset.Now;
 				}
 				turn.Metrics = ((genTokens > 0 && genMs > 0.0) ? ($"{watch.Elapsed.TotalSeconds:0.0}s · writing {(double)genTokens * 1000.0 / genMs:0.0} tokens/s · read {readTokens:N0} new tokens in {readMs / 1000.0:0.0}s" + ((reusedTokens > 0) ? $" ({reusedTokens:N0} reused)" : "")) : ($"{watch.Elapsed.TotalSeconds:0.0}s" + ((generated > 0) ? $" · {generated} tokens" : "")));
 				if (turn.WebSources.Count > 0)
@@ -837,6 +895,9 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 	/// <summary>Set when a reply is tried again: what went wrong last time, so it isn't repeated. Shown with this message only.</summary>
 	public string RetryNote { get; set; } = "";
 
+	/// <summary>Companion chats with "Think only when it helps": this reply's thinking budget (null = the engine's own).</summary>
+	private int? ThinkingBudgetForTurn;
+
 	/// <summary>False keeps the web tools away for this reply (for example her reaction to a picture).</summary>
 	public bool AllowWeb { get; set; } = true;
 
@@ -845,7 +906,7 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 
 	public const int MaxLocationLength = 200;
 
-	private static readonly JsonNode ChangeLocationDefinition = JsonNode.Parse("{\"type\":\"function\",\"function\":{\"name\":\"change_location\",\"description\":\"Move the story to a different place, when you decide to go somewhere or the story takes you both there (e.g. you head to the kitchen, go out for dinner, arrive at the beach). It updates the 'where you are' line both of you see. Don't use it for small moves within the same place.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"place\":{\"type\":\"string\",\"description\":\"Where you are now, short and concrete, e.g. 'her apartment, kitchen' or 'a quiet ramen bar downtown, rainy night'\"},\"reason\":{\"type\":\"string\",\"description\":\"Why you're going there, in a few words\"}},\"required\":[\"place\"],\"additionalProperties\":false}}}")!;
+	private static readonly JsonNode ChangeLocationDefinition = JsonNode.Parse("{\"type\":\"function\",\"function\":{\"name\":\"change_location\",\"description\":\"Move the story to a different place, when you decide to go somewhere or the story takes you both there (e.g. you head to the kitchen, go out for dinner, arrive at the beach). It updates the 'where you are' line both of you see. Don't use it for small moves within the same place.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"place\":{\"type\":\"string\",\"description\":\"Where you are now, short and concrete, e.g. 'her apartment, kitchen' or 'a quiet ramen bar downtown, rainy night'\"},\"town\":{\"type\":\"string\",\"description\":\"Only when you travel to a different real town or city: its name with state or region and country, e.g. 'Seattle, Washington, USA'. Leave out otherwise.\"},\"reason\":{\"type\":\"string\",\"description\":\"Why you're going there, in a few words\"}},\"required\":[\"place\"],\"additionalProperties\":false}}}")!;
 
 	/// <summary>The "where you are" line in her inner state each turn.</summary>
 	private static string LocationLine(ChatSession session) => session.Location.Trim().Length > 0
@@ -872,6 +933,17 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 			place = place.Substring(0, MaxLocationLength).Trim();
 		}
 		session.Location = place;
+		try
+		{
+			string town = (JsonNode.Parse(arguments)?["town"]?.GetValue<string>() ?? "").Trim();
+			if (town.Length > 0)
+			{
+				session.Town = town.Length > 100 ? town.Substring(0, 100).Trim() : town;
+			}
+		}
+		catch (Exception ex) when (ex is JsonException || ex is InvalidOperationException || ex is FormatException)
+		{
+		}
 		turn.MovedTo = place;
 		this.LocationChanged?.Invoke(place);
 		return "Moved. You are now at: " + place + ". Carry on naturally; don't mention the tool.";

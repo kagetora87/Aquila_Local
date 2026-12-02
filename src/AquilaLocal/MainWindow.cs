@@ -121,6 +121,9 @@ public partial class MainWindow : AquilaWindow
 
 	private MessageView? live;
 
+	/// <summary>The chat her reply is being written in, while it is: you can look at other chats meanwhile.</summary>
+	private ChatSession? liveSession;
+
 	/// <summary>The reply view of each turn in the open chat, so notices like "New memory created" can be added later.</summary>
 	private readonly Dictionary<string, MessageView> replyViews = new Dictionary<string, MessageView>();
 
@@ -1845,7 +1848,8 @@ public partial class MainWindow : AquilaWindow
 	/// </summary>
 	private async Task SpeakTurnAsync(ChatSession? session, Turn turn, VoiceOptions options)
 	{
-		bool pause = options.SpeakOnGraphicsCard && options.UsesKitten && options.Device != "cpu" && engine.Ready && session?.IsCall != true && !featuresClosing;
+		// With a helper PC making her voice, nothing on the laptop needs to move aside.
+		bool pause = options.SpeakOnGraphicsCard && options.UsesKitten && options.Device != "cpu" && engine.Ready && session?.IsCall != true && !featuresClosing && helperHub?.VoiceHelper() == null;
 		if (pause)
 		{
 			// Let the reply's own follow-up work that uses the model (her memory summary, learning) finish first.
@@ -1928,11 +1932,16 @@ public partial class MainWindow : AquilaWindow
 		}
 	}
 
-	/// <summary>Her voice first (if it's on), then any soundboard sounds she cued.</summary>
+	/// <summary>
+	/// Any soundboard sounds she cued, and her voice (if it's on). The sounds start straight away instead of waiting
+	/// for her to finish speaking: her voice takes a few seconds to make (longer on another PC), so a short sound is
+	/// usually over before she starts, and a stopped or slow voice can no longer swallow the sound.
+	/// </summary>
 	private async Task SpeakThenPlaySoundsAsync(ChatSession session, Turn turn)
 	{
+		Task cued = PlayCuedSoundsAsync(session.IsCompanion, turn.Answer);
 		await SpeakCompletedReply(session, turn);
-		await PlayCuedSoundsAsync(session.IsCompanion, turn.Answer);
+		await cued;
 	}
 
 	/// <summary>Plays the soundboard sounds a persona's reply cues, when the soundboard is on.</summary>
@@ -1998,6 +2007,46 @@ public partial class MainWindow : AquilaWindow
 
 	private const string TryAgainTip = "Try this reply again";
 
+	private const string LikeTip = "Good reply: she learns from replies you like";
+	private const string LikedTip = "You liked this reply (click to take it back)";
+	private const string DislikeTip = "Not a good reply (kept for later training)";
+	private const string DislikedTip = "You marked this as not good (click to take it back)";
+
+	/// <summary>👍 / 👎 on her reply. Liked replies become examples of her at her best; both are kept for later training.</summary>
+	private void AddRatingActions(MessageView view, ChatSession session, Turn turn)
+	{
+		foreach (string tip in new[] { LikeTip, LikedTip, DislikeTip, DislikedTip })
+		{
+			view.RemoveAction(tip);
+		}
+		view.AddAction("\uE8E1", turn.Rating > 0 ? LikedTip : LikeTip, delegate
+		{
+			Rate(view, session, turn, turn.Rating > 0 ? 0 : 1);
+		});
+		view.AddAction("\uE8E0", turn.Rating < 0 ? DislikedTip : DislikeTip, delegate
+		{
+			Rate(view, session, turn, turn.Rating < 0 ? 0 : -1);
+		});
+		view.MarkAction(LikedTip);
+		view.MarkAction(DislikedTip);
+	}
+
+	private void Rate(MessageView view, ChatSession session, Turn turn, int score)
+	{
+		try
+		{
+			new AquilaLocal.Companion.Living.RatingStore(companion.LivingRoot).Set(session.PersonaId, session.Id, turn.Id, Attachments.VisibleText(turn), turn.Answer, score, DateTimeOffset.Now);
+			turn.Rating = score;
+			store.SaveChat(session);
+			AddRatingActions(view, session, turn);
+			StatusText.Text = score > 0 ? "Liked. " + session.PersonaName + " will see it among her best replies from her next chat." : score < 0 ? "Noted as not a good reply." : "Rating taken back.";
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is AquilaLocal.Companion.PersonaConfigException)
+		{
+			Notice("The rating couldn't be saved: " + ex.Message);
+		}
+	}
+
 	private void AddReplyActions(MessageView view, ChatSession session, Turn turn)
 	{
 		if (turn.Status != "generating" && session.IsCompanion && session.Turns.LastOrDefault() == turn)
@@ -2024,6 +2073,10 @@ public partial class MainWindow : AquilaWindow
 			{
 				ShowReactionPicker(view, session, turn);
 			});
+		}
+		if (session.IsCompanion && turn.Status == "complete" && !string.IsNullOrWhiteSpace(turn.Answer))
+		{
+			AddRatingActions(view, session, turn);
 		}
 		if (turn.Status == "complete" && !string.IsNullOrWhiteSpace(turn.Answer))
 		{
@@ -2266,6 +2319,8 @@ public partial class MainWindow : AquilaWindow
 		};
 		renderTimer.Start();
 		InitializeFeatures();
+		InitializeHelpers();
+		InitializePhone();
 		InitializeAvatar();
 		InitializeVoice();
 		InitializeShell();
@@ -2290,6 +2345,7 @@ public partial class MainWindow : AquilaWindow
 		GpuBox.Text = settings.GpuLayers.ToString();
 		MaxTokensBox.Text = settings.MaxTokens.ToString();
 		ThinkingCheck.IsChecked = settings.Thinking;
+		SmartThinkingCheck.IsChecked = settings.SmartThinking;
 		ToolsCheck.IsChecked = settings.WorkspaceTools;
 		CpuBox.Text = settings.CpuThreads.ToString();
 		ThinkingBudgetBox.Text = settings.ThinkingBudget.ToString();
@@ -2346,6 +2402,7 @@ public partial class MainWindow : AquilaWindow
 			settings.WebMode = this.settings.WebMode;
 			settings.WebKeyProtected = this.settings.WebKeyProtected;
 			settings.Thinking = (ThinkingCheck.IsChecked == true);
+			settings.SmartThinking = (SmartThinkingCheck.IsChecked == true);
 			settings.WorkspaceTools = (ToolsCheck.IsChecked == true);
 			settings.UiSounds = (UiSoundsCheck.IsChecked == true);
 			settings.UiSoundVolume = UiSoundVolumeSlider.Value;
@@ -2375,7 +2432,8 @@ public partial class MainWindow : AquilaWindow
 					PersonaId = personaId,
 					PersonaName = personaName,
 					Title = (personaId.Length > 0) ? ("Chat with " + personaName) : "New conversation",
-					Location = LastLocation(personaId)
+					Location = LastLocation(personaId),
+					Town = LastTown(personaId)
 				};
 				chats.Insert(0, chatSession);
 			}
@@ -2453,6 +2511,7 @@ public partial class MainWindow : AquilaWindow
 				}
 			}
 			MessageView messageView = new MessageView("You");
+			messageView.SetTime(turn.Created);
 			messageView.ShowPictures(turn.Attachments);
 			messageView.Update(Attachments.VisibleText(turn), "", null, "", renderMarkdown: false);
 			messageView.SetReaction(turn.Reaction, current.Speaker);
@@ -2463,6 +2522,13 @@ public partial class MainWindow : AquilaWindow
 			}
 			Messages.Children.Add(messageView);
 			userViews[turn.Id] = messageView;
+			if (live != null && turn == activeTurn && current == liveSession)
+			{
+				// Back in the chat she's still writing in: show the same reply, still filling in.
+				Messages.Children.Add(live);
+				replyViews[turn.Id] = live;
+				continue;
+			}
 			MessageView messageView2 = turn.ByGuest ? new MessageView(turn.SpeakerName, animate: false, GuestPicture(turn.SpeakerId)) : new MessageView(current.Speaker, animate: false, avatar);
 			ShowReply(messageView2, turn, generating: false);
 			messageView2.SetReaction(turn.UserReaction, "You");
@@ -2702,11 +2768,6 @@ public partial class MainWindow : AquilaWindow
 				string personaId = session.PersonaId;
 				items.Add((ids.Count == 1 ? "New memory created" : $"{ids.Count} new memories created", delegate
 				{
-					if (busy)
-					{
-						Notice("Wait for the reply to finish, then open the memory.");
-						return;
-					}
 					OpenCompanions(personaId, ids);
 				}));
 			}
@@ -2723,11 +2784,6 @@ public partial class MainWindow : AquilaWindow
 				string personaId = session.PersonaId;
 				items.Add(("Changed outfit", delegate
 				{
-					if (busy)
-					{
-						Notice("Wait for the reply to finish, then open her wardrobe diary.");
-						return;
-					}
 					OpenCompanions(personaId, null, outfits);
 				}));
 			}
@@ -2877,6 +2933,7 @@ public partial class MainWindow : AquilaWindow
 		if (!cued)
 		{
 			MessageView messageView = new MessageView("You", animate: true);
+			messageView.SetTime(turn.Created);
 			messageView.ShowPictures(turn.Attachments);
 			messageView.Update(Attachments.VisibleText(turn), "", null, "", renderMarkdown: false);
 			Messages.Children.Add(messageView);
@@ -2889,6 +2946,7 @@ public partial class MainWindow : AquilaWindow
 		UiSounds.Play(UiSound.Send);
 		sendStarted = DateTime.UtcNow;
 		activeTurn = turn;
+		liveSession = session;
 		if (!cued && again == null)
 		{
 			Composer.Clear();
@@ -2941,6 +2999,20 @@ public partial class MainWindow : AquilaWindow
 			{
 				agent.ExtraInnerState = (agent.ExtraInnerState + "\n" + meetupNote).Trim();
 			}
+			// Where you are right now (your status), and after hours apart, what happened in between as she remembers it.
+			string statusNote = YourStatusNote(session.PersonaId, DateTimeOffset.Now);
+			if (statusNote.Length > 0)
+			{
+				agent.ExtraInnerState = (agent.ExtraInnerState + "\n" + statusNote).Trim();
+			}
+			if (!quiet && !IsSelf(session.PersonaId))
+			{
+				string bridge = await BridgeTheGapAsync(session, turn, operation.Token);
+				if (bridge.Length > 0)
+				{
+					agent.ExtraInnerState = (agent.ExtraInnerState + "\n" + bridge).Trim();
+				}
+			}
 		}
 		if (settings.Pictures.Enabled && !quiet)
 		{
@@ -2951,6 +3023,7 @@ public partial class MainWindow : AquilaWindow
 			agent.MakeVideo = (string arguments, Turn videoTurn, CancellationToken videoCt) => MakeVideoForTurnAsync(session, videoTurn, arguments, videoCt);
 		}
 		agent.ApproveWeb = (string action) => Task.FromResult(AquilaDialog.Confirm(this, "Allow web lookup?", action + "\n\nThis search or address will be sent over the internet.", "Allow", "Don't allow"));
+		agent.WeatherLine = (ChatSession s) => base.Dispatcher.Invoke(() => WeatherLineFor(s));
 		agent.LocationChanged += delegate
 		{
 			base.Dispatcher.InvokeAsync(ShowLocation);
@@ -3078,6 +3151,7 @@ public partial class MainWindow : AquilaWindow
 			}
 			activeTurn = null;
 			live = null;
+			liveSession = null;
 			operation.Dispose();
 			operation = null;
 			SetBusy(value: false);
@@ -3099,7 +3173,7 @@ public partial class MainWindow : AquilaWindow
 			ShowReply(live, activeTurn, activeTurn.Status == "generating");
 			RefreshUsage();
 			dirtyRender = false;
-			if (followBottom)
+			if (followBottom && (liveSession == null || current == liveSession))
 			{
 				ChatScroll.ScrollToEnd();
 			}
@@ -3110,7 +3184,8 @@ public partial class MainWindow : AquilaWindow
 	{
 		busy = value;
 		NewButton.IsEnabled = !value;
-		ChatsList.IsEnabled = !value;
+		// While she writes a reply you can still look at your other chats (sending waits until she's done).
+		ChatsList.IsEnabled = !value || liveSession != null;
 		SetupControls.IsEnabled = !value;
 		VoiceReplayButton.IsEnabled = !value;
 		PictureMomentButton.IsEnabled = !value && !drawingMoment;
@@ -3441,15 +3516,8 @@ public partial class MainWindow : AquilaWindow
 
 	private void OpenMemories(string? selectId)
 	{
-		if (busy)
-		{
-			if (selectId != null)
-			{
-				Notice("Wait for the reply to finish, then open the memory.");
-			}
-			return;
-		}
-		if (!ReadSettings())
+		// Memories are saved one change at a time behind a lock, so they can be looked at (and edited) while someone replies.
+		if (!busy && !ReadSettings())
 		{
 			return;
 		}
@@ -3544,6 +3612,13 @@ public partial class MainWindow : AquilaWindow
 			StopLiving();
 			monitorCancellation.Cancel();
 			renderTimer.Stop();
+			using (CancellationTokenSource saveDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(30.0)))
+			{
+				// So the next start doesn't re-read the whole chat before the first reply.
+				await engine.SaveForNextStartAsync(saveDeadline.Token);
+			}
+			await StopPhoneAsync();
+			await StopHelpersAsync();
 			engine.Dispose();
 			semantic.Dispose();
 			companion.Dispose();

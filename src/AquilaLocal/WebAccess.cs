@@ -160,6 +160,44 @@ public sealed class WebAccess : IDisposable
 		return result;
 	}
 
+	/// <summary>
+	/// A page's readable text with its paragraphs kept (for reading, not for search snippets): the main article if
+	/// the page marks one, scripts and menus dropped, blocks on lines of their own.
+	/// </summary>
+	public static string ReadableText(string html)
+	{
+		html ??= "";
+		Match article = Regex.Match(html, "<(article|main)\\b[^>]*>(.*)</\\1\\s*>", RegexOptions.IgnoreCase | RegexOptions.Singleline, TimeSpan.FromSeconds(2.0));
+		if (article.Success && article.Groups[2].Value.Length > 800)
+		{
+			html = article.Groups[2].Value;
+		}
+		html = Replace(html, "<(script|style|noscript|svg|nav|header|footer|aside|form|head)\\b[^>]*>.*?</\\1\\s*>", " ");
+		html = Replace(html, "<(br|hr)\\b[^>]*>", "\n");
+		html = Replace(html, "</(p|div|h[1-6]|li|blockquote|tr|section|pre|dd|dt|figcaption)\\s*>", "\n\n");
+		html = Replace(html, "<li\\b[^>]*>", "\n• ");
+		html = Replace(html, "<[^>]+>", " ");
+		html = WebUtility.HtmlDecode(html);
+		html = Replace(html, "[ \t\u00a0]+", " ");
+		html = Replace(html, " *\n *", "\n");
+		html = Replace(html, "\n{3,}", "\n\n");
+		return html.Trim();
+		static string Replace(string input, string pattern, string replacement)
+		{
+			return Regex.Replace(input, pattern, replacement, RegexOptions.IgnoreCase | RegexOptions.Singleline, TimeSpan.FromSeconds(2.0));
+		}
+	}
+
+	/// <summary>Reads a whole public page for the Playground: its title and readable text (same safety checks as web_read; up to 1 MB).</summary>
+	public async Task<(string Title, string Text)> ReadWholePageAsync(string url, CancellationToken ct)
+	{
+		Uri uri = ValidateUrl(url);
+		log("Read web page: " + uri.AbsoluteUri);
+		string html = await Get(uri, null, ct);
+		Match match = Regex.Match(html, "<title[^>]*>(.*?)</title>", RegexOptions.IgnoreCase | RegexOptions.Singleline, TimeSpan.FromSeconds(1.0));
+		return (match.Success ? CleanText(match.Groups[1].Value, 200) : uri.Host, ReadableText(html));
+	}
+
 	public static string CleanText(string html, int limit = 7000)
 	{
 		html = Replace(html, "<(script|style|noscript|svg)\\b[^>]*>.*?</\\1\\s*>", " ");

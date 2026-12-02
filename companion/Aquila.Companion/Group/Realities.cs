@@ -21,6 +21,8 @@ public sealed class Reality
     public List<string> ToTell { get; set; } = new();
     /// <summary>The Self Construct's own reality, the inner universe: only it lives there.</summary>
     public bool Inner { get; set; }
+    /// <summary>Its companions go on living (thinking, outings, talks with each other) while it's paused.</summary>
+    public bool KeepsLiving { get; set; }
 }
 
 /// <summary>The realities and which one is active, in Data\personas\realities.json. Each companion is in exactly one.</summary>
@@ -38,9 +40,13 @@ public sealed class RealityBook
 
     public string ActiveId { get; set; } = "";
 
+    /// <summary>Every reality goes on living while paused (new ones too).</summary>
+    public bool AllKeepLiving { get; set; }
+
     private sealed class Saved
     {
         public string Active { get; set; } = "";
+        public bool AllKeepLiving { get; set; }
         public List<Reality> Realities { get; set; } = new();
     }
 
@@ -63,6 +69,7 @@ public sealed class RealityBook
             Saved s = JsonSerializer.Deserialize<Saved>(File.ReadAllText(Path)) ?? new Saved();
             All = s.Realities;
             ActiveId = s.Active;
+            AllKeepLiving = s.AllKeepLiving;
         }
         catch (JsonException ex)
         {
@@ -74,7 +81,7 @@ public sealed class RealityBook
     {
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(Path))!);
         string tmp = Path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(new Saved { Active = ActiveId, Realities = All }, Options));
+        File.WriteAllText(tmp, JsonSerializer.Serialize(new Saved { Active = ActiveId, AllKeepLiving = AllKeepLiving, Realities = All }, Options));
         File.Move(tmp, Path, overwrite: true);
     }
 
@@ -149,6 +156,64 @@ public sealed class RealityBook
         return r == null || r.Id == ActiveId;
     }
 
+    /// <summary>Whether this reality goes on while paused (the inner universe never does).</summary>
+    public bool Lives(Reality r) => !r.Inner && (r.Id == ActiveId || AllKeepLiving || r.KeepsLiving);
+
+    /// <summary>Whether she goes on living: in the active reality, or in a paused one that keeps living.</summary>
+    public bool IsAlive(string personaId)
+    {
+        Reality? r = Of(personaId);
+        return r == null || r.Id == ActiveId || Lives(r);
+    }
+
+    /// <summary>
+    /// Lets a paused reality go on living, or freezes it again. Returns how long it had been frozen when it starts
+    /// living again (so its companions' clocks can be moved on by that much), else zero.
+    /// </summary>
+    public TimeSpan SetKeepsLiving(Reality r, bool on, DateTimeOffset now) => Thaw(r, () => r.KeepsLiving = on, now);
+
+    /// <summary>Lets every paused reality go on living, or not. Returns the realities that started living again, with how long each was frozen.</summary>
+    public List<(Reality Reality, TimeSpan Pause)> SetAllKeepLiving(bool on, DateTimeOffset now)
+    {
+        var thawed = new List<(Reality, TimeSpan)>();
+        Dictionary<string, bool> before = All.ToDictionary(r => r.Id, Lives);
+        AllKeepLiving = on;
+        foreach (Reality r in All.Where(r => r.Id != ActiveId && !r.Inner))
+        {
+            bool was = before[r.Id], now2 = Lives(r);
+            if (!was && now2)
+            {
+                TimeSpan pause = r.FrozenAt is DateTimeOffset f && now > f ? now - f : TimeSpan.Zero;
+                r.FrozenAt = null;
+                thawed.Add((r, pause));
+            }
+            else if (was && !now2)
+            {
+                r.FrozenAt = now;
+            }
+        }
+        return thawed;
+    }
+
+    private TimeSpan Thaw(Reality r, Action change, DateTimeOffset now)
+    {
+        bool was = Lives(r);
+        change();
+        bool after = Lives(r);
+        if (r.Id == ActiveId || was == after)
+        {
+            return TimeSpan.Zero;
+        }
+        if (!after)
+        {
+            r.FrozenAt = now;
+            return TimeSpan.Zero;
+        }
+        TimeSpan pause = r.FrozenAt is DateTimeOffset f && now > f ? now - f : TimeSpan.Zero;
+        r.FrozenAt = null;
+        return pause;
+    }
+
     /// <summary>Moves her into another reality.</summary>
     public void Move(string personaId, string realityId)
     {
@@ -192,11 +257,15 @@ public sealed class RealityBook
         {
             return TimeSpan.Zero;
         }
-        Active.FrozenAt = now;
+        // One that keeps living isn't frozen when you leave it.
+        Active.FrozenAt = Active.KeepsLiving || AllKeepLiving ? null : now;
         TimeSpan pause = next.FrozenAt is DateTimeOffset f && now > f ? now - f : TimeSpan.Zero;
         next.FrozenAt = null;
         next.LastPause = pause;
-        next.ToTell = pause > TimeSpan.FromMinutes(5) ? next.PersonaIds.ToList() : new List<string>();
+        if (pause > TimeSpan.FromMinutes(5))
+        {
+            next.ToTell = next.PersonaIds.ToList();
+        }
         ActiveId = next.Id;
         return pause;
     }

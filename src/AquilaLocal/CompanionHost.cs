@@ -45,8 +45,11 @@ public sealed class CompanionHost : IDisposable
 		}
 	}
 
-	/// <summary>Runs the summary pass on the engine's second slot so the chat's prompt cache is untouched.</summary>
-	public sealed class EngineGenerator(Engine engine, string what = "The summary pass") : ITextGenerator
+	/// <summary>
+	/// Runs the summary pass on the engine's second slot so the chat's prompt cache is untouched. As a chore it may
+	/// go to a helper PC's model instead (memory summaries only; persona writing stays on the chat model).
+	/// </summary>
+	public sealed class EngineGenerator(Engine engine, string what = "The summary pass", bool chore = false) : ITextGenerator
 	{
 		public async Task<string> GenerateJsonAsync(string system, string user, int maxTokens, CancellationToken ct)
 		{
@@ -65,7 +68,7 @@ public sealed class CompanionHost : IDisposable
 				["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false },
 				["response_format"] = new JsonObject { ["type"] = "json_object" }
 			};
-			using HttpResponseMessage response = await engine.PostAsync("v1/chat/completions", payload, stream: false, ct);
+			using HttpResponseMessage response = chore ? await engine.PostChoreAsync(payload, stream: false, ct) : await engine.PostAsync("v1/chat/completions", payload, stream: false, ct);
 			JsonNode? node = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
 			JsonNode choice = node?["choices"]?.AsArray().FirstOrDefault() ?? throw new IOException(what + " returned no answer.");
 			if (choice["finish_reason"]?.GetValue<string>() != "stop")
@@ -511,9 +514,18 @@ public sealed class CompanionHost : IDisposable
 
 	public static Summarizer SummarizerFor(CompanionRuntime runtime, Engine engine, int contextTokens)
 	{
-		return new Summarizer(runtime.Config, runtime.Store, new EngineGenerator(engine))
+		// The pass runs beside her loaded chat in the shared cache, so with a budget it stays inside the room set aside
+		// for background jobs: her whole memory list goes with it, and the exchanges get what's left.
+		int maxSource = Math.Clamp((contextTokens - 6000) * 3, 4000, Summarizer.DefaultMaxSourceChars);
+		if (runtime.Budget is ContextBudget budget)
 		{
-			MaxSourceChars = Math.Clamp((contextTokens - 6000) * 3, 4000, Summarizer.DefaultMaxSourceChars)
+			int memoryChars = runtime.Store.ActiveMemory().Sum(e => e.Text.Length + 40);
+			maxSource = Math.Clamp(budget.SideJobs * 4 - memoryChars - 8000, 4000, maxSource);
+		}
+		return new Summarizer(runtime.Config, runtime.Store, new EngineGenerator(engine, chore: true))
+		{
+			Budget = runtime.Budget,
+			MaxSourceChars = maxSource
 		};
 	}
 

@@ -118,8 +118,17 @@ public partial class MainWindow
 		}
 		(string File, string Result)? drawn = null;
 		drawingMoment = true;
-		// Hold new messages while she draws: the picture uses the model and may pause it.
-		SetBusy(value: true);
+		// On this laptop the picture may pause the chat model, so new messages wait. When another PC draws it,
+		// only the short prompt-writing uses this laptop, and you can keep chatting meanwhile.
+		bool locks = !DrawsElsewhere(settings.Pictures.Model);
+		if (locks)
+		{
+			SetBusy(value: true);
+		}
+		else
+		{
+			PictureMomentButton.IsEnabled = false;
+		}
 		try
 		{
 			string request = System.Text.Json.JsonSerializer.Serialize(new
@@ -132,7 +141,7 @@ public partial class MainWindow
 			});
 			// Failures are already shown as a notice by the picture tool itself.
 			int before = last.Pictures.Count;
-			string result = await MakePictureForTurnAsync(session, last, request, CancellationToken.None);
+			string result = await MakePictureForTurnAsync(session, last, request, CancellationToken.None, lockIfLaptop: !locks);
 			store.SaveChat(session);
 			if (last.Pictures.Count > before)
 			{
@@ -146,13 +155,25 @@ public partial class MainWindow
 		finally
 		{
 			drawingMoment = false;
-			SetBusy(value: false);
+			if (locks)
+			{
+				SetBusy(value: false);
+			}
+			else
+			{
+				PictureMomentButton.IsEnabled = !busy;
+			}
+		}
+		if (drawn.HasValue && tell && !locks)
+		{
+			// You may have been chatting while it was drawn: she reacts once her current reply is done.
+			await WhenNotBusyAsync(TimeSpan.FromMinutes(10), CancellationToken.None);
 		}
 		if (drawn.HasValue && !tell)
 		{
 			Notice("Picture saved just for you. " + session.PersonaName + " doesn't know you took it.");
 		}
-		if (drawn.HasValue && tell && current == session)
+		if (drawn.HasValue && tell && current == session && !busy)
 		{
 			await ReactToMomentAsync(session, drawn.Value.File, drawn.Value.Result);
 		}
@@ -189,7 +210,7 @@ public partial class MainWindow
 	}
 
 	/// <summary>The make_picture tool: returns what the model is told (never throws for an ordinary failure).</summary>
-	private async Task<string> MakePictureForTurnAsync(ChatSession session, Turn turn, string arguments, CancellationToken ct)
+	private async Task<string> MakePictureForTurnAsync(ChatSession session, Turn turn, string arguments, CancellationToken ct, bool lockIfLaptop = false)
 	{
 		if (!settings.Pictures.Enabled)
 		{
@@ -239,7 +260,7 @@ public partial class MainWindow
 			string conversation = PicturePrompt.Conversation(recent, speaker);
 			PictureStatus("Writing the picture prompt…");
 			string prompt = await WritePicturePromptAsync(request, conversation, name, appearance, references.Count > 0, session.Location, ct, session.IsCompanion ? GenderOf(session.PersonaId) : Genders.Female, model, session.IsCompanion ? YouAsSeenBy(session.PersonaId) : null, PeopleFor(session.PresentGuests.Where((AquilaLocal.Companion.Group.ChatGuest g) => AquilaLocal.Companion.Group.Presences.InTheRoom(g.Presence)).Select((AquilaLocal.Companion.Group.ChatGuest g) => g.PersonaId)));
-			string output = await DrawAsync(model, PicturePrompt.WithReferences(prompt, references.Count), request.Size(), references, request.Description, ct);
+			string output = await DrawAsync(model, PicturePrompt.WithReferences(prompt, references.Count), request.Size(), references, request.Description, ct, lockIfLaptop: lockIfLaptop);
 			turn.Pictures.Add(output);
 			if (replyViews.TryGetValue(turn.Id, out MessageView? view))
 			{
@@ -330,7 +351,7 @@ public partial class MainWindow
 		return people;
 	}
 
-	/// <summary>The chat model writes the image prompt on its second slot, so the conversation's cache stays as it is.</summary>
+	/// <summary>The image prompt is written as a chore: on a helper PC's model when one is free, else on the chat model's second slot.</summary>
 	private async Task<string> WritePicturePromptAsync(PictureRequest request, string conversation, string? name, string? appearance, bool hasReferences, string location, CancellationToken ct, string gender = Genders.Female, string model = PictureModels.Fast, (string Name, string Looks)? you = null, IReadOnlyList<(string Name, string Gender, string Looks)>? others = null)
 	{
 		hasReferences &= PictureModels.TakesReferences(model);
@@ -348,15 +369,32 @@ public partial class MainWindow
 			["max_tokens"] = 400,
 			["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false }
 		};
-		using HttpResponseMessage response = await engine.PostAsync("v1/chat/completions", payload, stream: false, ct);
+		using HttpResponseMessage response = await engine.PostChoreAsync(payload, stream: false, ct);
 		JsonNode? node = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
 		string written = node?["choices"]?.AsArray().FirstOrDefault()?["message"]?["content"]?.GetValue<string>() ?? "";
 		return PicturePrompt.Clean(written);
 	}
 
-	/// <summary>Draws one picture (pausing the chat model for the best model) and saves the prompt beside it.</summary>
-	private async Task<string> DrawAsync(string model, string prompt, (int Width, int Height) size, IReadOnlyList<string> references, string about, CancellationToken ct, string? saveAs = null)
+	/// <summary>True when another PC will draw pictures with this model, so the chat can carry on meanwhile.</summary>
+	private bool DrawsElsewhere(string model) => helperHub?.PictureHelper(model) != null;
+
+	/// <summary>Waits until no reply is being written (or the time is up).</summary>
+	private async Task WhenNotBusyAsync(TimeSpan limit, CancellationToken ct)
 	{
+		DateTime until = DateTime.UtcNow + limit;
+		while (busy && DateTime.UtcNow < until)
+		{
+			await Task.Delay(500, ct);
+		}
+	}
+
+	/// <summary>Draws one picture (pausing the chat model for the best model) and saves the prompt beside it.</summary>
+	/// <param name="lockIfLaptop">The caller didn't hold the chat because another PC was to draw it. If that PC can't,
+	/// wait for any reply to finish and hold the chat while this laptop draws (it may pause the chat model).</param>
+	/// <param name="edit">A brush edit: the picture to start from, the mask (white = redraw) and how strongly; always drawn on this laptop.</param>
+	private async Task<string> DrawAsync(string model, string prompt, (int Width, int Height) size, IReadOnlyList<string> references, string about, CancellationToken ct, string? saveAs = null, bool lockIfLaptop = false, (string Init, string Mask, double Strength)? edit = null)
+	{
+		bool tookLock = false;
 		if (!PictureModels.TakesReferences(model))
 		{
 			references = Array.Empty<string>();
@@ -368,6 +406,32 @@ public partial class MainWindow
 		bool restore = false;
 		try
 		{
+			long seed = Random.Shared.NextInt64(1, int.MaxValue);
+			PictureJob job = edit is { } e
+				? new PictureJob(prompt, size.Width, size.Height, references, seed, output, e.Init, e.Mask, e.Strength)
+				: new PictureJob(prompt, size.Width, size.Height, references, seed, output);
+			Action<int, int> progress = delegate(int step, int of)
+			{
+				base.Dispatcher.InvokeAsync(() => PictureStatus($"Drawing a picture… {step}/{of}"));
+			};
+			// Another PC with this model draws it while the chat model stays loaded here.
+			string drewOn = helperHub?.PictureHelper(model)?.Name ?? "";
+			if (edit == null && await TryDrawOnHelperAsync(model, job, progress, ct))
+			{
+				File.WriteAllText(Path.ChangeExtension(output, ".txt"), prompt + Environment.NewLine + Environment.NewLine + "Model: " + PictureModels.Label(model) + Environment.NewLine + "Seed: " + seed + Environment.NewLine + "References: " + string.Join(", ", references.Select(Path.GetFileName)) + Environment.NewLine + "Drawn on: " + drewOn);
+				return output;
+			}
+			if (lockIfLaptop)
+			{
+				PictureStatus("Drawing it on this laptop instead; waiting for the current reply to finish…");
+				await WhenNotBusyAsync(TimeSpan.FromMinutes(10), ct);
+				if (busy)
+				{
+					throw new IOException("The other PC couldn't draw it, and this laptop was busy with a reply for too long. Try again.");
+				}
+				SetBusy(value: true);
+				tookLock = true;
+			}
 			// The anime model peaked at about 10 GB on the laptop, more than is left beside the chat model.
 			if ((model == PictureModels.Best || model == PictureModels.Anime) && engine.Ready)
 			{
@@ -376,12 +440,6 @@ public partial class MainWindow
 				paused = true;
 			}
 			PictureStatus("Drawing a picture…");
-			long seed = Random.Shared.NextInt64(1, int.MaxValue);
-			PictureJob job = new PictureJob(prompt, size.Width, size.Height, references, seed, output);
-			Action<int, int> progress = delegate(int step, int of)
-			{
-				base.Dispatcher.InvokeAsync(() => PictureStatus($"Drawing a picture… {step}/{of}"));
-			};
 			try
 			{
 				await PictureDrawer.DrawAsync(model, job, progress, ct);
@@ -413,6 +471,10 @@ public partial class MainWindow
 				PictureStatus("Loading the chat model again…");
 				await engine.ResumeAsync(settings, restore, CancellationToken.None);
 			}
+			if (tookLock)
+			{
+				SetBusy(value: false);
+			}
 		}
 	}
 
@@ -422,11 +484,13 @@ public partial class MainWindow
 		if (current == null || !current.IsCompanion)
 		{
 			LocationChip.Visibility = Visibility.Collapsed;
+			ShowPlacePicture();
 			return;
 		}
 		LocationChip.Visibility = Visibility.Visible;
 		LocationChipText.Text = current.Location.Length > 0 ? current.Location : "Where are we?";
 		ShowOutfit();
+		ShowPlacePicture();
 	}
 
 	/// <summary>What she's wearing, under the location: the latest entry of her wardrobe diary.</summary>
@@ -482,6 +546,16 @@ public partial class MainWindow
 			return "";
 		}
 		return chats.Where((ChatSession c) => c.PersonaId == personaId && c.Location.Length > 0).OrderByDescending((ChatSession c) => c.Updated).FirstOrDefault()?.Location ?? "";
+	}
+
+	/// <summary>The town the last chat with her was in (set by you or by her), so a new chat starts there too.</summary>
+	private string LastTown(string personaId)
+	{
+		if (personaId.Length == 0)
+		{
+			return "";
+		}
+		return chats.Where((ChatSession c) => c.PersonaId == personaId && c.Location.Length > 0).OrderByDescending((ChatSession c) => c.Updated).FirstOrDefault()?.Town ?? "";
 	}
 
 	private void Location_Click(object sender, RoutedEventArgs e)

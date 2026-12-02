@@ -33,6 +33,7 @@ public partial class MainWindow
 		public const string Companions = "companions";
 		public const string Media = "media";
 		public const string Self = "self";
+		public const string Playground = "playground";
 	}
 
 	/// <summary>Which page is showing: the conversation (chats) or one that covers it.</summary>
@@ -102,6 +103,7 @@ public partial class MainWindow
 		Top(railScreens[Screens.Media]);
 		Top(Screen(Screens.Companions, "", "My Companions", "See all your companions at once"));
 		Top(Screen(Screens.Self, "\uE77B", "Self Construct", "Your digital self: it answers for you, keeps a journal of your days, and talks with you honestly"));
+		Top(Screen(Screens.Playground, "\uE8F1", "Playground", "Leave reading for your companions, and find what they leave for you"));
 		Top(RailItem("", "Soundboard", "Sounds your companions can play", delegate { Soundboard_Click(this, new RoutedEventArgs()); }));
 		Top(RailItem("", "Avatars", "Change the avatar's pictures and gestures", delegate { Avatar_Click(this, new RoutedEventArgs()); }));
 		railVoices = RailItem("", "Voices", "How Aquila and your companions sound when replies are read aloud", delegate { Voice_Click(this, new RoutedEventArgs()); });
@@ -111,6 +113,7 @@ public partial class MainWindow
 		settingsButton.Click += delegate { OpenSettingsMenu(settingsButton); };
 		DockPanel.SetDock(settingsButton, Dock.Bottom);
 		RailPanel.Children.Add(settingsButton);
+		BuildYourStatus();
 
 		// Clicking a chat (or New chat) always brings you back to the conversation.
 		ChatsList.PreviewMouseLeftButtonDown += delegate
@@ -123,6 +126,10 @@ public partial class MainWindow
 		NewButton.Click += delegate { ShowScreen(Screens.Chats); };
 		SetRailExpanded(settings.RailExpanded, save: false);
 		HighlightRail();
+		if (companion != null)
+		{
+			ShowPlaygroundBadge();
+		}
 	}
 
 	private void Top(Button button)
@@ -263,6 +270,7 @@ public partial class MainWindow
 			Screens.Generate => GeneratePage(),
 			Screens.Media => MediaPage(),
 			Screens.Self => SelfPage(),
+			Screens.Playground => PlaygroundPage(),
 			_ => CreatePage()
 		};
 		PageHost.Visibility = Visibility.Visible;
@@ -286,6 +294,9 @@ public partial class MainWindow
 		menu.Items.Add(MenuEntry("", "Memories…", "What Aquila remembers about you", !busy, delegate { Memories_Click(this, new RoutedEventArgs()); }));
 		menu.Items.Add(MenuEntry("", "Internet…", "Choose whether Aquila may look things up online", true, delegate { Internet_Click(this, new RoutedEventArgs()); }));
 		menu.Items.Add(MenuEntry("", "Pictures…", "Let your companions and Aquila draw pictures", true, delegate { Pictures_Click(this, new RoutedEventArgs()); }));
+		menu.Items.Add(MenuEntry("\uE977", "Other PCs…", "Let your other computers' graphics cards help Aquila", true, delegate { OtherPcs_Click(this, new RoutedEventArgs()); }));
+		menu.Items.Add(MenuEntry("\uE8EA", "Your phone…", "Chat with your companions and see their lives from the Aquila app on your phone", true, delegate { Phone_Click(this, new RoutedEventArgs()); }));
+		menu.Items.Add(MenuEntry("\uE9D9", "How everything's running…", "Reply speed, graphics card, other PCs, disk space and each companion's memory at a glance", true, delegate { OpenHealth(); }));
 		menu.Items.Add(new Separator());
 		menu.Items.Add(MenuEntry("", "All settings…", "Model, voice, appearance and more", true, delegate { Settings_Click(this, new RoutedEventArgs()); }));
 		menu.IsOpen = true;
@@ -633,6 +644,10 @@ public partial class MainWindow
 		extras.Children.Add(ties);
 		Button talks = Ui.Button(Ui.IconLabel("\uE8BD", "Talks with others"), "Btn.Ghost", delegate { OpenTalks(entry.Id, name); });
 		extras.Children.Add(talks);
+		Button life = Ui.Button(Ui.IconLabel("\uE7C1", name + "'s life"), "Btn.Ghost", delegate { OpenLife(entry.Id, name); });
+		life.ToolTip = "What " + name + " goes after, did, met and got into while you were away, with undo";
+		life.IsEnabled = setUp;
+		extras.Children.Add(life);
 		body.Children.Add(extras);
 
 		// Age and gender, then what they're like.
@@ -890,6 +905,15 @@ public partial class MainWindow
 		}
 		string how = "How " + name + " has changed";
 		menu.Items.Add(MenuEntry("\uE81C", grown > 0 ? how + " (" + grown + " new)" : how, "Changes " + name + " made to " + Genders.Possessive(GenderOf(personaId)) + " own personality as " + Genders.Words("{s}", GenderOf(personaId)) + " grew: look them over, edit or undo them", setUp, delegate { OpenGrowth(personaId, name); }));
+		int tidied = 0;
+		try
+		{
+			tidied = Tidies.Unseen(personaId);
+		}
+		catch (PersonaConfigException)
+		{
+		}
+		menu.Items.Add(MenuEntry("\uE8F1", "Memory tidy-ups" + (tidied > 0 ? " (" + tidied + " new)" : ""), "While " + Genders.Words("{s}", GenderOf(personaId)) + " sleeps, " + name + " combines repeated memories and lets go of ones that no longer hold: look them over or undo any", setUp, delegate { OpenTidy(personaId, name); }));
 		int storyNew = 0;
 		try
 		{
@@ -900,6 +924,7 @@ public partial class MainWindow
 		{
 		}
 		menu.Items.Add(MenuEntry("\uE716", "Relationships" + (storyNew > 0 ? " (" + storyNew + " new)" : "") + "…", "Who " + name + " knows and how they feel about each other: change, add or remove, and undo what changed on its own", setUp, delegate { OpenRelationships(personaId, name); }));
+		menu.Items.Add(MenuEntry("\uE7C1", name + "'s life", "What " + name + " goes after, did, met and got into on " + Genders.Possessive(GenderOf(personaId)) + " own days while you were away; undo any change", setUp, delegate { OpenLife(personaId, name); }));
 		menu.Items.Add(MenuEntry("\uE8BD", "Talks with others", "Calls, texts and meetups with the other companions while you were away, by day (save as PDF)", true, delegate { OpenTalks(personaId, name); }));
 		menu.Items.Add(MenuEntry("\uE8D2", "Balance " + name + "'s personality…", "Adds the everyday side a personality sheet is often missing (tastes, humour, hobbies, habits); you look it over first", setUp, delegate { OpenBalance(personaId, name); }));
 		menu.Items.Add(new Separator());

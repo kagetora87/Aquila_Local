@@ -79,6 +79,7 @@ public sealed class CompanionRuntime
     public PreparedTurn Prepare(string userText, ISet<string> verbatimTurnIds, bool sameSession, DateTimeOffset now, bool withUser = true)
     {
         using IDisposable connection = Store.Hold();
+        turnText = withUser ? userText : "";
         string[] names = Config.Drives.Select(d => d.Name).ToArray();
         Dictionary<string, DriveValue> drives = Store.ReadDrives(names);
         // Read (and size-check) her card before anything is changed, so a bad card stops the turn cleanly.
@@ -115,9 +116,14 @@ public sealed class CompanionRuntime
         }
         Store.Apply(changes, now, meta: meta);
 
-        (InjectedContext context, string top, card) = Assemble();
+        (InjectedContext context, string top, card) = Assemble(q, () => PinQuery(userText));
         // Only moments that are really about the same thing come to mind (0.2 let nearly anything in).
         List<Recalled> recalled = Memory.Search(q, Config.Memory.RetrieveTopK, verbatimTurnIds, RecallAbove);
+        // Names, places and dates the meaning search can miss: moments that share a rare word with the message.
+        foreach (Recalled k in Memory.KeywordSearch(userText, MaxByWord, verbatimTurnIds).Where(k => recalled.All(r => r.Exchange.Id != k.Exchange.Id)))
+        {
+            recalled.Add(k);
+        }
         string recalledText = ContextInjector.RecalledBlock(recalled, now);
         // Now and then a looser association drifts up, the way one thing reminds a person of another.
         if (Chance != null && Chance.NextDouble() < AssociationChance)
@@ -135,21 +141,60 @@ public sealed class CompanionRuntime
             recalledText, top, events, changes, recalled, context, card);
     }
 
+    /// <summary>The last few exchanges and the new message: what the conversation is about lately.</summary>
+    private float[]? PinQuery(string userText)
+    {
+        string recent = string.Join("\n", Store.RecentExchanges(4).Select(e => e.User + "\n" + e.Reply)) + "\n" + userText;
+        recent = recent.Trim();
+        return recent.Length == 0 ? null : Memory.Embed(recent.Length > 4000 ? recent[^4000..] : recent);
+    }
+
     /// <summary>
     /// Reads her current state from her own store and assembles her context: pinned summary, drives, appearance
     /// card. Reads only; throws (naming the file) if anything is missing. This is the part that runs every turn
     /// and is held under 100 ms.
     /// </summary>
-    public (InjectedContext Context, string TopDrive, AppearanceCard Card) Assemble()
+    public (InjectedContext Context, string TopDrive, AppearanceCard Card) Assemble() => Assemble(null, null);
+
+    /// <param name="turnQuery">The new message, embedded: memories left out of the pinned block that match it come back to her on this message.</param>
+    /// <param name="pinQuery">What the conversation is about lately; picks which memories are pinned when they don't all fit.</param>
+    public (InjectedContext Context, string TopDrive, AppearanceCard Card) Assemble(float[]? turnQuery, Func<float[]?>? pinQuery)
     {
         using IDisposable connection = Store.Hold();
         Dictionary<string, DriveValue> drives = Store.ReadDrives(Config.Drives.Select(d => d.Name));
         AppearanceCard card = Store.ReadAppearance();
         string top = DriveEngine.TopDrive(Config, drives);
         string achievements = ContextInjector.AchievementsBlock(Store.Achievements(ContextInjector.AchievementsShown), Store.AchievementCount());
-        (StateBlock summary, string fresh) = PinnedSummary();
-        return (ContextInjector.Assemble(Config, summary, drives, top, card, achievements, AboutUser, Gestures.Trim().Length > 0 ? (Soundboard.Trim() + "\n" + Gestures.Trim()).Trim() : Soundboard, fresh), top, card);
+        (StateBlock summary, string fresh) = PinnedSummary(turnQuery, pinQuery);
+        return (ContextInjector.Assemble(Config, summary, drives, top, card, achievements, AboutUser, Gestures.Trim().Length > 0 ? (Soundboard.Trim() + "\n" + Gestures.Trim()).Trim() : Soundboard, fresh, MemoryCap, StyleExamples), top, card);
     }
+
+    /// <summary>
+    /// The app's share-out of the context window for this chat (null: the persona's own fixed caps, as before).
+    /// Sets how much long-term memory is pinned and when older messages are folded.
+    /// </summary>
+    public ContextBudget? Budget { get; set; }
+
+    /// <summary>A few replies of hers you liked (RatingStore.ExamplesBlock), in her stable prompt. See <see cref="OfferStyleExamples"/>.</summary>
+    public string StyleExamples { get; private set; } = "";
+
+    private string examplesFor = "\0";
+
+    /// <summary>
+    /// Takes the latest liked examples only when the chat is re-cut (the pin key changes), like her pinned memory,
+    /// so a new 👍 doesn't make the model re-read the whole chat; it shows up from the next fold or chat.
+    /// </summary>
+    public void OfferStyleExamples(string block)
+    {
+        if (PinKey.Length == 0 || PinKey != examplesFor)
+        {
+            examplesFor = PinKey;
+            StyleExamples = block;
+        }
+    }
+
+    /// <summary>How much pinned long-term memory she gets: the budget's share, never less than her own setting.</summary>
+    public int MemoryCap => Math.Max(Config.Memory.SummaryTokenCap, Budget?.Memory ?? 0);
 
     /// <summary>
     /// Set by the app to the chat and how much of it is folded into her memory. While it stays the same, the
@@ -163,27 +208,104 @@ public sealed class CompanionRuntime
 
     private HashSet<long> pinnedIds = new();
 
+    /// <summary>Every memory that existed when the block was pinned (pinned or left out), so newer ones can be told apart.</summary>
+    private HashSet<long> knownIds = new();
+
+    private readonly Dictionary<long, float[]> entryVectors = new();
+
     /// <summary>At most this many memories newer than the pinned ones are shown on the current message.</summary>
     public const int MaxFreshMemories = 15;
 
-    private (StateBlock Summary, string Fresh) PinnedSummary()
+    /// <summary>At most this many left-out memories come back on a message, when they match it this closely.</summary>
+    public const int MaxResurfaced = 4;
+
+    public const double ResurfaceAbove = 0.35;
+
+    /// <summary>At most this many past moments, and this many left-out memories, come back by a shared rare word.</summary>
+    public const int MaxByWord = 2;
+
+    /// <summary>The message being answered, for recall by exact words.</summary>
+    private string turnText = "";
+
+    /// <summary>What happened at the last pin, for the activity log: memories pinned of all, and how many were left out.</summary>
+    public (int Pinned, int Total) LastPin { get; private set; }
+
+    private (StateBlock Summary, string Fresh) PinnedSummary(float[]? turnQuery, Func<float[]?>? pinQuery)
     {
         List<MemoryEntry> active = Store.ActiveMemory();
         if (PinKey.Length == 0 || PinKey != pinnedFor)
         {
             pinnedFor = PinKey;
-            pinnedIds = active.Select(e => e.Id).ToHashSet();
+            knownIds = active.Select(e => e.Id).ToHashSet();
+            pinnedIds = MemoryPick.Choose(active, MemoryCap, pinQuery, VectorOf, perEntry: 4).Select(e => e.Id).ToHashSet();
+            LastPin = (pinnedIds.Count, active.Count);
         }
         List<MemoryEntry> pinned = active.Where(e => pinnedIds.Contains(e.Id)).ToList();
-        List<MemoryEntry> newer = active.Where(e => !pinnedIds.Contains(e.Id)).TakeLast(MaxFreshMemories).ToList();
+        List<MemoryEntry> newer = active.Where(e => !knownIds.Contains(e.Id)).TakeLast(MaxFreshMemories).ToList();
         var summary = new StateBlock
         {
-            Facts = pinned.Where(e => e.Layer == MemoryLayers.Facts).Select(e => e.Text).ToList(),
-            Feelings = pinned.Where(e => e.Layer == MemoryLayers.Feelings).Select(e => e.Text).ToList(),
-            Hooks = pinned.Where(e => e.Layer == MemoryLayers.Hooks).Select(e => e.Text).ToList()
+            Facts = pinned.Where(e => e.Layer == MemoryLayers.Facts).Select(Dated).ToList(),
+            Feelings = pinned.Where(e => e.Layer == MemoryLayers.Feelings).Select(Dated).ToList(),
+            Hooks = pinned.Where(e => e.Layer == MemoryLayers.Hooks).Select(Dated).ToList()
         };
-        string fresh = newer.Count == 0 ? "" : "[Newly in your long-term memory (since this chat's memory was pinned)]\n" + string.Join("\n", newer.Select(e => "- " + e.Text)) + "\n[End new memories]";
+        string fresh = newer.Count == 0 ? "" : "[Newly in your long-term memory (since this chat's memory was pinned)]\n" + string.Join("\n", newer.Select(e => "- " + Dated(e))) + "\n[End new memories]";
+        if (turnQuery != null)
+        {
+            List<MemoryEntry> leftOut = active.Where(e => knownIds.Contains(e.Id) && !pinnedIds.Contains(e.Id)).ToList();
+            List<MemoryEntry> back = leftOut
+                .Select(e => (Entry: e, Sim: VectorMemory.Cosine(turnQuery, VectorOf(e))))
+                .Where(x => x.Sim >= ResurfaceAbove)
+                .OrderByDescending(x => x.Sim)
+                .Take(MaxResurfaced)
+                .Select(x => x.Entry)
+                .ToList();
+            if (turnText.Length > 0 && leftOut.Count > 0)
+            {
+                // The rarity of a word is judged against all her memories, not just the left-out ones.
+                List<HashSet<string>> terms = active.Select(e => KeywordRecall.Terms(e.Text)).ToList();
+                var leftIds = leftOut.Select(e => e.Id).ToHashSet();
+                int byWord = 0;
+                foreach ((int index, _) in KeywordRecall.Rank(terms, turnText, active.Count))
+                {
+                    MemoryEntry e = active[index];
+                    if (byWord >= MaxByWord)
+                    {
+                        break;
+                    }
+                    if (leftIds.Contains(e.Id) && !back.Contains(e))
+                    {
+                        back.Add(e);
+                        byWord++;
+                    }
+                }
+            }
+            if (back.Count > 0)
+            {
+                string came = "[From your long-term memory, this came back to you just now]\n" + string.Join("\n", back.Select(e => "- " + Dated(e))) + "\n[End]";
+                fresh = fresh.Length > 0 ? fresh + "\n" + came : came;
+            }
+        }
         return (summary, fresh);
+    }
+
+    /// <summary>"(Nov 28) …": when she came to know it, so two kisses on different days stay two days. Seed memories are from before, so undated.</summary>
+    public static string Dated(MemoryEntry e) => e.Author == MemoryAuthors.Seed ? e.Text : "(" + e.At.ToLocalTime().ToString("MMM d", CultureInfo.InvariantCulture) + ") " + e.Text;
+
+    private float[] VectorOf(MemoryEntry e)
+    {
+        lock (entryVectors)
+        {
+            if (entryVectors.TryGetValue(e.Id, out float[]? v))
+            {
+                return v;
+            }
+        }
+        float[] made = Memory.Embed(e.Text);
+        lock (entryVectors)
+        {
+            entryVectors[e.Id] = made;
+        }
+        return made;
     }
 
     /// <summary>
@@ -251,12 +373,13 @@ public sealed class CompanionRuntime
         LoopResult result = loop.Run(new TurnObservation(userText, reply, prepared.TopDrive, similarity, mine), now);
         // She remembers what you said and did, never what you only thought.
         long id = Memory.Add(chatId, turnId, now, ThoughtMarkup.StripThoughts(userText), Sounds.SoundCues.Strip(reply), spoken);
-        bool summaryDue = Store.TurnsSinceSummary >= Config.Memory.SummarizeEveryTurns;
-        bool notesDue = !summaryDue && new Summarizer(Config, Store, NoGenerator.Instance).NotesDue;
+        var bookkeeping = new Summarizer(Config, Store, NoGenerator.Instance) { Budget = Budget };
+        bool summaryDue = bookkeeping.IsDue;
+        bool notesDue = !summaryDue && bookkeeping.NotesDue;
         return new CompletedTurn(result, id, summaryDue, mine, notesDue);
     }
 
-    public Summarizer Summarizer(ITextGenerator generator) => new(Config, Store, generator);
+    public Summarizer Summarizer(ITextGenerator generator) => new(Config, Store, generator) { Budget = Budget };
 }
 
 /// <summary>Stands in where only a summarizer's bookkeeping is needed, never its model.</summary>

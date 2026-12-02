@@ -51,6 +51,10 @@ public class Settings
 
 	public int ThinkingBudget { get; set; } = 1024;
 
+	/// <summary>Companion chats: a quick, casual message gets no thinking and an ordinary one a little, so replies come
+	/// sooner; stories, real questions, pictures and retries still get the full thinking budget. On by default.</summary>
+	public bool SmartThinking { get; set; } = true;
+
 	[JsonIgnore]
 	public int EffectiveThinkingBudget
 	{
@@ -100,6 +104,18 @@ public class Settings
 
 	/// <summary>Living mode: personas think on their own while you're away.</summary>
 	public LivingOptions Living { get; set; } = new LivingOptions();
+
+	/// <summary>What you're doing (your usual day and a status set by hand), so your companions know where you are.</summary>
+	public AquilaLocal.Companion.YourDay YourDay { get; set; } = new AquilaLocal.Companion.YourDay();
+
+	/// <summary>Your status and usual day in each reality (by reality id); a new reality starts from <see cref="YourDay"/>'s usual day.</summary>
+	public Dictionary<string, AquilaLocal.Companion.YourDay> YourDays { get; set; } = new Dictionary<string, AquilaLocal.Companion.YourDay>();
+
+	/// <summary>Your phone: the Aquila app on it can reach this laptop (Settings › Your phone).</summary>
+	public PhoneLinkOptions Phone { get; set; } = new PhoneLinkOptions();
+
+	/// <summary>Your other PCs, lending their graphics cards (Settings › Other PCs).</summary>
+	public HelperOptions Helpers { get; set; } = new HelperOptions();
 
 	/// <summary>Let personas play sounds from the soundboard.</summary>
 	public bool SoundboardEnabled { get; set; } = true;
@@ -249,6 +265,47 @@ public sealed class PictureOptions
 	public string AnimeAvoid { get; set; } = AquilaLocal.Companion.Pictures.PictureCommand.AnimeAvoidDefault;
 }
 
+/// <summary>Other PCs running Aquila Helper: which ones, what each may do, and whether they pool their cards.</summary>
+public sealed class HelperOptions
+{
+	public List<HelperPcSettings> Pcs { get; set; } = new List<HelperPcSettings>();
+
+	/// <summary>
+	/// Off by default: one model spread over the laptop's card and the helpers' cards (bigger models, slower replies
+	/// over Wi-Fi). While it's on, the helpers lend their whole card, so pictures and chores go back to the laptop.
+	/// </summary>
+	public bool Pool { get; set; }
+
+	/// <summary>
+	/// The sharper copy of the chat model used only while the model is shared (Other PCs › Get the sharper model).
+	/// Empty: the shared mode loads the usual model. When the model ends up on this laptop alone, the usual model loads.
+	/// </summary>
+	public string PoolModelPath { get; set; } = "";
+}
+
+/// <summary>One paired helper PC.</summary>
+public sealed class HelperPcSettings
+{
+	public string Id { get; set; } = "";
+
+	public string Name { get; set; } = "";
+
+	/// <summary>Where it last answered (it's looked for again on the network if it moves).</summary>
+	public string Address { get; set; } = "";
+
+	/// <summary>The pairing code, encrypted for your Windows account.</summary>
+	public string CodeProtected { get; set; } = "";
+
+	/// <summary>Draw pictures there when it has the model.</summary>
+	public bool Pictures { get; set; } = true;
+
+	/// <summary>Do background chores (memory notes, summaries, picture descriptions) there when it has a chores model.</summary>
+	public bool Chores { get; set; } = true;
+
+	/// <summary>Make her voice there (Kitten and cloned voices), so the laptop's card never sets the chat model aside to speak.</summary>
+	public bool Voice { get; set; } = true;
+}
+
 /// <summary>Living mode: thoughts of her own while you're away, kept in a journal and in her memory.</summary>
 public sealed class LivingOptions
 {
@@ -265,6 +322,9 @@ public sealed class LivingOptions
 
 	/// <summary>Companions who know each other call, text and meet up while you're away.</summary>
 	public bool Meetups { get; set; } = true;
+
+	/// <summary>They live their own days: go after what they want, with real outcomes, new people and new interests.</summary>
+	public bool OwnDays { get; set; } = true;
 
 	/// <summary>She only thinks after you've left Aquila alone this long.</summary>
 	public int IdleMinutes { get; set; } = 10;
@@ -307,4 +367,19 @@ public sealed class VideoOptions
 
 	/// <summary>Living mode: also animate her dream pictures into short clips.</summary>
 	public bool AnimateDreams { get; set; }
+}
+
+public sealed class PhoneLinkOptions
+{
+	/// <summary>The phone link is on: Aquila answers your paired phone (at home and, with Tailscale, anywhere).</summary>
+	public bool Enabled { get; set; }
+
+	/// <summary>The port the phone connects to.</summary>
+	public int Port { get; set; } = 47300;
+
+	/// <summary>Let the phone see your companions' private thoughts in chats (like the eye button here).</summary>
+	public bool ShowThoughts { get; set; } = true;
+
+	/// <summary>Windows was asked (once) to let the phone's connections through the firewall.</summary>
+	public bool FirewallAllowed { get; set; }
 }

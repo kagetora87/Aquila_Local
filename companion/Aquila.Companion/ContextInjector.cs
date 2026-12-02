@@ -23,14 +23,14 @@ public static class ContextInjector
     /// takes from her own store, so nothing from another persona can get in.
     /// </summary>
     public static InjectedContext Assemble(PersonaConfig config, StateBlock summary, IReadOnlyDictionary<string, DriveValue> drives, string topDrive,
-        AppearanceCard card, string achievements = "", string aboutUser = "", string soundboard = "", string freshMemory = "")
+        AppearanceCard card, string achievements = "", string aboutUser = "", string soundboard = "", string freshMemory = "", int? memoryCap = null, string styleExamples = "")
     {
         if (card.PersonaId != config.Id)
         {
             throw new InvalidOperationException($"An appearance card for '{card.PersonaId}' can't be given to '{config.Id}'.");
         }
-        string pinned = summary.CappedTo(config.Memory.SummaryTokenCap).Render();
-        string system = SystemPrompt(config, summary, aboutUser, soundboard);
+        string pinned = summary.CappedTo(memoryCap ?? config.Memory.SummaryTokenCap).Render();
+        string system = SystemPrompt(config, summary, aboutUser, soundboard, memoryCap, styleExamples);
         string driveBlock = DriveBlock(config, drives, topDrive);
         string appearance = AppearanceBlock(config.Name, card);
         string inner = driveBlock + "\n" + appearance + (achievements.Length > 0 ? "\n" + achievements : "") + (freshMemory.Length > 0 ? "\n" + freshMemory : "") + "\n" + ThoughtMarkup.TurnReminder(config.Name);
@@ -125,7 +125,9 @@ public static class ContextInjector
     public static string AssociationBlock(Recalled loose, DateTimeOffset? now = null)
     {
         Exchange e = loose.Exchange;
-        string what = Living.InnerLife.IsThought(e)
+        string what = Living.InnerLife.IsDeed(e)
+            ? "something you did on your own time, away from them: \"" + Clip(Living.InnerLife.Unmarked(e.Reply), 300) + "\""
+            : Living.InnerLife.IsThought(e)
             ? "something you once thought to yourself: \"" + Clip(e.Reply, 300) + "\""
             : "a moment between you: they said \"" + Clip(e.User, 200) + "\" and you said \"" + Clip(e.Reply, 240) + "\"";
         return "A loose association drifted up (" + When(e.At, now) + ", " + what + "). If it genuinely connects to what's happening, you might bring it up the way people do (\"that reminds me…\"); if not, let it go.";
@@ -143,6 +145,13 @@ public static class ContextInjector
         foreach (Recalled r in recalled.OrderBy(r => r.Exchange.At))
         {
             string when = When(r.Exchange.At, now);
+            if (Living.InnerLife.IsDeed(r.Exchange))
+            {
+                // Her own day: it really happened, away from them (they only know if she told them).
+                sb.Append("- ").Append(when)
+                  .Append(" this really happened in your own life, away from them (they only know if you told them): \"").Append(Clip(Living.InnerLife.Unmarked(r.Exchange.Reply), 500)).Append("\"\n");
+                continue;
+            }
             if (Living.InnerLife.IsThought(r.Exchange))
             {
                 // Her own thought from living mode: something she thought, never something said to them.
@@ -200,7 +209,7 @@ public static class ContextInjector
         "Choose the emoji that fits this exact moment, their tone and your relationship (for example \u2764\ufe0f \ud83d\ude02 \ud83d\ude2e \ud83d\udc40 \ud83e\udd7a \ud83d\udd25 \ud83d\udc4d \ud83c\udf89 \ud83d\ude0f \ud83e\udd23 \ud83d\ude33). " +
         "A reaction never replaces your reply, and don't mention it in your reply.";
 
-    public static string SystemPrompt(PersonaConfig config, StateBlock summary, string aboutUser = "", string soundboard = "")
+    public static string SystemPrompt(PersonaConfig config, StateBlock summary, string aboutUser = "", string soundboard = "", int? memoryCap = null, string styleExamples = "")
     {
         var sb = new StringBuilder();
         sb.Append("You are ").Append(config.Name).Append(".\n\n");
@@ -223,6 +232,14 @@ public static class ContextInjector
         {
             sb.Append("How you picture them in your mind (your own image of them; it can grow as you learn more):\n").Append(config.ImageOfYou.Trim()).Append("\n\n");
         }
+        if (config.Home.Trim().Length > 0)
+        {
+            sb.Append("Your home (where you live, unless the story shows you've moved): ").Append(config.Home.Trim()).Append("\n\n");
+        }
+        if (config.City.Trim().Length > 0)
+        {
+            sb.Append("The town you live in: ").Append(config.City.Trim()).Append(". Each message tells you the real date and time, and the real weather where you are when it's known.\n\n");
+        }
         sb.Append(ReactionGuidance).Append('\n');
         sb.Append(ThoughtMarkup.Guidance(config.Name)).Append('\n');
         sb.Append(ConversationBalance.Guidance).Append('\n');
@@ -238,11 +255,15 @@ public static class ContextInjector
         {
             sb.Append(soundboard.Trim()).Append('\n');
         }
+        if (styleExamples.Trim().Length > 0)
+        {
+            sb.Append(styleExamples.Trim()).Append('\n');
+        }
         sb.Append("Your appearance card is how you look and what you're wearing. Your permanent traits never change. Your clothes are yours to choose: when you change them, use the change_outfit tool with a short reason, so it goes into your wardrobe diary. Never describe yourself in a way that contradicts the card.\n");
-        string pinned = summary.CappedTo(config.Memory.SummaryTokenCap).Render();
+        string pinned = summary.CappedTo(memoryCap ?? config.Memory.SummaryTokenCap).Render();
         if (pinned.Length > 0)
         {
-            sb.Append("\nYour long-term memory of this relationship (pinned; facts, feelings, hooks):\n").Append(pinned).Append('\n');
+            sb.Append("\nYour long-term memory of this relationship (pinned; facts, feelings, hooks; the date is when you noted it):\n").Append(pinned).Append('\n');
         }
         return sb.ToString().TrimEnd();
     }

@@ -67,6 +67,9 @@ public class Turn
 	/// <summary>Your emoji reaction to her reply, if you gave one (she's told about it with your next message).</summary>
 	public string UserReaction { get; set; } = "";
 
+	/// <summary>Your rating of her reply: +1 👍, -1 👎, 0 none.</summary>
+	public int Rating { get; set; }
+
 	/// <summary>When her reply finished.</summary>
 	public DateTimeOffset? AnsweredAt { get; set; }
 
@@ -138,6 +141,9 @@ public class Turn
 	public string Status { get; set; } = "complete";
 
 	public DateTimeOffset Created { get; set; } = DateTimeOffset.Now;
+
+	/// <summary>When the reply finished (null for older chats and replies still being written; Created stands in).</summary>
+	public DateTimeOffset? RepliedAt { get; set; }
 
 	public List<string> Activity { get; set; } = new List<string>();
 

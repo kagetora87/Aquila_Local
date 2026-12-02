@@ -94,7 +94,7 @@ public sealed class MemoryLearner(Engine engine, MemoryStore store, PersonalityS
 					["schema"] = Schema
 				}
 			};
-			using HttpResponseMessage response = await engine.PostAsync("v1/chat/completions", payload, stream: false, ct);
+			using HttpResponseMessage response = await engine.PostChoreAsync(payload, stream: false, ct);
 			JsonNode? jsonNode = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
 			if (jsonNode?["usage"] is JsonObject jsonObject)
 			{

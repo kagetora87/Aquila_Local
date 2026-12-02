@@ -410,6 +410,7 @@ public partial class MainWindow
 		view.ShowTechnicalDetails = settings.ShowTechnicalDetails;
 		view.SetGenerating(generating);
 		view.SetMeta(brush, tooltip);
+		view.SetTime(generating ? null : (turn.RepliedAt ?? turn.Created));
 		view.Update(VoiceDelivery.Display(turn, settings.Voice.RevealTags), turn.Reasoning, turn.Activity, text, renderMarkdown: true, turn.Answer);
 		if (turn.Pictures.Count > 0)
 		{

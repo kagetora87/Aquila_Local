@@ -23,6 +23,15 @@
     <Resource Include="Sounds\*.wav" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Phone\web\index.html" LogicalName="phone/index.html" />
+    <EmbeddedResource Include="Phone\web\app.js" LogicalName="phone/app.js" />
+    <EmbeddedResource Include="Phone\web\app.css" LogicalName="phone/app.css" />
+    <EmbeddedResource Include="Phone\web\crest.png" LogicalName="phone/crest.png" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\companion\Aquila.Companion\Aquila.Companion.csproj" />
   </ItemGroup>
   <ItemGroup>
@@ -30,6 +39,7 @@
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.31.1" />
     <PackageReference Include="NAudio.Core" Version="2.2.1" />
     <PackageReference Include="NAudio.WinMM" Version="2.2.1" />
+    <PackageReference Include="QRCoder" Version="1.6.0" />
     <PackageReference Include="PdfPig" Version="0.1.16" />
     <PackageReference Include="PDFsharp-MigraDoc" Version="6.1.1" />
     <PackageReference Include="System.Speech" Version="8.0.0" />

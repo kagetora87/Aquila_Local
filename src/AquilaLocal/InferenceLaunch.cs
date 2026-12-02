@@ -1,6 +1,7 @@
 using System.IO;
 using System;
 using System.Globalization;
+using System.Linq;
 
 namespace AquilaLocal;
 
@@ -40,10 +41,17 @@ public sealed record InferenceLaunch(string Device, string Layers, string Cache,
 		}
 	}
 
-	public static InferenceLaunch Resolve(Settings settings, ModelInfo model)
+	public static InferenceLaunch Resolve(Settings settings, ModelInfo model, System.Collections.Generic.IReadOnlyList<AquilaLocal.Companion.Helpers.PoolMember>? pool = null)
 	{
 		InferenceProfile inferenceProfile = InferenceProfile.Resolve(settings.Inference, settings.Hardware);
 		string key = inferenceProfile.Key;
+		if (pool != null && pool.Count > 0 && settings.Hardware?.Gpu != null)
+		{
+			long projectorBytes = ((settings.ProjectorPath.Length > 0 && File.Exists(settings.ProjectorPath)) ? new FileInfo(settings.ProjectorPath).Length : 0);
+			InferenceLaunch pooled = PlanPooled(settings.Hardware.Gpu, pool, model, projectorBytes);
+			// Only Automatic sizes the context to the pooled memory; the other profiles keep their own context.
+			return key == "Auto" ? pooled : pooled with { AutoContext = 0 };
+		}
 		if (key == "Auto")
 		{
 			long projector = ((settings.ProjectorPath.Length > 0 && File.Exists(settings.ProjectorPath)) ? new FileInfo(settings.ProjectorPath).Length : 0);
@@ -96,6 +104,63 @@ public sealed record InferenceLaunch(string Device, string Layers, string Cache,
 			AutoContext = partial,
 			Summary = $"This model is bigger than {gpu.Name}'s memory, so part of it runs on the processor (slower). Conversations up to {Describe(partial)}."
 		};
+	}
+
+	/// <summary>
+	/// One model over several cards: the laptop's first, then each helper's card through its pool server (the engine
+	/// calls them RPC0, RPC1, …). The engine's own fitting places the layers by each card's free memory; the context
+	/// is sized here to what the cards hold together, with each helper keeping room for its own screen. Over Wi-Fi
+	/// every reply passes between the PCs for each word, so this is slower than the laptop alone.
+	/// </summary>
+	public static InferenceLaunch PlanPooled(InferenceGpu gpu, System.Collections.Generic.IReadOnlyList<AquilaLocal.Companion.Helpers.PoolMember> pool, ModelInfo model, long projectorBytes)
+	{
+		int ctx = PooledContext(gpu, pool, model, projectorBytes, "q8_0");
+		string devices = gpu.Device + string.Concat(System.Linq.Enumerable.Range(0, pool.Count).Select((int i) => ",RPC" + i.ToString(CultureInfo.InvariantCulture)));
+		string names = string.Join(" and ", pool.Select((AquilaLocal.Companion.Helpers.PoolMember m) => m.Name));
+		if (ctx == 0)
+		{
+			int partial = Math.Min(16384, Math.Clamp(model.NativeContext, 2048, 262144));
+			return new InferenceLaunch(devices, "auto", "q8_0", 0, UseMmap: false, FullOffload: false)
+			{
+				AutoContext = partial,
+				Summary = $"This model is bigger than {gpu.Name} and {names} hold together, so part of it runs on the processor (slow). Conversations up to {Describe(partial)}."
+			};
+		}
+		return new InferenceLaunch(devices, "auto", "q8_0", 0, UseMmap: false, FullOffload: false)
+		{
+			AutoContext = ctx,
+			Summary = $"Shared between {gpu.Name} and {names} (slower over Wi-Fi). Conversations up to {Describe(ctx)}."
+		};
+	}
+
+	/// <summary>
+	/// The largest context (a multiple of 4,096, 8,192 to the model's maximum) the pooled cards hold beside the model;
+	/// 0 when not even 8,192 fits. Each card keeps a working area, the laptop its usual safety margin, and each helper
+	/// room for its screen; a tenth of the rest is held back because layers can't be split exactly to the byte.
+	/// </summary>
+	public static int PooledContext(InferenceGpu gpu, System.Collections.Generic.IReadOnlyList<AquilaLocal.Companion.Helpers.PoolMember> pool, ModelInfo model, long projectorBytes, string cache)
+	{
+		int native = Math.Clamp(model.NativeContext, 2048, 262144);
+		double factor = CacheFactor(cache);
+		long laptop = Math.Min(gpu.FreeBytes > 0 ? gpu.FreeBytes : gpu.DedicatedBytes, gpu.DedicatedBytes);
+		long usable = laptop - Math.Max(3 * GiB / 2, gpu.DedicatedBytes / 16) - GiB - (projectorBytes > 0 ? GiB / 4 + projectorBytes : 0);
+		foreach (AquilaLocal.Companion.Helpers.PoolMember m in pool)
+		{
+			long free = m.FreeBytes > 0 ? Math.Min(m.FreeBytes, m.TotalBytes > 0 ? m.TotalBytes : m.FreeBytes) : m.TotalBytes;
+			usable += Math.Max(0, free - 5 * GiB / 4 - GiB / 2);
+		}
+		long kvBudget = (long)((usable - model.FileBytes - (long)(model.FixedKvBytes * factor)) * 0.9);
+		double kvPerToken = Math.Max(1024.0, model.KvBytesPerToken) * factor;
+		if (kvBudget < (long)(kvPerToken * Math.Min(8192, native)))
+		{
+			return 0;
+		}
+		if (native <= 8192)
+		{
+			return native;
+		}
+		int ctx = (int)Math.Clamp(kvBudget / kvPerToken, 8192.0, native);
+		return Math.Min(native, Math.Max(8192, ctx / 4096 * 4096));
 	}
 
 	/// <summary>Context cache size relative to f16 for each cache type (8.5 and 4.5 bits per value).</summary>

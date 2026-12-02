@@ -210,8 +210,12 @@ public sealed class PictureKit
     }
 }
 
-/// <summary>What a picture should be: the prompt for the image model, its size, references and seed.</summary>
-public sealed record PictureJob(string Prompt, int Width, int Height, IReadOnlyList<string> References, long Seed, string Output);
+/// <summary>
+/// What a picture should be: the prompt for the image model, its size, references and seed. For a brush edit
+/// (inpainting), Init is the picture being edited, Mask is black with white where it should change, and Strength
+/// (0.05 to 1) is how far the painted area may stray from what's there.
+/// </summary>
+public sealed record PictureJob(string Prompt, int Width, int Height, IReadOnlyList<string> References, long Seed, string Output, string? Init = null, string? Mask = null, double Strength = Inpaint.DefaultStrength);
 
 /// <summary>The image engine's command line for one picture (the settings measured on Takeru's laptop).</summary>
 public static class PictureCommand
@@ -249,7 +253,7 @@ public static class PictureCommand
         if (files.Model == PictureModels.Anime)
         {
             // WAI-Illustrious: one file with its own text encoders; the creator's settings (Euler a, CFG 5-7, clip skip 2).
-            return new List<string>
+            return WithInit(job, new List<string>
             {
                 "-m", files.Diffusion,
                 "--vae", files.Vae,
@@ -264,7 +268,7 @@ public static class PictureCommand
                 "--steps", "28",
                 "--offload-to-cpu",
                 "-o", job.Output,
-            };
+            });
         }
         var a = new List<string>
         {
@@ -298,6 +302,33 @@ public static class PictureCommand
             a.Add("--llm_vision");
             a.Add(files.Vision);
         }
+        return WithInit(job, a);
+    }
+
+    /// <summary>A brush edit: start from the picture (-i), redraw only the white of the mask, as strongly as asked.</summary>
+    private static List<string> WithInit(PictureJob job, List<string> a)
+    {
+        if (string.IsNullOrEmpty(job.Init))
+        {
+            if (!string.IsNullOrEmpty(job.Mask))
+            {
+                throw new PersonaConfigException("A painted area needs the picture it belongs to.");
+            }
+            return a;
+        }
+        if (double.IsNaN(job.Strength) || job.Strength < Inpaint.MinStrength || job.Strength > 1.0)
+        {
+            throw new PersonaConfigException($"The strength must be between {Inpaint.MinStrength.ToString(CultureInfo.InvariantCulture)} and 1.");
+        }
+        a.Add("-i");
+        a.Add(job.Init);
+        if (!string.IsNullOrEmpty(job.Mask))
+        {
+            a.Add("--mask");
+            a.Add(job.Mask);
+        }
+        a.Add("--strength");
+        a.Add(job.Strength.ToString("0.00", CultureInfo.InvariantCulture));
         return a;
     }
 

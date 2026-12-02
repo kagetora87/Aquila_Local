@@ -239,6 +239,11 @@ public partial class MainWindow
 		catch (PersonaConfigException)
 		{
 		}
+		string reading = ReadingLine(SelfConstruct.Id);
+		if (reading.Length > 0)
+		{
+			note += "\n" + reading;
+		}
 		return note;
 	}
 

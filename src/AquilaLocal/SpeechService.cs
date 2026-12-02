@@ -31,6 +31,13 @@ public sealed class SpeechService : IAsyncDisposable
 
 	public int? ProcessId => worker.ProcessId;
 
+	/// <summary>See <see cref="SpeechProcess.Remote"/>.</summary>
+	public Func<string, VoiceOptions, string, VoiceReference?, CancellationToken, Task<byte[]?>>? Remote
+	{
+		get => worker.Remote;
+		set => worker.Remote = value;
+	}
+
 	public VoiceLibrary Voices { get; }
 
 	public string LastStatus { get; private set; } = "Voice ready · select a voice to enable spoken replies";

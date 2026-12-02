@@ -89,8 +89,8 @@ public partial class MainWindow
 	{
 		List<PersonaEntry> all = (companion?.Registry?.Load()?.Personas ?? new List<PersonaEntry>()).Where((PersonaEntry p) => p != null && companion!.IsSetUp(p.Id)).ToList();
 		List<string> chosen = settings?.Living?.PersonaIds ?? new List<string>();
-		// Companions in a paused reality are frozen in time.
-		all = all.Where((PersonaEntry p) => IsLive(p.Id)).ToList();
+		// Companions in a paused reality are frozen in time, unless you let that reality keep living.
+		all = all.Where((PersonaEntry p) => IsAlive(p.Id)).ToList();
 		return chosen.Count == 0 ? all : all.Where((PersonaEntry p) => chosen.Contains(p.Id)).ToList();
 	}
 
@@ -136,8 +136,17 @@ public partial class MainWindow
 			lastActivity = DateTimeOffset.Now;
 		}
 		bool awayNow = DateTimeOffset.Now - lastActivity >= TimeSpan.FromMinutes(settings.Living.Policy().IdleMinutes);
+		// Anyone with no relationship to you written down gets one from their own memories (a quick side question).
+		try
+		{
+			using CancellationTokenSource tiesCts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+			await FillMissingUserTiesAsync(tiesCts.Token);
+		}
+		catch (OperationCanceledException)
+		{
+		}
 		// While your construct is still becoming you, it goes first and the companions wait.
-		if (await MaybeBuildSelfAsync(DateTimeOffset.Now, awayNow) || await MaybeSelfJournalAsync(DateTimeOffset.Now, awayNow))
+		if (await MaybeBuildSelfAsync(DateTimeOffset.Now, awayNow) || await MaybeSelfJournalAsync(DateTimeOffset.Now, awayNow) || await MaybeSelfReadAsync(DateTimeOffset.Now, awayNow))
 		{
 			return;
 		}
@@ -180,7 +189,7 @@ public partial class MainWindow
 				return;
 			}
 			// By day, companions who know each other call, text and meet up while you're away.
-			if (away && !night && !LivingBusy && engine.Ready && await MaybeMeetupAsync(personas, now))
+			if (away && !night && !LivingBusy && engine.Ready && await MaybeMeetupAsync(personas.Where((PersonaEntry p) => !StillWithYou(p.Id, now)).ToList(), now))
 			{
 				return;
 			}
@@ -223,8 +232,33 @@ public partial class MainWindow
 				SetLivingStatus(next.Name + ": " + (away ? why : why.Replace("waiting until you've been away " + policy.IdleMinutes + " minutes", "waiting for a pause in your chat")) + ".");
 				return;
 			}
-			// Now and then, by day, her free time goes to a project of her own instead of a passing thought.
-			if (!night && await MaybeWorkOnProjectAsync(next.Id, next.Name, away, now))
+			// Feeling nostalgic: she now and then looks back through an album she's in, reacts and comments.
+			if (await MaybeAlbumAsync(next.Id, next.Name, away, night, now))
+			{
+				return;
+			}
+			// Something new on the feed, or someone answered her there: she scrolls it, reacts and comments.
+			if (await MaybeFeedAsync(next.Id, next.Name, away, night, now))
+			{
+				return;
+			}
+			// A picture from your chat together: now and then she decides whether to post it.
+			if (await MaybeChatPostAsync(next.Id, next.Name, away, night, now))
+			{
+				return;
+			}
+			// Something you left her in the Playground: by day she now and then sits down and reads some of it.
+			if (await MaybeReadAsync(next.Id, next.Name, away, night, now))
+			{
+				return;
+			}
+			// Her own day: by day she often goes and does something she wants; at night she now and then wakes and gets up.
+			if ((!night || Random.Shared.NextDouble() < NightOutingShare) && await MaybeOutingAsync(next.Id, next.Name, away, night, now))
+			{
+				return;
+			}
+			// Without her own days, her free time now and then goes to a project of her own instead of a passing thought.
+			if (!night && !settings.Living.OwnDays && await MaybeWorkOnProjectAsync(next.Id, next.Name, away, now))
 			{
 				return;
 			}
@@ -320,6 +354,26 @@ public partial class MainWindow
 		return all.OrderByDescending((JournalEntry e) => e.At).Take(10).Select((JournalEntry e) => e.Text).ToList();
 	}
 
+	/// <summary>Words everyone's dreams and thoughts of the last day and a half keep coming back to.</summary>
+	private List<string> WornWordsOfAll(DateTimeOffset now)
+	{
+		List<string> texts = new List<string>();
+		List<string> names = new List<string> { UserNameForCompanions() };
+		foreach (PersonaEntry p in companion.Registry.Load().Companions)
+		{
+			names.Add(p.Name);
+			try
+			{
+				texts.AddRange(Journal.Read(p.Id).Where((JournalEntry e) => now - e.At < TimeSpan.FromHours(36)).Select((JournalEntry e) => e.Text));
+			}
+			catch (Exception ex) when (ex is IOException || ex is PersonaConfigException || ex is UnauthorizedAccessException)
+			{
+			}
+		}
+		// Only once there's enough to tell a habit from chance.
+		return texts.Count < 8 ? new List<string>() : DreamThemes.WornWords(texts, names, Math.Max(3, texts.Count / 6));
+	}
+
 	/// <summary>When telling you about a dream failed, the next try waits a while.</summary>
 	private readonly Dictionary<string, DateTimeOffset> shareRetryAfter = new Dictionary<string, DateTimeOffset>();
 
@@ -330,6 +384,11 @@ public partial class MainWindow
 	/// <summary>Why she can't message you now (the same rules as any message she sends first), or null.</summary>
 	private string? WhyNotTell(string personaId, DateTimeOffset now, LivingPolicy policy)
 	{
+		if (!IsLive(personaId))
+		{
+			// Her reality is living on while you're in another one: what she'd tell you waits until you're back there.
+			return "her reality isn't the one you're in";
+		}
 		bool waiting = LatestChatWith(personaId)?.Turns.LastOrDefault()?.Unprompted == true;
 		List<DateTimeOffset> earlier = Journal.Read(personaId).Where((JournalEntry e) => e.MessagedYou).Select((JournalEntry e) => e.At).ToList();
 		return LivingSchedule.WhyNoMessage(now, now.LocalDateTime.Hour, 1.0, earlier, waiting, policy, GenderOf(personaId));
@@ -451,14 +510,16 @@ public partial class MainWindow
 				config.Gender,
 				config.ImageOfYou.Trim().Length > 0 ? config.ImageOfYou : companion.LoadAboutYou().Appearance,
 				asleep ? DreamThemes.Pick(Random.Shared, top, config.Drives.FirstOrDefault((DriveSpec d) => d.Name == top)?.Description ?? "") : "",
-				asleep ? RecentDreamsOfAll(now) : null);
+				asleep ? RecentDreamsOfAll(now) : null,
+				WornWordsOfAll(now));
 
 			// Her own sleeping mind picks what the dream grows from; now and then it's just an odd dream from the list.
 			DreamSeed? seed = null;
 			if (asleep && Random.Shared.NextDouble() >= DreamSeeds.OddDreamShare)
 			{
 				SetLivingStatus(name + " is drifting off…");
-				seed = DreamSeeds.Parse(await AskInnerLifeAsync(DreamSeeds.Prompt(name, config.Gender), InnerLifePrompt.WriterUser(input with { DreamTheme = "" }), ct));
+				string kind = Genders.Words(DreamSeeds.KindLine(Random.Shared, history.Where((JournalEntry e) => e.Kind == ThoughtKinds.Dream).Select((JournalEntry e) => e.Text)), config.Gender);
+				seed = DreamSeeds.Parse(await AskInnerLifeAsync(DreamSeeds.Prompt(name, config.Gender), InnerLifePrompt.WriterUser(input with { DreamTheme = "" }) + kind, ct));
 				if (seed != null)
 				{
 					input = input with { DreamTheme = DreamSeeds.Line(Random.Shared, seed) };
@@ -537,7 +598,7 @@ public partial class MainWindow
 				}
 			}
 
-			if (settings.Living.MessageFirst)
+			if (settings.Living.MessageFirst && IsLive(personaId))
 			{
 				ChatSession? chat = chats.Where((ChatSession c) => c.PersonaId == personaId && !c.IsCall && c.Turns.Count > 0).OrderByDescending((ChatSession c) => c.Updated).FirstOrDefault();
 				bool waiting = chat?.Turns.LastOrDefault()?.Unprompted == true;
@@ -652,8 +713,19 @@ public partial class MainWindow
 	}
 
 	/// <summary>One JSON answer from the chat model's second slot (the conversation's cache on slot 0 is untouched).</summary>
-	private async Task<string> AskInnerLifeAsync(string system, string user, CancellationToken ct, int maxTokens = 700, double temperature = 0.95)
+	private async Task<string> AskInnerLifeAsync(string system, string user, CancellationToken ct, int maxTokens = 700, double temperature = 0.95, IReadOnlyList<string>? images = null)
 	{
+		// Pictures (data URLs) go with the text for a model that can see.
+		JsonNode content = user;
+		if (images is { Count: > 0 })
+		{
+			JsonArray parts = new JsonArray { new JsonObject { ["type"] = "text", ["text"] = user } };
+			foreach (string url in images)
+			{
+				parts.Add(new JsonObject { ["type"] = "image_url", ["image_url"] = new JsonObject { ["url"] = url } });
+			}
+			content = parts;
+		}
 		JsonObject payload = new JsonObject
 		{
 			["model"] = engine.Alias,
@@ -661,7 +733,7 @@ public partial class MainWindow
 			["messages"] = new JsonArray
 			{
 				new JsonObject { ["role"] = "system", ["content"] = system },
-				new JsonObject { ["role"] = "user", ["content"] = user }
+				new JsonObject { ["role"] = "user", ["content"] = content }
 			},
 			["stream"] = false,
 			["temperature"] = temperature,
@@ -743,7 +815,10 @@ public partial class MainWindow
 			messages.Add(new JsonObject { ["role"] = "assistant", ["content"] = t.Answer });
 		}
 		string moodLine = MoodMarkup.TurnLine(companion.Moods.Current(personaId), now, companion.Moods.Streak(personaId));
-		messages.Add(new JsonObject { ["role"] = "user", ["content"] = context.InnerState + "\n" + moodLine + "\n\n" + (cue ?? InnerLifePrompt.ReachOutCue(thought, now, sinceTheyWrote)) });
+		// If her latest scene was somewhere else (a guest in another companion's chat), she carries on from there.
+		string later = LaterSceneNote(personaId, name, chat);
+		string commitments = CommitmentsLine(personaId);
+		messages.Add(new JsonObject { ["role"] = "user", ["content"] = context.InnerState + "\n" + moodLine + (later.Length > 0 ? "\n" + later : "") + (commitments.Length > 0 ? "\n" + commitments : "") + "\n\n" + (cue ?? InnerLifePrompt.ReachOutCue(thought, now, sinceTheyWrote)) });
 		JsonObject payload = new JsonObject
 		{
 			["model"] = engine.Alias,
@@ -764,7 +839,7 @@ public partial class MainWindow
 
 		if (chat == null)
 		{
-			chat = new ChatSession { PersonaId = personaId, PersonaName = name, Title = "Chat with " + name, Location = LastLocation(personaId) };
+			chat = new ChatSession { PersonaId = personaId, PersonaName = name, Title = "Chat with " + name, Location = LastLocation(personaId), Town = LastTown(personaId) };
 			chats.Insert(0, chat);
 		}
 		Turn turn = new Turn

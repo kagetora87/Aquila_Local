@@ -109,11 +109,50 @@ public sealed class Engine : IDisposable
 
 	private const string ParkedSlotFile = "parked-conversation.bin";
 
+	/// <summary>The chat's working memory, saved when Aquila closes and loaded back on the next start.</summary>
+	private const string ResumeSlotFile = "resume-conversation.bin";
+
+	private const string ResumeInfoFile = "resume-conversation.json";
+
 	private readonly object logLock = new object();
 
 	private readonly Queue<string> tail = new Queue<string>();
 
 	private string alias = "";
+
+	/// <summary>
+	/// Sends a background chore (memory notes, summaries, picture descriptions) to a helper PC's own model. Returns
+	/// null when no helper can take it; the chore then runs here on the second slot as before.
+	/// </summary>
+	public Func<JsonObject, bool, CancellationToken, Task<HttpResponseMessage?>>? ChoreRoute { get; set; }
+
+	/// <summary>
+	/// Asks the helper PCs to lend their cards for a pooled model; null or an empty list means the laptop alone.
+	/// Only asked when the model is (re)loaded, never between replies.
+	/// </summary>
+	public Func<CancellationToken, Task<IReadOnlyList<AquilaLocal.Companion.Helpers.PoolMember>>>? PoolProvider { get; set; }
+
+	/// <summary>Whether a pooled model should be used (Settings › Other PCs). The model reloads when this changes.</summary>
+	public Func<bool>? WantPool { get; set; }
+
+	/// <summary>The helpers the running model is spread over (empty when it runs on the laptop alone).</summary>
+	public IReadOnlyList<AquilaLocal.Companion.Helpers.PoolMember> PooledWith { get; private set; } = Array.Empty<AquilaLocal.Companion.Helpers.PoolMember>();
+
+	/// <summary>The helpers a pooled load is being spread over right now (their cards must stay lent while it loads).</summary>
+	public IReadOnlyList<AquilaLocal.Companion.Helpers.PoolMember> PoolLoading { get; private set; } = Array.Empty<AquilaLocal.Companion.Helpers.PoolMember>();
+
+	/// <summary>The model file that's loaded (the sharper copy while shared, else the usual one).</summary>
+	public string LoadedModelPath { get; private set; } = "";
+
+	/// <summary>The sharper copy for the shared mode, when one was downloaded and is still there.</summary>
+	public static string? SharpModel(Settings settings)
+	{
+		string path = settings.Helpers?.PoolModelPath ?? "";
+		return path.Length > 0 && File.Exists(path) ? path : null;
+	}
+
+	/// <summary>The pooled load failed or no helper answered; set until the next deliberate reload.</summary>
+	private bool poolDeclined;
 
 	public bool Ready
 	{
@@ -215,8 +254,85 @@ public sealed class Engine : IDisposable
 
 	public async Task StartAsync(Settings settings, CancellationToken token)
 	{
+		bool want = WantPool?.Invoke() == true && PoolProvider != null && UseCuda;
+		if (!want)
+		{
+			poolDeclined = false;
+			await StartCoreAsync(settings, Array.Empty<AquilaLocal.Companion.Helpers.PoolMember>(), token);
+			return;
+		}
+		IReadOnlyList<AquilaLocal.Companion.Helpers.PoolMember> members;
+		if (Ready && (PooledWith.Count > 0 || poolDeclined))
+		{
+			// Already running (pooled, or alone because pooling didn't work out): don't ask the network between replies.
+			members = PooledWith;
+		}
+		else
+		{
+			this.Status?.Invoke("Asking your other PCs to lend their graphics cards…");
+			try
+			{
+				members = await PoolProvider!(token) ?? Array.Empty<AquilaLocal.Companion.Helpers.PoolMember>();
+			}
+			catch (Exception ex) when (ex is IOException || ex is HttpRequestException || ex is AquilaLocal.Companion.Helpers.HelperException)
+			{
+				members = Array.Empty<AquilaLocal.Companion.Helpers.PoolMember>();
+			}
+			if (members.Count == 0)
+			{
+				poolDeclined = true;
+				this.Status?.Invoke("None of your other PCs answered, so the model runs on this laptop alone.");
+			}
+		}
+		if (members.Count == 0)
+		{
+			await StartCoreAsync(settings, members, token);
+			return;
+		}
+		try
+		{
+			// A pooled load takes minutes; until it's done the helpers must keep lending their cards.
+			PoolLoading = members;
+			await StartCoreAsync(settings, members, token);
+			poolDeclined = false;
+		}
+		catch (Exception ex) when (!token.IsCancellationRequested && (ex is IOException || ex is TimeoutException || ex is ArgumentException))
+		{
+			// The pooled load failed (a PC went away, too little memory, Wi-Fi trouble): load on the laptop alone.
+			Log("[aquila] pooled load failed, loading on this laptop alone: " + ex.Message);
+			this.Status?.Invoke("Sharing the model with your other PCs didn't work (" + ex.Message.Truncate(160) + "). Loading it on this laptop alone…");
+			poolDeclined = true;
+			PoolLoading = Array.Empty<AquilaLocal.Companion.Helpers.PoolMember>();
+			await StartCoreAsync(settings, Array.Empty<AquilaLocal.Companion.Helpers.PoolMember>(), token);
+		}
+		finally
+		{
+			PoolLoading = Array.Empty<AquilaLocal.Companion.Helpers.PoolMember>();
+		}
+	}
+
+	/// <summary>Reload next time with a fresh look at the helper PCs (Other PCs › Reload).</summary>
+	public void ForgetPoolDecision()
+	{
+		poolDeclined = false;
+	}
+
+	private async Task StartCoreAsync(Settings settings, IReadOnlyList<AquilaLocal.Companion.Helpers.PoolMember> pool, CancellationToken token)
+	{
 		settings.Validate();
-		ModelInfo modelInfo = ModelInfo.Read(settings.ModelPath);
+		string modelPath = settings.ModelPath;
+		string projectorPath = settings.ProjectorPath;
+		if (pool.Count > 0 && SharpModel(settings) is string sharp)
+		{
+			// Shared across the PCs: the sharper copy of the model (same model, more detail kept). Its picture
+			// reader is the usual one's when both are the same kind of model.
+			if (projectorPath.Length > 0 && !ModelInfo.Read(sharp).Architecture.Equals(ModelInfo.Read(modelPath).Architecture, StringComparison.OrdinalIgnoreCase))
+			{
+				projectorPath = "";
+			}
+			modelPath = sharp;
+		}
+		ModelInfo modelInfo = ModelInfo.Read(modelPath);
 		if (settings.Hardware?.Gpu == null && File.Exists(Executable))
 		{
 			// Startup detection can miss a graphics card that was asleep or switching modes. Try again
@@ -228,24 +344,25 @@ public sealed class Engine : IDisposable
 				settings.Hardware = again;
 			}
 		}
-		InferenceLaunch inferenceLaunch = InferenceLaunch.Resolve(settings, modelInfo);
+		InferenceLaunch inferenceLaunch = InferenceLaunch.Resolve(settings, modelInfo, pool);
 		if (inferenceLaunch.AutoContext > 0)
 		{
 			settings.Context = inferenceLaunch.AutoContext;
 			settings.MaxTokens = Math.Min(settings.MaxTokens, settings.Context / 2);
 		}
 		int threads = ((settings.CpuThreads > 0) ? settings.CpuThreads : inferenceLaunch.AutoThreads);
-		string next = $"{settings.ModelPath}|{settings.ProjectorPath}|{settings.Context}|{inferenceLaunch}|{threads}|{settings.EffectiveThinkingBudget}";
+		string rpc = string.Join(",", pool.Select((AquilaLocal.Companion.Helpers.PoolMember m) => m.Endpoint));
+		string next = $"{modelPath}|{projectorPath}|{settings.Context}|{inferenceLaunch}|{threads}|{settings.EffectiveThinkingBudget}|{rpc}";
 		if (Ready && next == fingerprint)
 		{
 			return;
 		}
 		Stop();
-		if (!File.Exists(settings.ModelPath))
+		if (!File.Exists(modelPath))
 		{
 			throw new FileNotFoundException("Choose an existing GGUF model in the Model panel.");
 		}
-		if (Path.GetFileName(settings.ModelPath).Contains("mmproj", StringComparison.OrdinalIgnoreCase))
+		if (Path.GetFileName(modelPath).Contains("mmproj", StringComparison.OrdinalIgnoreCase))
 		{
 			throw new ArgumentException("Choose the language model as Model, and its mmproj file as Vision projector.");
 		}
@@ -257,11 +374,11 @@ public sealed class Engine : IDisposable
 		{
 			throw new ArgumentException("The context exceeds the selected inference profile's limit.");
 		}
-		if (settings.ProjectorPath.Length > 0 && !File.Exists(settings.ProjectorPath))
+		if (projectorPath.Length > 0 && !File.Exists(projectorPath))
 		{
 			throw new FileNotFoundException("The selected vision projector is missing. Choose its matching mmproj file or clear it.");
 		}
-		using (FileStream fileStream = File.OpenRead(settings.ModelPath))
+		using (FileStream fileStream = File.OpenRead(modelPath))
 		{
 			byte[] array = new byte[4];
 			if (fileStream.Read(array) != 4 || Encoding.ASCII.GetString(array) != "GGUF")
@@ -274,7 +391,7 @@ public sealed class Engine : IDisposable
 		{
 			// Only a CPU load needs the whole model in system RAM. With GPU offload most of it goes to
 			// video memory, so just make sure Windows has some breathing room.
-			ulong num = (ulong)((inferenceLaunch.CpuOnly || !inferenceLaunch.FullOffload) ? (new FileInfo(settings.ModelPath).Length + ((settings.ProjectorPath.Length > 0) ? new FileInfo(settings.ProjectorPath).Length : 0) + 805306368) : 1610612736);
+			ulong num = (ulong)((inferenceLaunch.CpuOnly || !inferenceLaunch.FullOffload) ? (new FileInfo(modelPath).Length + ((projectorPath.Length > 0) ? new FileInfo(projectorPath).Length : 0) + 805306368) : 1610612736);
 			if (!inferenceLaunch.CpuOnly && !inferenceLaunch.FullOffload)
 			{
 				num /= 2uL;
@@ -319,7 +436,7 @@ public sealed class Engine : IDisposable
 		Arg(new string[]
 		{
 			"--model",
-			settings.ModelPath,
+			modelPath,
 			"--alias",
 			alias,
 			"--host",
@@ -342,7 +459,7 @@ public sealed class Engine : IDisposable
 			// With a vision projector, 1024: Gemma 4 reads an image in one micro-batch, so llama.cpp caps
 			// image tokens at this size, and 512 would halve the 1024 that --image-max-tokens asks for
 			// (measured on the laptop: +0.4 GB, chat speed unchanged).
-			(settings.ProjectorPath.Length > 0 && inferenceLaunch.Batch >= 1024 ? 1024 : inferenceLaunch.MicroBatch).ToString(),
+			(projectorPath.Length > 0 && inferenceLaunch.Batch >= 1024 ? 1024 : inferenceLaunch.MicroBatch).ToString(),
 			"--no-webui",
 			// Lets the conversation's working memory be saved to disk and loaded back when the engine is
 			// paused for the best-quality picture model, so the chat isn't re-read afterwards.
@@ -372,16 +489,25 @@ public sealed class Engine : IDisposable
 			"--reasoning-budget",
 			settings.EffectiveThinkingBudget.ToString()
 		});
-		if (settings.ProjectorPath.Length > 0)
+		if (projectorPath.Length > 0)
 		{
-			Arg(new string[4] { "--mmproj", settings.ProjectorPath, "--image-max-tokens", "1024" });
+			Arg(new string[4] { "--mmproj", projectorPath, "--image-max-tokens", "1024" });
+			if (pool.Count > 0 && settings.Hardware?.Gpu != null)
+			{
+				// The picture reader stays on the laptop's card, not on a helper over Wi-Fi.
+				Arg(new string[2] { "--mmproj-device", settings.Hardware.Gpu.Device });
+			}
+		}
+		if (pool.Count > 0)
+		{
+			Arg(new string[2] { "--rpc", rpc });
 		}
 		inferenceLaunch.AddArguments(Arg);
 		ClearInheritedArgs(start);
 		// Record exactly how the engine was started (the API key is passed via the environment, not here).
 		Log("[aquila] launch: " + executable + " " + string.Join(" ", start.ArgumentList.Select((string a) => a.Contains(' ') ? ("\"" + a + "\"") : a)));
 		start.Environment["LLAMA_API_KEY"] = text;
-		this.Status?.Invoke("Loading model into memory…");
+		this.Status?.Invoke(pool.Count > 0 ? "Loading the model across your PCs (the first time, its pieces travel over Wi-Fi and this can take several minutes)…" : "Loading model into memory…");
 		try
 		{
 			job = CreateJobObject(IntPtr.Zero, null);
@@ -434,7 +560,9 @@ public sealed class Engine : IDisposable
 			};
 			http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", text);
 			Stopwatch watch = Stopwatch.StartNew();
-			while (watch.Elapsed < TimeSpan.FromMinutes(5.0))
+			// Pooled: the first load sends gigabytes over Wi-Fi to the helpers (they keep a copy afterwards).
+			TimeSpan loadLimit = TimeSpan.FromMinutes(pool.Count > 0 ? 40.0 : 5.0);
+			while (watch.Elapsed < loadLimit)
 			{
 				token.ThrowIfCancellationRequested();
 				if (process.HasExited)
@@ -453,7 +581,10 @@ public sealed class Engine : IDisposable
 						{
 							await ReadServerPropertiesAsync(http, token);
 							fingerprint = next;
-							this.Status?.Invoke("Model ready");
+							PooledWith = pool;
+							LoadedModelPath = modelPath;
+							await RestoreFromLastTimeAsync(next, token);
+							this.Status?.Invoke(pool.Count > 0 ? "Model ready, shared with " + string.Join(" and ", pool.Select((AquilaLocal.Companion.Helpers.PoolMember m) => m.Name)) : "Model ready");
 							return;
 						}
 					}
@@ -466,7 +597,7 @@ public sealed class Engine : IDisposable
 				}
 				await Task.Delay(350, token);
 			}
-			throw new TimeoutException("Model loading took longer than five minutes. Try CPU mode or a smaller context window.");
+			throw new TimeoutException(pool.Count > 0 ? "Loading the model across your PCs took longer than 40 minutes." : "Model loading took longer than five minutes. Try CPU mode or a smaller context window.");
 		}
 		catch
 		{
@@ -589,6 +720,32 @@ public sealed class Engine : IDisposable
 		return response;
 	}
 
+	/// <summary>
+	/// A background chore: on a helper PC's model when one can take it, otherwise here on the second slot. Use it only
+	/// for work where a smaller model's wording is fine (notes, summaries, picture descriptions), never for a
+	/// companion's own voice.
+	/// </summary>
+	public async Task<HttpResponseMessage> PostChoreAsync(JsonObject payload, bool stream, CancellationToken token)
+	{
+		if (ChoreRoute != null)
+		{
+			HttpResponseMessage? routed = null;
+			try
+			{
+				routed = await ChoreRoute(payload, stream, token);
+			}
+			catch (Exception ex) when (!token.IsCancellationRequested && (ex is IOException || ex is HttpRequestException || ex is AquilaLocal.Companion.Helpers.HelperException))
+			{
+				routed = null;
+			}
+			if (routed != null)
+			{
+				return routed;
+			}
+		}
+		return await PostAsync("v1/chat/completions", payload, stream, token);
+	}
+
 	public async Task<int> CountPromptAsync(JsonArray messages, JsonArray? tools, bool thinking, CancellationToken token)
 	{
 		JsonObject jsonObject = new JsonObject
@@ -634,6 +791,70 @@ public sealed class Engine : IDisposable
 		return saved;
 	}
 
+	/// <summary>
+	/// When Aquila closes: saves the conversation's working memory so the next start doesn't re-read the whole chat
+	/// before the first reply. Kept only for the same model and settings; anything else and it's simply not used.
+	/// </summary>
+	public async Task SaveForNextStartAsync(CancellationToken token)
+	{
+		if (!Ready)
+		{
+			return;
+		}
+		string file = Path.Combine(slotFolder, ResumeSlotFile);
+		string info = Path.Combine(slotFolder, ResumeInfoFile);
+		try
+		{
+			Directory.CreateDirectory(slotFolder);
+			File.Delete(info);
+			File.Delete(file);
+			using HttpResponseMessage response = await PostAsync("slots/0?action=save", new JsonObject { ["filename"] = ResumeSlotFile }, stream: false, token);
+			if (response.IsSuccessStatusCode && File.Exists(file))
+			{
+				File.WriteAllText(info, new JsonObject { ["fingerprint"] = fingerprint, ["saved"] = DateTimeOffset.Now.ToString("o") }.ToJsonString());
+			}
+		}
+		catch (Exception ex) when (ex is IOException || ex is HttpRequestException || ex is UnauthorizedAccessException || ex is OperationCanceledException)
+		{
+			Log("[aquila] couldn't save the chat for next start: " + ex.Message);
+		}
+	}
+
+	private async Task RestoreFromLastTimeAsync(string next, CancellationToken token)
+	{
+		string file = Path.Combine(slotFolder, ResumeSlotFile);
+		string info = Path.Combine(slotFolder, ResumeInfoFile);
+		try
+		{
+			if (!File.Exists(file) || !File.Exists(info))
+			{
+				return;
+			}
+			string? saved = JsonNode.Parse(File.ReadAllText(info))?["fingerprint"]?.GetValue<string>();
+			if (saved != next)
+			{
+				return;
+			}
+			this.Status?.Invoke("Picking up the chat where you left off…");
+			using HttpResponseMessage response = await PostAsync("slots/0?action=restore", new JsonObject { ["filename"] = ResumeSlotFile }, stream: false, token);
+		}
+		catch (Exception ex) when (ex is IOException || ex is HttpRequestException || ex is UnauthorizedAccessException || ex is System.Text.Json.JsonException || ex is InvalidOperationException)
+		{
+			Log("[aquila] couldn't restore the chat from last time (it will be re-read): " + ex.Message);
+		}
+		finally
+		{
+			try
+			{
+				File.Delete(info);
+				File.Delete(file);
+			}
+			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+			{
+			}
+		}
+	}
+
 	/// <summary>Loads the model again after a pause and restores the conversation's working memory if it was saved.</summary>
 	public async Task ResumeAsync(Settings settings, bool restore, CancellationToken token)
 	{
@@ -666,6 +887,8 @@ public sealed class Engine : IDisposable
 	public void Stop()
 	{
 		fingerprint = "";
+		PooledWith = Array.Empty<AquilaLocal.Companion.Helpers.PoolMember>();
+		LoadedModelPath = "";
 		SlotContext = null;
 		SupportsDry = false;
 		http?.Dispose();

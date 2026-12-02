@@ -481,6 +481,7 @@ public partial class MainWindow
 		pendingAttachments.Clear();
 		RenderAttachmentChips();
 		MessageView mine = new MessageView("You", animate: true);
+		mine.SetTime(turn.Created);
 		mine.Update(Attachments.VisibleText(turn), "", null, "", renderMarkdown: false);
 		Messages.Children.Add(mine);
 		userViews[turn.Id] = mine;
@@ -583,10 +584,15 @@ public partial class MainWindow
 		}
 		SetAvatarState("thinking", turn.Id);
 		ShowReply(live, turn, generating: true);
-		Messages.Children.Add(live);
-		replyViews[turn.Id] = live;
+		if (current == session)
+		{
+			Messages.Children.Add(live);
+			replyViews[turn.Id] = live;
+		}
 		activeTurn = turn;
 		followBottom = true;
+		// Like her own replies: you can look at your other chats while a guest is talking.
+		liveSession = session;
 		SetBusy(value: true);
 		RefreshGuests();
 		operation = new CancellationTokenSource();
@@ -742,6 +748,7 @@ public partial class MainWindow
 			}
 			turn.Answer = reply;
 			turn.Status = "complete";
+			turn.RepliedAt = DateTimeOffset.Now;
 			turn.AnsweredAt = DateTimeOffset.Now;
 			if (current == session && IsActive)
 			{
@@ -809,6 +816,7 @@ public partial class MainWindow
 			}
 			activeTurn = null;
 			live = null;
+			liveSession = null;
 			operation?.Dispose();
 			operation = null;
 			SetBusy(value: false);

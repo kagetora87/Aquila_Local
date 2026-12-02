@@ -82,6 +82,10 @@ public sealed class LivingWindow : AquilaWindow
 		body.Children.Add(meet);
 		body.Children.Add(Ui.Text("Only companions with a relationship (set on their card, or from a group chat) get in touch, by day, when it suits who they are and where they are. Their talks are kept by day under \"Talks with others\" on their card. If they go out together, each lets you know in your chat.", "Type.Small"));
 
+		CheckBox ownDays = new CheckBox { Content = "Let them live their own days", IsChecked = o.OwnDays, Margin = new Thickness(0, 16, 0, 0) };
+		body.Children.Add(ownDays);
+		body.Children.Add(Ui.Text("A few times a day each companion goes after something they want (from their drives, personality, interests and what's come up in your talks), and it really happens: how it goes is decided by chance, so some days go badly. They meet people, pick up new interests and drop old ones, and remember it all as something they did. Whatever they make along the way (writing, research, a theory, songs) builds up piece by piece, and they may share it with you. Now and then one wakes in the night and gets up. See it on their card under their life, where you can undo any change.", "Type.Small"));
+
 		CheckBox web = new CheckBox { Content = "Let them look things up on the internet for their own curiosity", IsChecked = o.WebLookups, Margin = new Thickness(0, 16, 0, 0) };
 		body.Children.Add(web);
 		body.Children.Add(Ui.Text("Uses your Brave Search key if one is saved in Internet settings, otherwise Wikipedia. They never search for names or anything private, and every search and page they read is listed in their journal. This switch is separate from the chat's Internet setting.", "Type.Small"));
@@ -177,6 +181,7 @@ public sealed class LivingWindow : AquilaWindow
 			o.IdleMinutes = Idles[Math.Max(0, idle.SelectedIndex)];
 			o.WebLookups = web.IsChecked == true;
 			o.Meetups = meet.IsChecked == true;
+			o.OwnDays = ownDays.IsChecked == true;
 			o.MessageFirst = first.IsChecked == true;
 			o.MaxMessagesPerDay = PerDay[Math.Max(0, perDay.SelectedIndex)];
 			o.QuietHours = quiet.IsChecked == true;

@@ -214,6 +214,7 @@ public sealed class SpriteAvatarView : Grid
 		daydreamVideo.Source = null;
 		if (clip.Length > 0)
 		{
+			FreezeWatch.Note("Daydream video");
 			daydreamVideo.Source = new Uri(clip, UriKind.Absolute);
 			daydreamVideo.Visibility = Visibility.Visible;
 			daydream.Visibility = Visibility.Collapsed;
@@ -369,6 +370,7 @@ public sealed class SpriteAvatarView : Grid
 			Uri uri = new Uri(copy);
 			if (video.Source == null || video.Source != uri)
 			{
+				FreezeWatch.Note("Avatar video: " + animation.Name);
 				video.Source = uri;
 			}
 			else
@@ -376,8 +378,7 @@ public sealed class SpriteAvatarView : Grid
 				video.Position = TimeSpan.Zero;
 			}
 			video.Visibility = Visibility.Visible;
-			video.SpeedRatio = Math.Clamp(animation.Meta.Speed, 0.25, 3.0);
-			video.Play();
+			PlayVideo(animation);
 		}
 		else
 		{
@@ -465,10 +466,29 @@ public sealed class SpriteAvatarView : Grid
 		if (playing.IsVideo)
 		{
 			video.Position = TimeSpan.Zero;
-			video.Play();
+			PlayVideo(playing);
 			return;
 		}
 		Show();
+	}
+
+	/// <summary>
+	/// Plays the clip at its own speed. Windows' video player drops back to normal speed when a clip is started
+	/// again (each loop), so the speed is set again every time it plays, after Play as well as before.
+	/// </summary>
+	private void PlayVideo(SpriteAnimation animation)
+	{
+		double speed = Math.Clamp(animation.Meta.Speed, 0.25, 3.0);
+		video.SpeedRatio = speed;
+		video.Play();
+		video.SpeedRatio = speed;
+		Dispatcher.BeginInvoke(new Action(() =>
+		{
+			if (ReferenceEquals(playing, animation) && Math.Abs(video.SpeedRatio - speed) > 0.001)
+			{
+				video.SpeedRatio = speed;
+			}
+		}), System.Windows.Threading.DispatcherPriority.Background);
 	}
 
 	/// <summary>

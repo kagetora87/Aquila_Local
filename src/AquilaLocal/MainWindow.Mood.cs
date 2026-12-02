@@ -57,7 +57,7 @@ public partial class MainWindow
 		}
 		try
 		{
-			string projects = Projects.ChatLine(ProjectStore.Load(personaId), now);
+			string projects = settings.Living.OwnDays ? OwnLifeLine(personaId) : Projects.ChatLine(ProjectStore.Load(personaId), now);
 			if (projects.Length > 0)
 			{
 				lines.Add(projects);
@@ -65,6 +65,21 @@ public partial class MainWindow
 		}
 		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PersonaConfigException)
 		{
+		}
+		string playground = ReadingLine(personaId);
+		if (playground.Length > 0)
+		{
+			lines.Add(playground);
+		}
+		string albumLine = AlbumLine(personaId);
+		if (albumLine.Length > 0)
+		{
+			lines.Add(albumLine);
+		}
+		string feedLine = FeedLine(personaId);
+		if (feedLine.Length > 0)
+		{
+			lines.Add(feedLine);
 		}
 		try
 		{
@@ -119,6 +134,17 @@ public partial class MainWindow
 			if (mood != null)
 			{
 				user.Append("\nMood: ").Append(mood.Word).Append(mood.Why.Length > 0 ? " (" + mood.Why + ")" : "").Append('\n');
+			}
+			// Where she actually is: the end of her latest scene (her own chat, or one she was a guest in) and what she's arranged.
+			var moments = LastMoments(personaId, config.Name, 4);
+			if (moments.Count > 0)
+			{
+				user.Append("\nHow her latest moments went (the day starts from where they left her: where she slept, who with):\n").Append(string.Join("\n", moments)).Append('\n');
+			}
+			string commitments = CommitmentsLine(personaId);
+			if (commitments.Length > 0)
+			{
+				user.Append('\n').Append(commitments).Append('\n');
 			}
 			var dreams = Journal.Read(personaId).Where((JournalEntry e) => e.Kind == ThoughtKinds.Dream && now - e.At < TimeSpan.FromHours(14)).Select((JournalEntry e) => e.Text).TakeLast(3).ToList();
 			user.Append(dreams.Count > 0 ? "\nLast night's dreams:\n- " + string.Join("\n- ", dreams) + "\n" : "\nNo dreams remembered from last night.\n");

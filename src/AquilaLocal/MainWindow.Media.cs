@@ -93,8 +93,44 @@ public partial class MainWindow
 			ShowScreen(Screens.Media);
 		};
 		bar.Children.Add(order);
+		Button albumsToggle = Ui.Button(Ui.IconLabel("\uE8B9", "Albums"), mediaAlbums ? "Btn.Primary" : "Btn.Secondary", delegate
+		{
+			mediaAlbums = !mediaAlbums;
+			mediaFeed = false;
+			ShowScreen(Screens.Media);
+		});
+		albumsToggle.Margin = new Thickness(10, 0, 0, 0);
+		bar.Children.Add(albumsToggle);
+		Button feedToggle = Ui.Button(Ui.IconLabel("\uE91B", "Feed"), mediaFeed ? "Btn.Primary" : "Btn.Secondary", delegate
+		{
+			mediaFeed = !mediaFeed;
+			mediaAlbums = false;
+			ShowScreen(Screens.Media);
+		});
+		feedToggle.Margin = new Thickness(10, 0, 0, 0);
+		bar.Children.Add(feedToggle);
+		if (mediaAlbums || mediaFeed)
+		{
+			who.IsEnabled = false;
+			favorites.IsEnabled = false;
+			order.IsEnabled = false;
+		}
+		Button brushFromPc = Ui.Button(Ui.IconLabel("\uE76D", "Brush edit a picture from your PC…"), "Btn.Ghost", delegate { BrushEditFromPc(); });
+		brushFromPc.Margin = new Thickness(10, 0, 0, 0);
+		brushFromPc.ToolTip = "Open any picture on this computer, paint over a part of it and say what it should become. The edit is saved here as a new picture; your file isn't changed.";
+		bar.Children.Add(brushFromPc);
 		DockPanel.SetDock(bar, Dock.Top);
 		page.Children.Add(bar);
+		if (mediaFeed)
+		{
+			page.Children.Add(new ScrollViewer { Content = FeedView(), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+			return page;
+		}
+		if (mediaAlbums)
+		{
+			page.Children.Add(new ScrollViewer { Content = AlbumsView(people), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+			return page;
+		}
 
 		List<MediaItem> items;
 		HashSet<string> favs;
@@ -358,6 +394,19 @@ public partial class MainWindow
 				}
 			}));
 		}
+		if (!item.IsVideo)
+		{
+			Add(Ui.Button(Ui.IconLabel("\uE76D", "Brush edit…"), "Btn.Secondary", delegate
+			{
+				if (OpenBrushEditor(item.Path, ownerName, card))
+				{
+					card.Close();
+				}
+			}));
+			Button toAlbum = Ui.Button(Ui.IconLabel("\uE8B9", "Add to album…"), "Btn.Secondary", delegate { });
+			toAlbum.Click += delegate { AddToAlbumMenu(toAlbum, item.Path, text => Say(text)); };
+			Add(toAlbum);
+		}
 		Add(Ui.Button(Ui.IconLabel("", "Open"), "Btn.Ghost", delegate { OpenFile(item.IsVideo ? item.Clip : item.Path); }));
 		Add(Ui.Button(Ui.IconLabel("", "Show in folder"), "Btn.Ghost", delegate { ShowInFolder(item.IsVideo ? item.Clip : item.Path); }));
 		side.Children.Add(buttons);
@@ -368,7 +417,7 @@ public partial class MainWindow
 		}
 
 		// Edit: say what to change.
-		side.Children.Add(Ui.Section("Edit", 14));
+		side.Children.Add(Ui.Section("Edit the whole picture", 14));
 		TextBox change = new TextBox { TextWrapping = TextWrapping.Wrap, Height = 64, VerticalContentAlignment = VerticalAlignment.Top, MaxLength = 400 };
 		Ui.SetPlaceholder(change, "Small changes: \"make her hair wet\", \"evening light\", \"she's smiling\"");
 		side.Children.Add(change);
@@ -520,7 +569,12 @@ public partial class MainWindow
 		generating = true;
 		genCts = new CancellationTokenSource();
 		CancellationToken ct = genCts.Token;
-		SetBusy(value: true);
+		// Drawn on another PC: chatting carries on meanwhile.
+		bool locks = !DrawsElsewhere(model);
+		if (locks)
+		{
+			SetBusy(value: true);
+		}
 		try
 		{
 			string original = item.Prompt.Length > 0 ? item.Prompt : (ownerName.Length > 0 ? "A picture of " + ownerName + "." : "A picture.");
@@ -554,7 +608,7 @@ public partial class MainWindow
 				prompt = PicturePrompt.WithoutReferences(prompt);
 			}
 			say("Drawing…");
-			string made = await DrawAsync(model, prompt, PictureSize(item.Path), references, (ownerName.Length > 0 ? "edit " + ownerName : "edit"), ct);
+			string made = await DrawAsync(model, prompt, PictureSize(item.Path), references, (ownerName.Length > 0 ? "edit " + ownerName : "edit"), ct, lockIfLaptop: !locks);
 			say("Done. It's saved as a new picture; the first one is kept.");
 			return made;
 		}
@@ -572,7 +626,10 @@ public partial class MainWindow
 		{
 			generating = false;
 			genCts = null;
-			SetBusy(value: false);
+			if (locks)
+			{
+				SetBusy(value: false);
+			}
 			PictureStatus(null);
 		}
 	}
@@ -594,7 +651,7 @@ public partial class MainWindow
 			["max_tokens"] = 700,
 			["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false }
 		};
-		using HttpResponseMessage response = await engine.PostAsync("v1/chat/completions", payload, stream: false, ct);
+		using HttpResponseMessage response = await engine.PostChoreAsync(payload, stream: false, ct);
 		JsonNode? node = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
 		string written = node?["choices"]?.AsArray().FirstOrDefault()?["message"]?["content"]?.GetValue<string>() ?? "";
 		return PicturePrompt.Clean(written);

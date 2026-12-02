@@ -88,8 +88,30 @@ public sealed class SpeechProcess(string assets, string output, string dataRoot)
 
 	public event Action<string>? Progress;
 
+	/// <summary>
+	/// Makes the speech on another PC when one can (set by the main window): returns the WAV bytes, or null to make it
+	/// here as usual. Used for Kitten and cloned voices only.
+	/// </summary>
+	public Func<string, VoiceOptions, string, VoiceReference?, CancellationToken, Task<byte[]?>>? Remote { get; set; }
+
 	public async Task<string> GenerateAsync(string text, VoiceOptions options, string mood, CancellationToken ct, VoiceReference? reference = null)
 	{
+		if (Remote != null && options.UsesKitten)
+		{
+			byte[]? wav = await Remote(text, options, mood, reference, ct);
+			if (wav != null)
+			{
+				if (wav.Length > 4324096)
+				{
+					throw new IOException("Speech audio exceeded its duration bound.");
+				}
+				Directory.CreateDirectory(output);
+				string remotePath = Path.Combine(Path.GetFullPath(output), Guid.NewGuid().ToString("N") + ".wav");
+				await File.WriteAllBytesAsync(remotePath, wav, ct);
+				Backend = "helper";
+				return remotePath;
+			}
+		}
 		await gate.WaitAsync(ct);
 		try
 		{
