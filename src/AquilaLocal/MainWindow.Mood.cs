@@ -135,6 +135,17 @@ public partial class MainWindow
 			{
 				user.Append("\nMood: ").Append(mood.Word).Append(mood.Why.Length > 0 ? " (" + mood.Why + ")" : "").Append('\n');
 			}
+			// Where she actually is: the end of her latest scene (her own chat, or one she was a guest in) and what she's arranged.
+			var moments = LastMoments(personaId, config.Name, 4);
+			if (moments.Count > 0)
+			{
+				user.Append("\nHow her latest moments went (the day starts from where they left her: where she slept, who with):\n").Append(string.Join("\n", moments)).Append('\n');
+			}
+			string commitments = CommitmentsLine(personaId);
+			if (commitments.Length > 0)
+			{
+				user.Append('\n').Append(commitments).Append('\n');
+			}
 			var dreams = Journal.Read(personaId).Where((JournalEntry e) => e.Kind == ThoughtKinds.Dream && now - e.At < TimeSpan.FromHours(14)).Select((JournalEntry e) => e.Text).TakeLast(3).ToList();
 			user.Append(dreams.Count > 0 ? "\nLast night's dreams:\n- " + string.Join("\n- ", dreams) + "\n" : "\nNo dreams remembered from last night.\n");
 			string memory = runtime.Store.ReadSummary().CappedTo(1500).Render();

@@ -133,10 +133,25 @@ public partial class MainWindow
 			catch (PersonaConfigException)
 			{
 			}
+			string commitments = CommitmentsLine(personaId);
+			if (commitments.Length > 0)
+			{
+				talks.Add(commitments);
+			}
+			talks.AddRange(LastMoments(personaId, name, 3).Select((string l) => "Latest moment " + l));
 			List<string> withYou = runtime.Store.RecentExchanges(10).Where((Exchange e) => !InnerLife.IsThought(e)).TakeLast(6)
 				.Select((Exchange e) => "They said: " + e.User.Truncate(220) + " / You said: " + ThoughtMarkup.Plain(e.Reply).Truncate(220)).ToList();
+			// Where she really is now (worked out again if a chat or talk moved on since), so the day carries on from there.
+			string whereNow = "";
+			try
+			{
+				whereNow = (await WhereNowAsync(personaId, name, now, ct))?.Line(now) ?? "";
+			}
+			catch (Exception ex) when (ex is IOException || ex is PersonaConfigException || ex is JsonException || ex is HttpRequestException)
+			{
+			}
 			string context = OwnDays.Context(config.PersonalitySheet, ContextInjector.DriveBlock(config, drives, top), top, today?.Line(now) ?? "", moodText, book, recent,
-				thoughts, talks, withYou, Whereabouts.Get(personaId)?.Line(now) ?? "", now, ReadingPlanLine(personaId),
+				thoughts, talks, withYou, whereNow, now, ReadingPlanLine(personaId),
 				(Pursuit p) => OwnDays.AimsAt(p.Title + " \n " + p.Want, absent) != null);
 			bool canLookUp = settings.Living.WebLookups && !night;
 			// Where your last scene left her: she starts from there, or stays if she wouldn't leave.

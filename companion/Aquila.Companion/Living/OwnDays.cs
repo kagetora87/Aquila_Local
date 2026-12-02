@@ -499,13 +499,13 @@ public static class OwnDays
                 sb.Append("- ").Append(Reflections.Clip(t, 220)).Append('\n');
             }
         }
-        List<string> said = talks.Where(t => t.Trim().Length > 0).TakeLast(3).ToList();
+        List<string> said = talks.Where(t => t.Trim().Length > 0).TakeLast(8).ToList();
         if (said.Count > 0)
         {
-            sb.Append("\nRecent talks with people you know:\n");
+            sb.Append("\nRecent talks, plans and latest moments (these happened; stay consistent with them, and keep what you've arranged):\n");
             foreach (string t in said)
             {
-                sb.Append("- ").Append(Reflections.Clip(t, 260)).Append('\n');
+                sb.Append("- ").Append(Reflections.Clip(t, 500)).Append('\n');
             }
         }
         List<string> chat = withUser.Where(t => t.Trim().Length > 0).TakeLast(6).ToList();

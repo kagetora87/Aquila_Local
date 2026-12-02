@@ -815,7 +815,10 @@ public partial class MainWindow
 			messages.Add(new JsonObject { ["role"] = "assistant", ["content"] = t.Answer });
 		}
 		string moodLine = MoodMarkup.TurnLine(companion.Moods.Current(personaId), now, companion.Moods.Streak(personaId));
-		messages.Add(new JsonObject { ["role"] = "user", ["content"] = context.InnerState + "\n" + moodLine + "\n\n" + (cue ?? InnerLifePrompt.ReachOutCue(thought, now, sinceTheyWrote)) });
+		// If her latest scene was somewhere else (a guest in another companion's chat), she carries on from there.
+		string later = LaterSceneNote(personaId, name, chat);
+		string commitments = CommitmentsLine(personaId);
+		messages.Add(new JsonObject { ["role"] = "user", ["content"] = context.InnerState + "\n" + moodLine + (later.Length > 0 ? "\n" + later : "") + (commitments.Length > 0 ? "\n" + commitments : "") + "\n\n" + (cue ?? InnerLifePrompt.ReachOutCue(thought, now, sinceTheyWrote)) });
 		JsonObject payload = new JsonObject
 		{
 			["model"] = engine.Alias,
