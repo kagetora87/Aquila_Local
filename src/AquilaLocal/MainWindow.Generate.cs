@@ -1338,6 +1338,38 @@ public partial class MainWindow
 			Button folder = Ui.Button(Ui.IconLabel("", "Show in folder"), "Btn.Ghost", delegate { ShowInFolder(c.Length > 0 ? c : f); });
 			folder.Margin = new Thickness(8, 0, 0, 0);
 			buttons.Children.Add(folder);
+			Button delete = Ui.Button(Ui.IconLabel("\uE74D", "Delete"), "Btn.Ghost", delegate
+			{
+				if (!AquilaDialog.Confirm(this, "Delete this " + (c.Length > 0 ? "picture and its video" : "picture") + "?", DeleteWarning, "Delete", "Cancel", DialogKind.Danger))
+				{
+					return;
+				}
+				MediaItem? found;
+				try
+				{
+					found = Media.Scan().FirstOrDefault((MediaItem i) => string.Equals(i.Path, f, StringComparison.OrdinalIgnoreCase));
+				}
+				catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PersonaConfigException)
+				{
+					ShowGenStatus("It wasn't deleted: " + ex.Message, bad: true);
+					return;
+				}
+				if (found == null)
+				{
+					genResults.RemoveAll(r => r.File == f);
+					FillResults();
+					return;
+				}
+				if (DeleteMedia(found, text => ShowGenStatus(text, bad: true)))
+				{
+					genResults.RemoveAll(r => r.File == f);
+					FillResults();
+					ShowGenStatus("Deleted.");
+				}
+			});
+			delete.Foreground = Ui.Brush("Danger");
+			delete.Margin = new Thickness(8, 0, 0, 0);
+			buttons.Children.Add(delete);
 			item.Children.Add(buttons);
 			item.Margin = new Thickness(0, 0, 0, 22);
 			genResultsPanel.Children.Add(item);
