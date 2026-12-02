@@ -596,6 +596,10 @@ public sealed class PresetLibrary
         return p.Kind switch
         {
             PresetKinds.Action => $"{s.ArtLead}. {Capital(person)}, wearing {s.Clothes}, {p.Prompt}. Soft light, simple softly blurred background, centered.",
+            // The anime engine reads tags: the outfit first (what the picture is for), then who, then the shot and the style last.
+            // A plain grey backdrop and "even light" made flat, simple drawings there, so it gets soft light and a blurred background.
+            PresetKinds.Outfit when PictureModels.UsesTags(s.Engine) =>
+                $"{(Genders.IsMale(p.For) ? "1boy" : "1girl")}, solo, adult, {p.Prompt.Trim().TrimEnd('.')}, {person.Trim().TrimEnd('.')}, standing, full body, looking at viewer, soft lighting, blurred background, {s.Art.Trim().TrimEnd('.')}",
             PresetKinds.Outfit => $"{s.ArtLead}. {Capital(person)} wearing {p.Prompt}, full body, standing, plain light grey background, even light.",
             _ => $"{s.ArtLead}. {Capital(p.Prompt)}. No people. Atmospheric wide view, soft light, detailed."
         };

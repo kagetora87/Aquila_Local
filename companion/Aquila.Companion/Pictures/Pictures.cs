@@ -225,6 +225,24 @@ public static class PictureCommand
     /// <summary>The quality tags Illustrious models expect at the front of every prompt.</summary>
     public const string AnimeQuality = "masterpiece, best quality, amazing quality, very aesthetic, absurdres, ";
 
+    /// <summary>The anime engine reads a prompt in blocks of this many word-pieces; what comes after the first block counts for less.</summary>
+    public const int AnimeBlock = 75;
+
+    /// <summary>
+    /// About how many word-pieces the anime engine sees for this prompt, its quality words included. A rough count
+    /// (each comma or mark is one, a short word one, a long or unusual word two or three), close enough to warn by.
+    /// </summary>
+    public static int AnimeTokens(string prompt)
+    {
+        int n = 0;
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(AnimeQuality + (prompt ?? ""), @"[A-Za-z]+|[0-9]+|[^\sA-Za-z0-9]"))
+        {
+            string t = m.Value;
+            n += char.IsLetter(t[0]) ? (t.Length <= 7 ? 1 : (t.Length + 5) / 6) : char.IsDigit(t[0]) ? t.Length : 1;
+        }
+        return n;
+    }
+
     /// <summary>The starting "avoid" list for the anime model (its negative prompt): common flaws and censor bars.</summary>
     public const string AnimeAvoidDefault = "lowres, worst quality, low quality, bad quality, bad anatomy, bad hands, extra fingers, missing fingers, extra digits, fewer digits, extra limbs, deformed, jpeg artifacts, blurry, signature, watermark, text, username, artist name, censored, mosaic censoring, bar censor";
 
