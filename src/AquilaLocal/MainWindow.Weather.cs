@@ -108,7 +108,15 @@ public partial class MainWindow
 			}
 			if (!weatherPlaces.TryGetValue(town, out (double Lat, double Lon, string Name)? spot))
 			{
-				spot = OpenMeteo.ParseGeocode(await weatherHttp.GetStringAsync(OpenMeteo.GeocodeQuery(town)), town);
+				// The town that fits the state too; failing that, a township of that name there (Warren, NJ is
+				// Warren Township); only then the biggest town of that name.
+				string found = await weatherHttp.GetStringAsync(OpenMeteo.GeocodeQuery(town));
+				spot = OpenMeteo.ParseGeocode(found, town, strict: true);
+				foreach (string alt in town.Contains(',') ? new[] { " Township", "Township of " } : Array.Empty<string>())
+				{
+					spot ??= OpenMeteo.ParseGeocode(await weatherHttp.GetStringAsync(OpenMeteo.GeocodeQuery(town, alt)), town, strict: true);
+				}
+				spot ??= OpenMeteo.ParseGeocode(found, town);
 				weatherPlaces[town] = spot;
 			}
 			if (spot == null)

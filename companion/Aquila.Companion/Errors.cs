@@ -41,3 +41,8 @@ public sealed class SceneException : Exception
 {
     public SceneException(string message, Exception? inner = null) : base(message, inner) { }
 }
+
+/// <summary>The model's answer was cut off because it hit its length limit (so it can't be used as it is).</summary>
+public sealed class AnswerCutOffException(string message) : IOException(message)
+{
+}

@@ -102,8 +102,37 @@ public static class OpenMeteo
         return first.Length > 80 ? first[..80] : first;
     }
 
-    public static string GeocodeQuery(string town) =>
-        GeocodeUrl + "?name=" + Uri.EscapeDataString(SearchName(town)) + "&count=10&language=en&format=json";
+    /// <summary>
+    /// The search for a town: up to 100 results (a common name like "Warren" has dozens), kept to the country when
+    /// the town names one. <paramref name="suffix"/> (" Township", or "Township of " in front) is for another try when no result fits.
+    /// </summary>
+    public static string GeocodeQuery(string town, string suffix = "")
+    {
+        string country = CountryCode(town);
+        string name = suffix.EndsWith(' ') ? suffix + SearchName(town) : SearchName(town) + suffix;
+        return GeocodeUrl + "?name=" + Uri.EscapeDataString(name) + "&count=100&language=en&format=json" + (country.Length > 0 ? "&countryCode=" + country : "");
+    }
+
+    /// <summary>The two-letter country code the town names (or implies with a US state), or "".</summary>
+    public static string CountryCode(string town)
+    {
+        foreach (string part in (town ?? "").Split(',').Skip(1).Select(p => p.Trim().ToLowerInvariant()))
+        {
+            if (part is "usa" or "us" or "united states" or "united states of america" || States.ContainsKey(part) || States.ContainsValue(part))
+            {
+                return "US";
+            }
+            if (part is "uk" or "united kingdom" or "england" or "scotland" or "wales" or "northern ireland")
+            {
+                return "GB";
+            }
+            if (part is "canada")
+            {
+                return "CA";
+            }
+        }
+        return "";
+    }
 
     public static string ForecastQuery(double lat, double lon, bool fahrenheit) =>
         ForecastUrl + "?latitude=" + lat.ToString("0.####", CultureInfo.InvariantCulture) + "&longitude=" + lon.ToString("0.####", CultureInfo.InvariantCulture)
@@ -112,7 +141,8 @@ public static class OpenMeteo
         + (fahrenheit ? "&temperature_unit=fahrenheit&wind_speed_unit=mph" : "");
 
     /// <summary>The best match for the town, or null: (latitude, longitude, short name like "Seattle, Washington").</summary>
-    public static (double Lat, double Lon, string Name)? ParseGeocode(string json, string town)
+    /// <param name="strict">Only a result that fits every state and country the town names; otherwise null.</param>
+    public static (double Lat, double Lon, string Name)? ParseGeocode(string json, string town, bool strict = false)
     {
         try
         {
@@ -146,6 +176,10 @@ public static class OpenMeteo
                     best = r;
                     bestScore = score;
                 }
+            }
+            if (strict && bestScore < 2 * rest.Count)
+            {
+                return null;
             }
             double lat = best.GetProperty("latitude").GetDouble();
             double lon = best.GetProperty("longitude").GetDouble();

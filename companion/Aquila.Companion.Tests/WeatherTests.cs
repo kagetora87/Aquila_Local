@@ -21,6 +21,22 @@ public sealed class WeatherTests
     }
 
     [Fact]
+    public void A_common_town_name_stays_in_the_state_it_was_given()
+    {
+        const string warren = "{\"results\":[" +
+            "{\"name\":\"Warren\",\"latitude\":42.49,\"longitude\":-83.03,\"country\":\"United States\",\"country_code\":\"US\",\"admin1\":\"Michigan\"}," +
+            "{\"name\":\"Warren\",\"latitude\":41.24,\"longitude\":-80.82,\"country\":\"United States\",\"country_code\":\"US\",\"admin1\":\"Ohio\"}]}";
+        Assert.Contains("count=100", OpenMeteo.GeocodeQuery("Warren, New Jersey, USA"));
+        Assert.Contains("countryCode=US", OpenMeteo.GeocodeQuery("Warren, NJ"));
+        Assert.Contains("name=Warren%20Township", OpenMeteo.GeocodeQuery("Warren, New Jersey, USA", " Township"));
+        Assert.Contains("name=Township%20of%20Warren", OpenMeteo.GeocodeQuery("Warren, NJ", "Township of "));
+        Assert.DoesNotContain("countryCode", OpenMeteo.GeocodeQuery("Paris"));
+        Assert.Null(OpenMeteo.ParseGeocode(warren, "Warren, New Jersey, USA", strict: true));
+        Assert.NotNull(OpenMeteo.ParseGeocode(warren, "Warren, Ohio", strict: true));
+        Assert.Equal(42.49, OpenMeteo.ParseGeocode(warren, "Warren, New Jersey, USA")!.Value.Lat);
+    }
+
+    [Fact]
     public void The_forecast_reads_into_words_and_a_line_for_her()
     {
         string json = "{\"utc_offset_seconds\":-18000,\"current\":{\"temperature_2m\":41.6,\"apparent_temperature\":36.2,\"relative_humidity_2m\":81,\"weather_code\":61,\"is_day\":1,\"wind_speed_10m\":7.9}," +
