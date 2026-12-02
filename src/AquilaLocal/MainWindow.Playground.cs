@@ -884,6 +884,21 @@ public partial class MainWindow
 			ReadingResult result = Playground.Parse(await AskInnerLifeAsync(new StoryOf(personaId, name), system, user, ct, 1500, 0.9, images), now)
 				?? Playground.Parse(await AskInnerLifeAsync(new StoryOf(personaId, name), system, user, ct, 1500, 0.75, images), now)
 				?? throw new InvalidDataException("the chat model's account of " + name + "'s reading wasn't usable.");
+			if (self)
+			{
+				// Your construct is never romantic with you: pet names and kisses come out, and something it wants to
+				// leave you that's still romantic is asked for once more, then not left at all.
+				result = SelfGuarded(result);
+				if (result.Leave != null && SelfGuard.IsRomantic(result.Leave.Title + "\n" + result.Leave.Text + "\n" + result.Leave.Note))
+				{
+					ReadingResult? again = Playground.Parse(await AskInnerLifeAsync(new StoryOf(personaId, name), system + "\n\nYour last answer was romantic toward " + userName + ". " + SelfGuard.Rule(userName), user, ct, 1500, 0.75, images), now);
+					result = again != null ? SelfGuarded(again) : result;
+					if (result.Leave != null && SelfGuard.IsRomantic(result.Leave.Title + "\n" + result.Leave.Text + "\n" + result.Leave.Note))
+					{
+						result = result with { Leave = null };
+					}
+				}
+			}
 			ct.ThrowIfCancellationRequested();
 
 			// From here on it's real. The drop is read again in case you changed it meanwhile.
@@ -1010,6 +1025,29 @@ public partial class MainWindow
 	/// own time sounds like her and calls you what she calls you, not like the model's default voice.
 	/// </summary>
 	private List<string> VoiceSamples(string personaId, int count = 6)
+	{
+		if (IsSelf(personaId))
+		{
+			// Your construct's examples never teach it pet names or romance toward you.
+			return VoiceSamplesOf(personaId, count * 2).Select(SelfGuard.Scrub).Where((string a) => a.Length > 20 && !SelfGuard.IsRomantic(a)).TakeLast(count).ToList();
+		}
+		return VoiceSamplesOf(personaId, count);
+	}
+
+	/// <summary>Your construct's account of a reading with pet names, kisses and hearts taken out of everything you'll see.</summary>
+	private static ReadingResult SelfGuarded(ReadingResult r) => r with
+	{
+		Scene = SelfGuard.Scrub(r.Scene),
+		Thoughts = SelfGuard.Scrub(r.Thoughts),
+		SetAsideWhy = SelfGuard.Scrub(r.SetAsideWhy),
+		Takeaway = SelfGuard.Scrub(r.Takeaway),
+		MoodWhy = SelfGuard.Scrub(r.MoodWhy),
+		MessageIdea = SelfGuard.Scrub(r.MessageIdea),
+		Leave = r.Leave == null ? null : r.Leave with { Title = SelfGuard.Scrub(r.Leave.Title), Text = SelfGuard.Scrub(r.Leave.Text), Note = SelfGuard.Scrub(r.Leave.Note) },
+		Seen = r.Seen?.Select(SelfGuard.Scrub).ToList()
+	};
+
+	private List<string> VoiceSamplesOf(string personaId, int count)
 	{
 		return chats.Where((ChatSession c) => string.Equals(c.PersonaId, personaId, StringComparison.OrdinalIgnoreCase) && !c.IsCall)
 			.SelectMany((ChatSession c) => c.Turns.Where((Turn t) => t.Status == "complete" && !t.ByGuest && t.Answer.Trim().Length > 0))

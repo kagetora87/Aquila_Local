@@ -3078,6 +3078,11 @@ public partial class MainWindow : AquilaWindow
 		try
 		{
 			await agent.RunAsync(settings, session, turn, operation.Token);
+			if (IsSelf(session.PersonaId) && turn.Answer.Length > 0)
+			{
+				// Your construct is never romantic with you: any pet name, kiss or heart that slipped through comes out.
+				turn.Answer = Companion.Self.SelfGuard.Scrub(turn.Answer);
+			}
 			turn.AnsweredAt = DateTimeOffset.Now;
 			MarkRead();
 			RefreshChatRows();
