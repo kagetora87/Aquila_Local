@@ -105,7 +105,19 @@ public sealed class PlaceTests
     public void Prompts_never_put_people_in_the_picture_and_list_homes_and_known_places()
     {
         var place = new Place { Name = "Café", Scene = "a quiet café with plants" };
-        Assert.Contains("no people", PlacePrompt.Picture(place, "anime illustration", false, false));
+        string words = PlacePrompt.Picture(place, "anime illustration", false, false);
+        Assert.Contains("deserted", words);
+        // Picture models read "no people" as "people": the plain-English words never name a person at all.
+        Assert.DoesNotContain("people", words);
+        Assert.DoesNotContain("faces", words);
+        string busy = PlacePrompt.Unpeopled("A busy café with exposed brick, a barista behind the counter, warm lamps; two women chatting by the window. Her red sofa in the corner.");
+        Assert.Contains("quiet café with exposed brick", busy);
+        Assert.Contains("warm lamps", busy);
+        Assert.Contains("Her red sofa", busy);
+        Assert.DoesNotContain("barista", busy);
+        Assert.DoesNotContain("women", busy);
+        Assert.Equal("an empty room", PlacePrompt.Unpeopled("a crowd of people"));
+        Assert.Equal("a sunny loft with a big window", PlacePrompt.Unpeopled("a sunny loft with a big window with a man reading"));
         Assert.StartsWith("no humans", PlacePrompt.Picture(place, "", true, false));
         string user = PlacePrompt.User("my home, the living room", "Ru, Vicki", "Vicki: welcome in", "", new List<Place> { new() { Id = "x1", Name = "Vicki's home, kitchen", Whose = "Vicki", HomeWas = "a modern loft" } }, Now, new List<(string, string)> { ("Vicki", "a modern loft"), ("Tanya", "") });
         Assert.Contains("Vicki: a modern loft", user);
