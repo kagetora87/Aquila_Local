@@ -214,6 +214,7 @@ public sealed class SpriteAvatarView : Grid
 		daydreamVideo.Source = null;
 		if (clip.Length > 0)
 		{
+			FreezeWatch.Note("Daydream video");
 			daydreamVideo.Source = new Uri(clip, UriKind.Absolute);
 			daydreamVideo.Visibility = Visibility.Visible;
 			daydream.Visibility = Visibility.Collapsed;
@@ -369,6 +370,7 @@ public sealed class SpriteAvatarView : Grid
 			Uri uri = new Uri(copy);
 			if (video.Source == null || video.Source != uri)
 			{
+				FreezeWatch.Note("Avatar video: " + animation.Name);
 				video.Source = uri;
 			}
 			else

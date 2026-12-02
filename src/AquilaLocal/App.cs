@@ -124,6 +124,7 @@ public partial class App : Application
 		int num2 = Array.IndexOf(e.Args, "--speech-assets");
 		// Close the app with its main window, even if a dialog failed half-built (it would otherwise keep it running unseen).
 		base.ShutdownMode = ShutdownMode.OnMainWindowClose;
+		FreezeWatch.Start(base.Dispatcher);
 		new MainWindow(dataRoot, (num2 >= 0 && num2 + 1 < e.Args.Length) ? Path.GetFullPath(e.Args[num2 + 1]) : null).Show();
 	}
 
