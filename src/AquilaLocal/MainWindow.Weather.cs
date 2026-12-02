@@ -321,8 +321,9 @@ public partial class MainWindow
 	private object? PhoneWeather(string personaId)
 	{
 		ChatSession? s = chats.Where((ChatSession c) => c.PersonaId == personaId && !c.Archived && !c.IsCall && c.Turns.Count > 0).OrderByDescending((ChatSession c) => c.Updated).FirstOrDefault();
-		WeatherNow? w = WeatherFor(TownFor(CurrentPlaceFor(s, personaId)), TimeSpan.FromHours(3));
-		if (w == null)
+		// Only weather the laptop already has; the phone never starts a lookup.
+		string town = TownFor(CurrentPlaceFor(s, personaId));
+		if (town.Length == 0 || !weatherNow.TryGetValue(town, out WeatherNow? w) || w == null || DateTimeOffset.Now - w.FetchedAt > TimeSpan.FromHours(3))
 		{
 			return null;
 		}

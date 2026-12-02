@@ -1076,19 +1076,34 @@ public partial class MainWindow
 		return new PhoneLifeParts(today, life, days, works);
 	}
 
+	private static T Step<T>(string what, Func<T> work)
+	{
+		FreezeWatch.Note("Phone page: " + what);
+		return work();
+	}
+
 	private Http.IResult PhoneCompanion(string id, PersonaEntry entry, PhoneLifeParts parts)
 	{
+		// Each step is noted, so if one ever stalls the window the freeze log names it.
+		string name = Step("name", () => entry.Self ? SelfName() : entry.Name);
+		string? picture = Step("picture", () => PictureOf(id, 480));
+		bool live = Step("live", () => IsLive(id));
+		object? mood = entry.Self ? null : Step("mood", () => MoodOf(id));
+		string now = entry.Self ? "" : Step("doing", () => DoingNow(id));
+		object? place = entry.Self ? null : Step("place", () => PhonePlace(id, null));
+		object? weather = entry.Self ? null : Step("weather", () => PhoneWeather(id));
+		FreezeWatch.Note("Phone page: chats");
 		return Ok(new
 		{
 			id,
-			name = entry.Self ? SelfName() : entry.Name,
+			name,
 			self = entry.Self,
-			picture = PictureOf(id, 480),
-			live = IsLive(id),
-			mood = entry.Self ? null : MoodOf(id),
-			now = entry.Self ? "" : DoingNow(id),
-			place = entry.Self ? null : PhonePlace(id, null),
-			weather = entry.Self ? null : PhoneWeather(id),
+			picture,
+			live,
+			mood,
+			now,
+			place,
+			weather,
 			today = parts.Today,
 			life = parts.Life,
 			days = parts.Days,
