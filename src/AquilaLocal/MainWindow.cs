@@ -2432,7 +2432,8 @@ public partial class MainWindow : AquilaWindow
 					PersonaId = personaId,
 					PersonaName = personaName,
 					Title = (personaId.Length > 0) ? ("Chat with " + personaName) : "New conversation",
-					Location = LastLocation(personaId)
+					Location = LastLocation(personaId),
+					Town = LastTown(personaId)
 				};
 				chats.Insert(0, chatSession);
 			}
@@ -3022,6 +3023,7 @@ public partial class MainWindow : AquilaWindow
 			agent.MakeVideo = (string arguments, Turn videoTurn, CancellationToken videoCt) => MakeVideoForTurnAsync(session, videoTurn, arguments, videoCt);
 		}
 		agent.ApproveWeb = (string action) => Task.FromResult(AquilaDialog.Confirm(this, "Allow web lookup?", action + "\n\nThis search or address will be sent over the internet.", "Allow", "Don't allow"));
+		agent.WeatherLine = (ChatSession s) => base.Dispatcher.Invoke(() => WeatherLineFor(s));
 		agent.LocationChanged += delegate
 		{
 			base.Dispatcher.InvokeAsync(ShowLocation);

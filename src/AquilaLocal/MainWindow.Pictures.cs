@@ -484,11 +484,13 @@ public partial class MainWindow
 		if (current == null || !current.IsCompanion)
 		{
 			LocationChip.Visibility = Visibility.Collapsed;
+			ShowPlacePicture();
 			return;
 		}
 		LocationChip.Visibility = Visibility.Visible;
 		LocationChipText.Text = current.Location.Length > 0 ? current.Location : "Where are we?";
 		ShowOutfit();
+		ShowPlacePicture();
 	}
 
 	/// <summary>What she's wearing, under the location: the latest entry of her wardrobe diary.</summary>
@@ -544,6 +546,16 @@ public partial class MainWindow
 			return "";
 		}
 		return chats.Where((ChatSession c) => c.PersonaId == personaId && c.Location.Length > 0).OrderByDescending((ChatSession c) => c.Updated).FirstOrDefault()?.Location ?? "";
+	}
+
+	/// <summary>The town the last chat with her was in (set by you or by her), so a new chat starts there too.</summary>
+	private string LastTown(string personaId)
+	{
+		if (personaId.Length == 0)
+		{
+			return "";
+		}
+		return chats.Where((ChatSession c) => c.PersonaId == personaId && c.Location.Length > 0).OrderByDescending((ChatSession c) => c.Updated).FirstOrDefault()?.Town ?? "";
 	}
 
 	private void Location_Click(object sender, RoutedEventArgs e)

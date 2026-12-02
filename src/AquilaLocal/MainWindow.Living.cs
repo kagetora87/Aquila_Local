@@ -836,7 +836,7 @@ public partial class MainWindow
 
 		if (chat == null)
 		{
-			chat = new ChatSession { PersonaId = personaId, PersonaName = name, Title = "Chat with " + name, Location = LastLocation(personaId) };
+			chat = new ChatSession { PersonaId = personaId, PersonaName = name, Title = "Chat with " + name, Location = LastLocation(personaId), Town = LastTown(personaId) };
 			chats.Insert(0, chat);
 		}
 		Turn turn = new Turn

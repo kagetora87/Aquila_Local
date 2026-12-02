@@ -383,6 +383,13 @@
                 <TextBlock Name="LocationChipText" Text="Where are we?" TextTrimming="CharacterEllipsis" MaxWidth="300" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
+            <!-- Which real town the story is in (for the weather and local time) -->
+            <Button Name="TownChip" Style="{StaticResource Btn.HeaderChip}" Margin="0,6,0,0" HorizontalAlignment="Center" Visibility="Collapsed" Click="Town_Click" ToolTip="Which real town the story is in: used for the real weather and local time. Click to change it; she can move it too.">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="&#xE909;" FontFamily="{StaticResource Font.Icon}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <TextBlock Name="TownChipText" Text="Which town?" TextTrimming="CharacterEllipsis" MaxWidth="300" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
             <!-- What she's wearing right now (her wardrobe diary's latest entry) -->
             <Button Name="OutfitChip" Style="{StaticResource Btn.HeaderChip}" Margin="0,6,0,0" HorizontalAlignment="Center" Visibility="Collapsed" Click="Outfit_Click">
               <StackPanel Orientation="Horizontal">
@@ -396,6 +403,23 @@
             <TextBlock Text="Also here" Style="{StaticResource Type.Caption}" HorizontalAlignment="Center" Margin="0,10,0,10" />
             <WrapPanel Name="RoomPeople" HorizontalAlignment="Center" />
           </StackPanel>
+          <!-- Where she is now: a picture of the place from the permanent Places album (below everything else) -->
+          <StackPanel Name="PlaceSection" Visibility="Collapsed" Margin="0,18,0,0">
+            <Border Height="1" Background="{StaticResource Stroke.Subtle}" Margin="8,0" />
+            <Button Style="{StaticResource Btn.Ghost}" Padding="0" Margin="0,12,0,0" MinHeight="0" HorizontalContentAlignment="Stretch" Click="PlacePicture_Click" Cursor="Hand">
+              <StackPanel>
+                <Border Name="PlaceImage" Height="200" CornerRadius="10" Background="{StaticResource Surface.2}" Visibility="Collapsed" />
+                <TextBlock Name="PlacePending" Visibility="Collapsed" Style="{StaticResource Type.Caption}" TextWrapping="Wrap" TextAlignment="Center" Margin="8,4,8,0" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,0">
+                  <TextBlock Text="&#xE707;" FontFamily="{StaticResource Font.Icon}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{StaticResource Text.Secondary}" />
+                  <TextBlock Name="PlaceCaption" Style="{StaticResource Type.Caption}" TextTrimming="CharacterEllipsis" MaxWidth="300" VerticalAlignment="Center" />
+                </StackPanel>
+              </StackPanel>
+            </Button>
+          </StackPanel>
+          <!-- The real weather where she is, and today's date and time -->
+          <ContentControl Name="WeatherSlot" Margin="0,12,0,0" />
+          <TextBlock Name="ClockLine" Style="{StaticResource Type.Caption}" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,10,0,4" ToolTip="Today's date and time. Companions are told the real date and time with every message." />
         </StackPanel>
       </ScrollViewer>
     </Border>

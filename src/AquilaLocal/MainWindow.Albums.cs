@@ -57,6 +57,10 @@ public partial class MainWindow
 			list.Children.Add(Ui.Text("Your albums couldn't be read: " + ex.Message, "Type.Small"));
 			return list;
 		}
+		// The Places album is always there, first: every place the stories have been.
+		UniformGrid placesRow = new UniformGrid { Columns = 4 };
+		placesRow.Children.Add(PlacesAlbumTile());
+		list.Children.Add(placesRow);
 		if (albums.Count == 0)
 		{
 			TextBlock none = Ui.Text("No albums yet. Press New album, then add pictures: from a picture's card here (Add to album), or photos from your PC. Say which companions an album is about, and they'll look back through it now and then, react and comment.", "Type.Body");

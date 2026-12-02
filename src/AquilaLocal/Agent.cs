@@ -32,6 +32,9 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 	/// <summary>Her avatar's animations for her prompt, by persona id (she picks one with a &lt;gesture&gt; cue).</summary>
 	public Func<string, string>? GesturePrompt { get; set; }
 
+	/// <summary>The real weather where she is, as a line for her message ("" when unknown).</summary>
+	public Func<ChatSession, string>? WeatherLine { get; set; }
+
 	/// <summary>Set for persona chats once the persona's turn has been prepared (drives ticked, context built).</summary>
 	public AquilaLocal.Companion.PreparedTurn? CompanionTurn { get; private set; }
 
@@ -147,7 +150,15 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 			CompanionTurn = prepared;
 			turn.PersonalityId = "persona:" + session.PersonaId;
 			turn.PersonalityName = session.PersonaName;
-			turn.InnerState = "[Now: " + DateTime.Now.ToString("dddd d MMMM yyyy, h:mm tt") + "]\n" + LocationLine(session) + prepared.InnerState;
+			string weather = "";
+			try
+			{
+				weather = WeatherLine?.Invoke(session) ?? "";
+			}
+			catch (Exception ex) when (ex is InvalidOperationException || ex is TaskCanceledException)
+			{
+			}
+			turn.InnerState = "[Now: " + DateTime.Now.ToString("dddd d MMMM yyyy, h:mm tt") + "]\n" + LocationLine(session) + weather + prepared.InnerState;
 			string balance = AquilaLocal.Companion.ConversationBalance.Cue(session.Turns.Where((Turn t) => t != turn && t.Status == "complete" && !t.Unprompted && !t.ByGuest).TakeLast(AquilaLocal.Companion.ConversationBalance.Window).Select((Turn t) => t.Answer).ToList());
 			Turn? previous = session.Turns.LastOrDefault((Turn t) => t != turn && t.Status == "complete" && !t.ByGuest);
 			if (previous != null && Companion != null)
@@ -895,7 +906,7 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 
 	public const int MaxLocationLength = 200;
 
-	private static readonly JsonNode ChangeLocationDefinition = JsonNode.Parse("{\"type\":\"function\",\"function\":{\"name\":\"change_location\",\"description\":\"Move the story to a different place, when you decide to go somewhere or the story takes you both there (e.g. you head to the kitchen, go out for dinner, arrive at the beach). It updates the 'where you are' line both of you see. Don't use it for small moves within the same place.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"place\":{\"type\":\"string\",\"description\":\"Where you are now, short and concrete, e.g. 'her apartment, kitchen' or 'a quiet ramen bar downtown, rainy night'\"},\"reason\":{\"type\":\"string\",\"description\":\"Why you're going there, in a few words\"}},\"required\":[\"place\"],\"additionalProperties\":false}}}")!;
+	private static readonly JsonNode ChangeLocationDefinition = JsonNode.Parse("{\"type\":\"function\",\"function\":{\"name\":\"change_location\",\"description\":\"Move the story to a different place, when you decide to go somewhere or the story takes you both there (e.g. you head to the kitchen, go out for dinner, arrive at the beach). It updates the 'where you are' line both of you see. Don't use it for small moves within the same place.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"place\":{\"type\":\"string\",\"description\":\"Where you are now, short and concrete, e.g. 'her apartment, kitchen' or 'a quiet ramen bar downtown, rainy night'\"},\"town\":{\"type\":\"string\",\"description\":\"Only when you travel to a different real town or city: its name with state or region and country, e.g. 'Seattle, Washington, USA'. Leave out otherwise.\"},\"reason\":{\"type\":\"string\",\"description\":\"Why you're going there, in a few words\"}},\"required\":[\"place\"],\"additionalProperties\":false}}}")!;
 
 	/// <summary>The "where you are" line in her inner state each turn.</summary>
 	private static string LocationLine(ChatSession session) => session.Location.Trim().Length > 0
@@ -922,6 +933,17 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 			place = place.Substring(0, MaxLocationLength).Trim();
 		}
 		session.Location = place;
+		try
+		{
+			string town = (JsonNode.Parse(arguments)?["town"]?.GetValue<string>() ?? "").Trim();
+			if (town.Length > 0)
+			{
+				session.Town = town.Length > 100 ? town.Substring(0, 100).Trim() : town;
+			}
+		}
+		catch (Exception ex) when (ex is JsonException || ex is InvalidOperationException || ex is FormatException)
+		{
+		}
 		turn.MovedTo = place;
 		this.LocationChanged?.Invoke(place);
 		return "Moved. You are now at: " + place + ". Carry on naturally; don't mention the tool.";
