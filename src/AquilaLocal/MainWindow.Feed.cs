@@ -127,7 +127,7 @@ public partial class MainWindow
 	/// <summary>How she and the others in these posts look, so she recognises them.</summary>
 	private string FeedLooks(CompanionRuntime runtime, string name, string personaId, IEnumerable<FeedPost> posts)
 	{
-		System.Text.StringBuilder sb = new System.Text.StringBuilder("How the people in these pictures look:\n");
+		System.Text.StringBuilder sb = new System.Text.StringBuilder("How the people in these pictures look (anyone who fits none of these is someone else, a stranger, not you):\n");
 		string mine;
 		try
 		{

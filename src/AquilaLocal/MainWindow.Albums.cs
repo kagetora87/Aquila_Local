@@ -536,7 +536,7 @@ public partial class MainWindow
 	/// <summary>How she and the others in an album look, so she recognises herself and them in the pictures.</summary>
 	private string AlbumLooks(CompanionRuntime runtime, string name, string personaId, Album album)
 	{
-		System.Text.StringBuilder sb = new System.Text.StringBuilder("How the people in these pictures look:\n");
+		System.Text.StringBuilder sb = new System.Text.StringBuilder("How the people in these pictures look (anyone who fits none of these is someone else, a stranger, not you):\n");
 		string mine;
 		try
 		{

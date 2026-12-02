@@ -880,7 +880,7 @@ public partial class MainWindow
 				context = Playground.Context(runtime.Config.PersonalitySheet, today?.Line(now) ?? "", moodText, book, Whereabouts.Get(personaId)?.Line(now) ?? "", now, VoiceSamples(personaId), userName);
 			}
 			string system = looking ? Playground.PicturePrompt(name, userName, self, gender) : Playground.Prompt(name, userName, self, gender);
-			string user = looking ? Playground.PictureUser(context, drop, reader, keys.Count, remaining, userName) : Playground.User(context, drop, reader, passage, end, userName);
+			string user = looking ? Playground.PictureUser(context, drop, reader, keys.Count, remaining, userName, KnownLooks(personaId, name)) : Playground.User(context, drop, reader, passage, end, userName);
 			ReadingResult result = Playground.Parse(await AskInnerLifeAsync(system, user, ct, 1500, 0.9, images), now)
 				?? Playground.Parse(await AskInnerLifeAsync(system, user, ct, 1500, 0.75, images), now)
 				?? throw new InvalidDataException("the chat model's account of " + name + "'s reading wasn't usable.");
@@ -942,6 +942,11 @@ public partial class MainWindow
 					MoodWhy = result.MoodWhy,
 					Note = (ReaderWords(drop, reader) + (session.Changes.Count > 0 ? ". " + string.Join("; ", session.Changes) : "")).Trim()
 				};
+				if (looking)
+				{
+					// Who they recognised in the pictures, not a guess made before they looked.
+					(entry.SheIsInIt, entry.TheyAreInIt) = Playground.InThem(result, name, userName);
+				}
 				LivingPolicy policy = settings.Living.Policy();
 				if (settings.Living.MessageFirst && away && (result.Urge >= policy.ReachOutAbove || (left != null && result.Urge >= policy.ReachOutAbove * 0.6)) && WhyNotTell(personaId, now, policy) == null)
 				{

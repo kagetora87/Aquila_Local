@@ -318,37 +318,81 @@ public partial class MainWindow
 		List<(string, string, string)> people = new List<(string, string, string)>();
 		foreach (string id in personaIds.Distinct().Take(PicturePrompt.MaxOthers))
 		{
-			try
+			(string Name, string Gender, string Looks)? one = LooksOf(id);
+			if (one.HasValue)
 			{
-				PersonaConfig config = companion.Registry.LoadConfig(id);
-				string looks;
-				if (companion.IsSetUp(id))
-				{
-					CompanionRuntime runtime = companion.Open(id);
-					try
-					{
-						looks = AppearanceCaption.For(config.Name, runtime.Store.ReadAppearance());
-					}
-					catch (AppearanceCardUnavailableException)
-					{
-						looks = CompanionHost.Looks(runtime);
-					}
-				}
-				else
-				{
-					looks = SeedCaption.For(config.Name, config.Seed.Appearance, true);
-				}
-				if (looks.Trim().Length > 0)
-				{
-					people.Add((config.Name, config.Gender, looks));
-				}
-			}
-			catch (Exception ex) when (ex is PersonaConfigException || ex is IOException || ex is DriveStateUnavailableException || ex is UnauthorizedAccessException)
-			{
-				Notice("Couldn't read " + id + "'s looks for the picture: " + ex.Message);
+				people.Add(one.Value);
 			}
 		}
 		return people;
+	}
+
+	/// <summary>A companion's name, gender and looks (their appearance card, else their seed), or null if there's nothing to go on.</summary>
+	private (string Name, string Gender, string Looks)? LooksOf(string id)
+	{
+		try
+		{
+			PersonaConfig config = companion.Registry.LoadConfig(id);
+			string looks;
+			if (companion.IsSetUp(id))
+			{
+				CompanionRuntime runtime = companion.Open(id);
+				try
+				{
+					looks = AppearanceCaption.For(config.Name, runtime.Store.ReadAppearance());
+				}
+				catch (AppearanceCardUnavailableException)
+				{
+					looks = CompanionHost.Looks(runtime);
+				}
+			}
+			else
+			{
+				looks = SeedCaption.For(config.Name, config.Seed.Appearance, true);
+			}
+			return looks.Trim().Length > 0 ? (config.Name, config.Gender, looks) : null;
+		}
+		catch (Exception ex) when (ex is PersonaConfigException || ex is IOException || ex is DriveStateUnavailableException || ex is UnauthorizedAccessException)
+		{
+			Notice("Couldn't read " + id + "'s looks for the picture: " + ex.Message);
+			return null;
+		}
+	}
+
+	/// <summary>
+	/// Everyone a companion knows, by their looks, so they can tell who's in a picture: themselves, you, and the other
+	/// companions in their life (all of them for the Self Construct). Anyone who fits none of these is a stranger.
+	/// </summary>
+	private string KnownLooks(string personaId, string name)
+	{
+		bool self = IsSelf(personaId);
+		System.Text.StringBuilder sb = new System.Text.StringBuilder("The people you know, and how each of them looks (anyone in a picture who fits none of these is a stranger):\n");
+		int count = 0;
+		if (!self)
+		{
+			(string Name, string Gender, string Looks)? mine = LooksOf(personaId);
+			if (mine.HasValue)
+			{
+				sb.Append("- You (").Append(name).Append("): ").Append(mine.Value.Looks.Trim().Truncate(600)).Append('\n');
+				count++;
+			}
+		}
+		(string Name, string Looks)? you = YouAsSeenBy(personaId);
+		if (you.HasValue)
+		{
+			sb.Append("- ").Append(you.Value.Name.Length > 0 ? you.Value.Name : UserNameForCompanions()).Append(": ").Append(you.Value.Looks.Trim().Truncate(400)).Append('\n');
+			count++;
+		}
+		foreach ((string Id, string Name) other in CompanionNames().Where(((string Id, string Name) c) => c.Id != personaId && !IsSelf(c.Id) && (self || MayKnow(c.Id, personaId))).Take(10))
+		{
+			(string Name, string Gender, string Looks)? looks = LooksOf(other.Id);
+			if (looks.HasValue)
+			{
+				sb.Append("- ").Append(looks.Value.Name).Append(": ").Append(looks.Value.Looks.Trim().Truncate(400)).Append('\n');
+				count++;
+			}
+		}
+		return count == 0 ? "" : sb.ToString().TrimEnd();
 	}
 
 	/// <summary>The image prompt is written as a chore: on a helper PC's model when one is free, else on the chat model's second slot.</summary>
