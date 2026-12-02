@@ -222,7 +222,7 @@ public partial class MainWindow
 			DailyState? today = Today.Load(personaId, now);
 			MoodState? moodNow = companion.Moods.Current(personaId);
 			string moodText = moodNow == null ? "" : moodNow.Word + ", " + MoodRules.Decayed(moodNow, now).ToString("0") + "/10" + (moodNow.Why.Length > 0 ? " (" + moodNow.Why + ")" : "");
-			string context = Playground.Context(runtime.Config.PersonalitySheet, today?.Line(now) ?? "", moodText, null, Whereabouts.Get(personaId)?.Line(now) ?? "", now);
+			string context = Playground.Context(runtime.Config.PersonalitySheet, today?.Line(now) ?? "", moodText, null, Whereabouts.Get(personaId)?.Line(now) ?? "", now, latest: LatestStory(personaId, name));
 			context = context.TrimEnd() + "\n\n" + FeedLooks(runtime, name, personaId, posts);
 			Dictionary<string, string> names = CompanionNames().ToDictionary(((string Id, string Name) p) => p.Id, ((string Id, string Name) p) => p.Name);
 			Func<string, string> nameOf = (string id) => names.TryGetValue(id, out string? n) ? n : "";
@@ -404,7 +404,7 @@ public partial class MainWindow
 			FeedPost probe = new FeedPost { By = personaId, Tags = present.Append(Feed.You).ToList() };
 			MoodState? moodNow = companion.Moods.Current(personaId);
 			string moodText = moodNow == null ? "" : moodNow.Word + ", " + MoodRules.Decayed(moodNow, now).ToString("0") + "/10";
-			string context = Playground.Context(runtime.Config.PersonalitySheet, Today.Load(personaId, now)?.Line(now) ?? "", moodText, null, Whereabouts.Get(personaId)?.Line(now) ?? "", now);
+			string context = Playground.Context(runtime.Config.PersonalitySheet, Today.Load(personaId, now)?.Line(now) ?? "", moodText, null, Whereabouts.Get(personaId)?.Line(now) ?? "", now, latest: LatestStory(personaId, name));
 			context = context.TrimEnd() + "\n\n" + FeedLooks(runtime, name, personaId, new[] { probe });
 			string story = PictureBackstory(path, personaId);
 			string user = context + "\n\nThe picture: " + (story.Length > 0 ? story : "from your chat with " + userName + ".") + "\n\nReturn the JSON now.";

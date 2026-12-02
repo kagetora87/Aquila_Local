@@ -716,7 +716,7 @@ public partial class MainWindow
 			DailyState? today = Today.Load(personaId, now);
 			MoodState? moodNow = companion.Moods.Current(personaId);
 			string moodText = moodNow == null ? "" : moodNow.Word + ", " + MoodRules.Decayed(moodNow, now).ToString("0") + "/10" + (moodNow.Why.Length > 0 ? " (" + moodNow.Why + ")" : "");
-			string context = Playground.Context(runtime.Config.PersonalitySheet, today?.Line(now) ?? "", moodText, null, Whereabouts.Get(personaId)?.Line(now) ?? "", now);
+			string context = Playground.Context(runtime.Config.PersonalitySheet, today?.Line(now) ?? "", moodText, null, Whereabouts.Get(personaId)?.Line(now) ?? "", now, latest: LatestStory(personaId, name));
 			Dictionary<string, string> names = CompanionNames().ToDictionary(((string Id, string Name) p) => p.Id, ((string Id, string Name) p) => p.Name);
 			context = context.TrimEnd() + "\n\n" + AlbumLooks(runtime, name, personaId, album);
 			string system = Albums.Prompt(name, userName, gender);

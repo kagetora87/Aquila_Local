@@ -869,7 +869,7 @@ public partial class MainWindow
 			{
 				Dictionary<string, Companion.MemoryEntry> known = SelfUnderstanding();
 				string me = known.TryGetValue(SelfConstruct.Me, out Companion.MemoryEntry? m) ? "\n\nWhat you understand about " + userName + ":\n" + m.Text : "";
-				context = Playground.Context(SelfSheet() + me, "", "", null, "", now, VoiceSamples(personaId), userName);
+				context = Playground.Context(SelfSheet() + me, "", "", null, "", now, VoiceSamples(personaId), userName, LatestStory(personaId, name));
 			}
 			else
 			{
@@ -877,7 +877,7 @@ public partial class MainWindow
 				DailyState? today = Today.Load(personaId, now);
 				MoodState? moodNow = companion.Moods.Current(personaId);
 				string moodText = moodNow == null ? "" : moodNow.Word + ", " + MoodRules.Decayed(moodNow, now).ToString("0") + "/10" + (moodNow.Why.Length > 0 ? " (" + moodNow.Why + ")" : "");
-				context = Playground.Context(runtime.Config.PersonalitySheet, today?.Line(now) ?? "", moodText, book, Whereabouts.Get(personaId)?.Line(now) ?? "", now, VoiceSamples(personaId), userName);
+				context = Playground.Context(runtime.Config.PersonalitySheet, today?.Line(now) ?? "", moodText, book, Whereabouts.Get(personaId)?.Line(now) ?? "", now, VoiceSamples(personaId), userName, LatestStory(personaId, name));
 			}
 			string system = looking ? Playground.PicturePrompt(name, userName, self, gender) : Playground.Prompt(name, userName, self, gender);
 			string user = looking ? Playground.PictureUser(context, drop, reader, keys.Count, remaining, userName, KnownLooks(personaId, name)) : Playground.User(context, drop, reader, passage, end, userName);

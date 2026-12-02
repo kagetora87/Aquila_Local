@@ -291,4 +291,13 @@ public sealed class PlaygroundPictureTests
         ReadingResult? both = Playground.Parse("{\"people\":[\"me\",\"Ru\"],\"thoughts\":\"That's us at the pier, I love it.\"}", Now);
         Assert.Equal((true, true), Playground.InThem(both!, "Kayla", "Ru"));
     }
+
+    [Fact]
+    public void The_latest_moments_come_last_and_win_over_older_context()
+    {
+        string ctx = Playground.Context("A sheet.", "", "", null, "", Now, latest: "[Tue 7:05 PM, with Ru] Ru: I'm not coming home tonight.");
+        Assert.EndsWith("I'm not coming home tonight.\n", ctx);
+        Assert.Contains("may contradict it", ctx);
+        Assert.DoesNotContain("The very latest", Playground.Context("A sheet.", "", "", null, "", Now));
+    }
 }

@@ -52,6 +52,34 @@ public partial class MainWindow
 			+ ". Carry on from where that left you (where you are, who you're with, whether you're asleep), not from this chat's last moments]\n" + string.Join("\n", lines.TakeLast(6)) + "\n[End]";
 	}
 
+	/// <summary>
+	/// Where things stand right now for her side activities (reading, albums, the feed, thoughts): the last moments of
+	/// her latest chats and talks, where you are now, and what she's arranged. Without it they go by older memory and
+	/// say things the last chat has already changed.
+	/// </summary>
+	private string LatestStory(string personaId, string name)
+	{
+		List<string> lines = new List<string>();
+		try
+		{
+			lines.AddRange(LastMoments(personaId, name, 4));
+			string you = NowFor(personaId, DateTimeOffset.Now);
+			if (you.Trim().Length > 0)
+			{
+				lines.Add(you.Trim());
+			}
+			string commitments = CommitmentsLine(personaId);
+			if (commitments.Length > 0)
+			{
+				lines.Add(commitments);
+			}
+		}
+		catch (Exception ex) when (ex is IOException || ex is PersonaConfigException || ex is UnauthorizedAccessException || ex is System.Text.Json.JsonException)
+		{
+		}
+		return string.Join("\n", lines);
+	}
+
 	/// <summary>What she's arranged with others and what she decided lately, for any prompt of hers.</summary>
 	private string CommitmentsLine(string personaId)
 	{

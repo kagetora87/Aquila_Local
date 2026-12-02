@@ -511,7 +511,8 @@ public partial class MainWindow
 				config.ImageOfYou.Trim().Length > 0 ? config.ImageOfYou : companion.LoadAboutYou().Appearance,
 				asleep ? DreamThemes.Pick(Random.Shared, top, config.Drives.FirstOrDefault((DriveSpec d) => d.Name == top)?.Description ?? "") : "",
 				asleep ? RecentDreamsOfAll(now) : null,
-				WornWordsOfAll(now));
+				WornWordsOfAll(now),
+				asleep ? "" : LatestStory(personaId, name));
 
 			// Her own sleeping mind picks what the dream grows from; now and then it's just an odd dream from the list.
 			DreamSeed? seed = null;

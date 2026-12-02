@@ -528,7 +528,8 @@ public static class Playground
     }
 
     /// <summary>Who's reading: their sheet, how they are today, and (for a companion) what they're into and going after.</summary>
-    public static string Context(string sheet, string today, string mood, LifeBook? book, string whereNow, DateTimeOffset now, IReadOnlyList<string>? voice = null, string userName = "")
+    /// <param name="latest">The latest moments of their chats and talks, where things stand now (newest of all, so it wins).</param>
+    public static string Context(string sheet, string today, string mood, LifeBook? book, string whereNow, DateTimeOffset now, IReadOnlyList<string>? voice = null, string userName = "", string latest = "")
     {
         var sb = new StringBuilder();
         if (voice != null && voice.Count > 0)
@@ -570,6 +571,10 @@ public static class Playground
                     sb.Append("- [").Append(p.Id).Append("] ").Append(p.Title).Append(" (").Append(p.Progress).Append("/10): ").Append(Reflections.Clip(p.Want, 200)).Append('\n');
                 }
             }
+        }
+        if (latest.Trim().Length > 0)
+        {
+            sb.Append("\nThe very latest, where things stand right now (newer than anything else here; nothing you think, write or leave may contradict it, such as a plan that has since changed):\n").Append(Reflections.Clip(latest.Trim(), 3000)).Append('\n');
         }
         return sb.ToString();
     }

@@ -231,7 +231,8 @@ public sealed record InnerLifeInput(
     string ImageOfYou = "",
     string DreamTheme = "",
     IReadOnlyList<string>? UsedDreams = null,
-    IReadOnlyList<string>? WornWords = null);
+    IReadOnlyList<string>? WornWords = null,
+    string Latest = "");
 
 /// <summary>
 /// What a dream is about tonight, picked at random so dreams don't all come out the same: sometimes led by her
@@ -552,6 +553,10 @@ public static class InnerLifePrompt
         if (input.Asleep && input.DreamTheme.Trim().Length > 0)
         {
             sb.Append('\n').Append(input.DreamTheme.Trim()).Append('\n');
+        }
+        if (!input.Asleep && input.Latest.Trim().Length > 0)
+        {
+            sb.Append("\nThe very latest, where things stand right now (newer than anything above; nothing {s} thinks may contradict it, such as a plan that has since changed):\n").Append(Braces(Clip(input.Latest.Trim(), 3000))).Append('\n');
         }
         sb.Append(input.Asleep ? "\n{S}'s asleep. Write the dream {s}'s having." : "\nWrite {p} next thought.");
         return Genders.Words(sb.ToString(), input.Gender);
