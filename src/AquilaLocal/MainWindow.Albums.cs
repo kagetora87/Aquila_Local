@@ -716,13 +716,13 @@ public partial class MainWindow
 			DailyState? today = Today.Load(personaId, now);
 			MoodState? moodNow = companion.Moods.Current(personaId);
 			string moodText = moodNow == null ? "" : moodNow.Word + ", " + MoodRules.Decayed(moodNow, now).ToString("0") + "/10" + (moodNow.Why.Length > 0 ? " (" + moodNow.Why + ")" : "");
-			string context = Playground.Context(runtime.Config.PersonalitySheet, today?.Line(now) ?? "", moodText, null, Whereabouts.Get(personaId)?.Line(now) ?? "", now, latest: LatestStory(personaId, name));
+			string context = Playground.Context(runtime.Config.PersonalitySheet, today?.Line(now) ?? "", moodText, null, Whereabouts.Get(personaId)?.Line(now) ?? "", now);
 			Dictionary<string, string> names = CompanionNames().ToDictionary(((string Id, string Name) p) => p.Id, ((string Id, string Name) p) => p.Name);
 			context = context.TrimEnd() + "\n\n" + AlbumLooks(runtime, name, personaId, album);
 			string system = Albums.Prompt(name, userName, gender);
 			string user = Albums.User(context, album, photos, personaId, (string id) => names.TryGetValue(id, out string? n) ? n : "", userName, now, (AlbumPhoto p) => PictureBackstory(p.Path, personaId));
-			AlbumVisit visit = Albums.Parse(await AskInnerLifeAsync(system, user, ct, 1200, 0.9, images), photos.Count)
-				?? Albums.Parse(await AskInnerLifeAsync(system, user, ct, 1200, 0.75, images), photos.Count)
+			AlbumVisit visit = Albums.Parse(await AskInnerLifeAsync(new StoryOf(personaId, name), system, user, ct, 1200, 0.9, images), photos.Count)
+				?? Albums.Parse(await AskInnerLifeAsync(new StoryOf(personaId, name), system, user, ct, 1200, 0.75, images), photos.Count)
 				?? throw new InvalidDataException("the chat model's account of " + name + " looking back wasn't usable.");
 			ct.ThrowIfCancellationRequested();
 

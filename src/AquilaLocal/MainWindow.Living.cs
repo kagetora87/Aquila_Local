@@ -159,6 +159,11 @@ public partial class MainWindow
 		{
 			LivingPolicy policy = settings.Living.Policy();
 			DateTimeOffset now = DateTimeOffset.Now;
+			// A chat that's gone quiet: what it ended on is noted first, so everything after starts from there.
+			if (await MaybeNoteEndingAsync(now))
+			{
+				return;
+			}
 			List<PersonaEntry> personas = LivingPersonas();
 			if (personas.Count == 0)
 			{
@@ -511,8 +516,7 @@ public partial class MainWindow
 				config.ImageOfYou.Trim().Length > 0 ? config.ImageOfYou : companion.LoadAboutYou().Appearance,
 				asleep ? DreamThemes.Pick(Random.Shared, top, config.Drives.FirstOrDefault((DriveSpec d) => d.Name == top)?.Description ?? "") : "",
 				asleep ? RecentDreamsOfAll(now) : null,
-				WornWordsOfAll(now),
-				asleep ? "" : LatestStory(personaId, name));
+				WornWordsOfAll(now));
 
 			// Her own sleeping mind picks what the dream grows from; now and then it's just an odd dream from the list.
 			DreamSeed? seed = null;
@@ -520,7 +524,7 @@ public partial class MainWindow
 			{
 				SetLivingStatus(name + " is drifting off…");
 				string kind = Genders.Words(DreamSeeds.KindLine(Random.Shared, history.Where((JournalEntry e) => e.Kind == ThoughtKinds.Dream).Select((JournalEntry e) => e.Text)), config.Gender);
-				seed = DreamSeeds.Parse(await AskInnerLifeAsync(DreamSeeds.Prompt(name, config.Gender), InnerLifePrompt.WriterUser(input with { DreamTheme = "" }) + kind, ct));
+				seed = DreamSeeds.Parse(await AskInnerLifeAsync(new StoryOf(personaId, name), DreamSeeds.Prompt(name, config.Gender), InnerLifePrompt.WriterUser(input with { DreamTheme = "" }) + kind, ct));
 				if (seed != null)
 				{
 					input = input with { DreamTheme = DreamSeeds.Line(Random.Shared, seed) };
@@ -535,7 +539,7 @@ public partial class MainWindow
 				SetLivingStatus(name + " is lying awake, thinking…");
 			}
 			string system = asleep ? InnerLifePrompt.DreamSystem(name, config.Gender) : InnerLifePrompt.WriterSystem(name, canLookUp, config.Gender);
-			InnerThought thought = InnerLifePrompt.Parse(await AskInnerLifeAsync(system, InnerLifePrompt.WriterUser(input), ct), name);
+			InnerThought thought = InnerLifePrompt.Parse(await AskInnerLifeAsync(new StoryOf(personaId, name), system, InnerLifePrompt.WriterUser(input), ct), name);
 			JournalEntry entry = new JournalEntry { PersonaId = personaId, At = now };
 			if (thought.LookUp.Length > 0 && canLookUp)
 			{
@@ -544,7 +548,7 @@ public partial class MainWindow
 				if (found.Length > 0)
 				{
 					SetLivingStatus(name + " is reading about “" + thought.LookUp + "”…");
-					InnerThought after = InnerLifePrompt.Parse(await AskInnerLifeAsync(InnerLifePrompt.WriterSystem(name, canLookUp: false, config.Gender), InnerLifePrompt.AfterLookUpUser(input, thought, found), ct), name);
+					InnerThought after = InnerLifePrompt.Parse(await AskInnerLifeAsync(new StoryOf(personaId, name), InnerLifePrompt.WriterSystem(name, canLookUp: false, config.Gender), InnerLifePrompt.AfterLookUpUser(input, thought, found), ct), name);
 					thought = after with { LookUp = thought.LookUp, MoodWord = after.MoodWord.Length > 0 ? after.MoodWord : thought.MoodWord, MoodStrength = after.MoodWord.Length > 0 ? after.MoodStrength : thought.MoodStrength, MoodWhy = after.MoodWord.Length > 0 ? after.MoodWhy : thought.MoodWhy };
 				}
 				else
@@ -713,9 +717,17 @@ public partial class MainWindow
 		return await DrawAsync(model, AquilaLocal.Companion.Pictures.PicturePrompt.WithReferences(prompt, references.Count), forVideo ? AquilaLocal.Companion.Pictures.VideoRequest.StillSize : request.Size(), references, name + " dream", ct);
 	}
 
-	/// <summary>One JSON answer from the chat model's second slot (the conversation's cache on slot 0 is untouched).</summary>
-	private async Task<string> AskInnerLifeAsync(string system, string user, CancellationToken ct, int maxTokens = 700, double temperature = 0.95, IReadOnlyList<string>? images = null)
+	/// <summary>
+	/// One JSON answer from the chat model's second slot (the conversation's cache on slot 0 is untouched). The one
+	/// door for everything that adds to a companion's story: with <paramref name="story"/> set, "what just happened"
+	/// is attached after the task, so the answer starts from the latest moments wherever they happened.
+	/// </summary>
+	private async Task<string> AskInnerLifeAsync(StoryOf story, string system, string user, CancellationToken ct, int maxTokens = 700, double temperature = 0.95, IReadOnlyList<string>? images = null)
 	{
+		if (!string.IsNullOrEmpty(story.PersonaId))
+		{
+			user = StoryNow.Attach(user, StoryBlock(story.PersonaId, story.Name));
+		}
 		// Pictures (data URLs) go with the text for a model that can see.
 		JsonNode content = user;
 		if (images is { Count: > 0 })

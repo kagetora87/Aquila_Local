@@ -284,7 +284,7 @@ public partial class MainWindow
 			List<Place> candidates = PlacesAlbum.Candidates(ask.Wording);
 			List<(string Id, string Name, string Home)> people = PeopleThere(ask);
 			string user = PlacePrompt.User(ask.Wording, WhoIsThere(ask, people), PlaceHappening(ask), KnownPlaces(ask), candidates, now, people.Select(((string Id, string Name, string Home) p) => (p.Name, p.Home)).ToList());
-			string answer = await AskInnerLifeAsync(PlacePrompt.System(), user, ct, 500, 0.4);
+			string answer = await AskInnerLifeAsync(StoryOf.None, PlacePrompt.System(), user, ct, 500, 0.4);
 			PlaceDecision decision = PlacePrompt.Parse(answer, candidates) ?? throw new InvalidOperationException("The model's answer about the place couldn't be read: " + Squeeze(answer, 200));
 			ApplyHomeChange(decision, people, ask, now);
 			place = decision.MatchId.Length > 0 ? PlacesAlbum.Get(decision.MatchId) : null;

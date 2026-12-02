@@ -3,8 +3,12 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using AquilaLocal.Companion;
 using AquilaLocal.Companion.Group;
+using AquilaLocal.Companion.Living;
 
 namespace AquilaLocal;
 
@@ -23,8 +27,8 @@ public partial class MainWindow
 	}
 
 	/// <summary>Chats she's been in (her own, or someone else's as a guest), latest scene first.</summary>
-	private List<ChatSession> ScenesOf(string personaId, int take = 2) =>
-		chats.Where((ChatSession c) => !c.IsCall && c.Turns.Count > 0 && (c.PersonaId == personaId || c.Guests.Any((ChatGuest g) => g.PersonaId == personaId)))
+	private List<ChatSession> ScenesOf(string personaId, int take = 2, bool calls = false) =>
+		chats.Where((ChatSession c) => (calls || !c.IsCall) && c.Turns.Count > 0 && (c.PersonaId == personaId || c.Guests.Any((ChatGuest g) => g.PersonaId == personaId)))
 			.OrderByDescending(LastMomentOf).Take(take).ToList();
 
 	/// <summary>The last few moments of the latest scene she was in, when it's someone else's chat and newer than her own; else "".</summary>
@@ -53,38 +57,151 @@ public partial class MainWindow
 	}
 
 	/// <summary>
-	/// Where things stand right now for her side activities (reading, albums, the feed, thoughts): the last moments of
-	/// her latest chats and talks, where you are now, and what she's arranged. Without it they go by older memory and
-	/// say things the last chat has already changed.
+	/// Whose story a request to the side model adds to (so it's given "what just happened" first), or
+	/// <see cref="None"/> for a chore that isn't part of anyone's story (picking a gesture, tidying memory…).
+	/// Every request has to say which: that's how no feature can forget the latest context.
 	/// </summary>
-	private string LatestStory(string personaId, string name)
+	private readonly record struct StoryOf(string PersonaId, string Name)
 	{
-		List<string> lines = new List<string>();
+		public static StoryOf None => default;
+	}
+
+	private Endings? endingsBook;
+
+	/// <summary>Endings that stick (Data\living\standing.json).</summary>
+	private Endings EndingsBook => endingsBook ??= new Endings(Path.Combine(companion.LivingRoot, "standing.json"));
+
+	/// <summary>
+	/// "What just happened" for one companion, from everywhere in the app: the last moments of her latest chats,
+	/// calls and talks, her own latest doings (reading, outings, albums, the feed, thoughts), how recent scenes ended,
+	/// where she is, where you are, and what she's arranged. Newest last.
+	/// </summary>
+	private string StoryBlock(string personaId, string name)
+	{
+		DateTimeOffset now = DateTimeOffset.Now;
+		List<StoryMoment> moments = new List<StoryMoment>();
+		List<string> standing = new List<string>();
+		string whereNow = "", userNow = "", commitments = "";
 		try
 		{
-			lines.AddRange(LastMoments(personaId, name, 4));
-			string you = NowFor(personaId, DateTimeOffset.Now);
-			if (you.Trim().Length > 0)
+			moments.AddRange(LastMomentsTimed(personaId, name, 4));
+			if (!IsSelf(personaId))
 			{
-				lines.Add(you.Trim());
+				foreach (JournalEntry e in Journal.Read(personaId).Where((JournalEntry e) => now - e.At < TimeSpan.FromHours(12)).TakeLast(5))
+				{
+					moments.Add(new StoryMoment(e.At, "on " + Genders.Possessive(GenderOf(personaId)) + " own", "(" + e.Kind + ") " + e.Text + (e.Message.Length > 0 ? " Then messaged " + UserNameForCompanions() + ": " + e.Message : "")));
+				}
+				whereNow = Whereabouts.Get(personaId)?.Line(now) ?? "";
 			}
-			string commitments = CommitmentsLine(personaId);
-			if (commitments.Length > 0)
-			{
-				lines.Add(commitments);
-			}
+			EndingsBook.Reload();
+			standing = Endings.Lines(EndingsBook.StandingFor(personaId, now), now);
+			userNow = NowFor(personaId, now);
+			commitments = CommitmentsLine(personaId, withEndings: false);
 		}
 		catch (Exception ex) when (ex is IOException || ex is PersonaConfigException || ex is UnauthorizedAccessException || ex is System.Text.Json.JsonException)
 		{
 		}
-		return string.Join("\n", lines);
+		return StoryNow.Block(name, moments, standing, whereNow, userNow, commitments, now);
+	}
+
+	/// <summary>
+	/// Endings that stick: when a chat has gone quiet, the side model reads how it ended and notes what stands from
+	/// it for everyone who was there. One chat per tick. True if it ran.
+	/// </summary>
+	private async Task<bool> MaybeNoteEndingAsync(DateTimeOffset now)
+	{
+		if (LivingBusy || !engine.Ready)
+		{
+			return false;
+		}
+		EndingsBook.Reload();
+		ChatSession? chat = chats.Where((ChatSession c) => c.IsCompanion && c.Turns.Any((Turn t) => t.Status == "complete"))
+			.Where((ChatSession c) => EndingsBook.Due(c.Id, LastMomentOf(c), now))
+			.OrderByDescending(LastMomentOf).FirstOrDefault();
+		if (chat == null)
+		{
+			return false;
+		}
+		DateTimeOffset last = LastMomentOf(chat);
+		List<string> ids = chat.Guests.Select((ChatGuest g) => g.PersonaId).Prepend(chat.PersonaId).Where((string id) => id.Length > 0).Distinct().ToList();
+		string userName = UserNameForCompanions();
+		List<string> lines = new List<string>();
+		foreach (Turn t in chat.Turns.Where((Turn t) => t.Status == "complete").TakeLast(8))
+		{
+			if (!t.Unprompted && t.User.Trim().Length > 0)
+			{
+				lines.Add(userName + ": " + Squeeze(ThoughtMarkup.StripThoughts(Attachments.VisibleText(t)), 500));
+			}
+			if (t.Answer.Trim().Length > 0)
+			{
+				lines.Add((t.ByGuest ? t.SpeakerName : chat.PersonaName) + ": " + Squeeze(ThoughtMarkup.StripThoughts(t.Answer), 600));
+			}
+		}
+		List<StandingNote> before = EndingsBook.Notes.Where((StandingNote n) => n.Stands(now) && n.PersonaIds.Intersect(ids).Any()).ToList();
+		livingRunning = true;
+		livingCts = new CancellationTokenSource();
+		try
+		{
+			SetLivingStatus("Noting how your chat with " + chat.PersonaName + " ended…");
+			string answer = await AskInnerLifeAsync(StoryOf.None, Endings.Prompt(userName), Endings.User((chat.IsCall ? "(a call)\n" : "") + string.Join("\n", lines), before, last, now), livingCts.Token, 400, 0.2);
+			EndingRead? read = Endings.Parse(answer);
+			EndingsBook.Reload();
+			if (read == null)
+			{
+				// Unreadable: try again next tick, but not forever.
+				EndingsBook.ReadThrough[chat.Id] = last;
+			}
+			else
+			{
+				EndingsBook.Apply(read, chat.Id, ids, last, now);
+			}
+			EndingsBook.Save();
+		}
+		catch (Exception ex) when (ex is IOException || ex is HttpRequestException || ex is OperationCanceledException || ex is PersonaConfigException || ex is System.Text.Json.JsonException || ex is InvalidOperationException)
+		{
+			LivingProblem("Noting how a chat ended: " + ex.Message);
+			if (ex is not OperationCanceledException)
+			{
+				// Not tried again and again: it's read afresh once the chat moves on.
+				try
+				{
+					EndingsBook.ReadThrough[chat.Id] = last;
+					EndingsBook.Save();
+				}
+				catch (Exception inner) when (inner is IOException || inner is UnauthorizedAccessException)
+				{
+				}
+			}
+		}
+		finally
+		{
+			livingRunning = false;
+			livingCts?.Dispose();
+			livingCts = null;
+		}
+		return true;
 	}
 
 	/// <summary>What she's arranged with others and what she decided lately, for any prompt of hers.</summary>
-	private string CommitmentsLine(string personaId)
+	private string CommitmentsLine(string personaId, bool withEndings = true)
 	{
 		DateTimeOffset now = DateTimeOffset.Now;
 		List<string> parts = new List<string>();
+		if (withEndings)
+		{
+			try
+			{
+				EndingsBook.Reload();
+				List<string> standing = Endings.Lines(EndingsBook.StandingFor(personaId, now), now);
+				if (standing.Count > 0)
+				{
+					parts.Add("[How recent scenes ended, and what still stands from them until something changes it: " + string.Join(" ", standing) + "]");
+				}
+			}
+			catch (Exception ex) when (ex is PersonaConfigException || ex is IOException || ex is UnauthorizedAccessException)
+			{
+			}
+		}
 		try
 		{
 			string plans = MeetupPlans.Line(Meetups.Plans, personaId, now);

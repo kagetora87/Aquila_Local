@@ -128,7 +128,7 @@ public partial class MainWindow
 			}
 			CompanionRuntime runtime = companion.Open(a);
 			string ties = Relationships.Render(a, aName, new List<(string, string)> { (b, bName) });
-			string answer = await AskInnerLifeAsync(MeetupPrompt.PlanSystem(aName, bName, runtime.Config.Gender) + "\n\n[Who " + aName + " is]\n" + runtime.Config.PersonalitySheet,
+			string answer = await AskInnerLifeAsync(new StoryOf(a, aName), MeetupPrompt.PlanSystem(aName, bName, runtime.Config.Gender) + "\n\n[Who " + aName + " is]\n" + runtime.Config.PersonalitySheet,
 				MeetupPrompt.PlanUser(aName, bName, ties, mine?.Line(now) ?? "unknown", theirs?.Line(now) ?? "unknown", (string.Join("\n", LastMoments(a, aName, 6)) + "\n" + CommitmentsLine(a)).Trim(), now), ct, 300, 0.8);
 			(bool reach, string mode, string reason) = MeetupPrompt.ParsePlan(answer);
 			if (!reach)
@@ -284,7 +284,7 @@ public partial class MainWindow
 				if (m.Lines % MeetupRules.NarratorEvery == 0 || m.Lines == 3 || Goodbye(line) || said == MeetupRules.MaxLinesPerSitting - 1)
 				{
 					SetLivingStatus("Following " + pair + "…");
-					MeetupRead? read = MeetupPrompt.ParseRead(await AskInnerLifeAsync(MeetupPrompt.NarratorSystem(m.AName, m.BName), MeetupPrompt.NarratorUser(Transcript(TalkLog.Last(m.Id, 16)), m.Mode, m.Place, at), ct, 500, 0.4), at);
+					MeetupRead? read = MeetupPrompt.ParseRead(await AskInnerLifeAsync(StoryOf.None, MeetupPrompt.NarratorSystem(m.AName, m.BName), MeetupPrompt.NarratorUser(Transcript(TalkLog.Last(m.Id, 16)), m.Mode, m.Place, at), ct, 500, 0.4), at);
 					if (read != null)
 					{
 						await ApplyReadAsync(m, read, ct);
@@ -440,24 +440,27 @@ public partial class MainWindow
 	}
 
 	/// <summary>Her last moments with whoever she last talked to (you, or another companion), oldest first, with times.</summary>
-	private List<string> LastMoments(string personaId, string name, int count)
+	private List<string> LastMoments(string personaId, string name, int count) =>
+		LastMomentsTimed(personaId, name, count).Select((AquilaLocal.Companion.Living.StoryMoment m) => "[" + m.At.ToLocalTime().ToString("ddd h:mm tt", CultureInfo.InvariantCulture) + ", " + m.Where + "] " + m.Text).ToList();
+
+	/// <summary>The last moments of her latest chats (her own and ones she was a guest in) and her latest talk, oldest first.</summary>
+	private List<AquilaLocal.Companion.Living.StoryMoment> LastMomentsTimed(string personaId, string name, int count)
 	{
-		List<(DateTimeOffset At, string Text)> moments = new List<(DateTimeOffset, string)>();
+		List<AquilaLocal.Companion.Living.StoryMoment> moments = new List<AquilaLocal.Companion.Living.StoryMoment>();
 		string userName = UserNameForCompanions();
 		// Her own chats and the ones she was a guest in: the latest scene is wherever she last was.
-		foreach (ChatSession chat in ScenesOf(personaId, 2))
+		foreach (ChatSession chat in ScenesOf(personaId, 3, calls: true))
 		{
-			string with = chat.PersonaId == personaId ? userName : userName + " and " + chat.PersonaName + ", in " + chat.PersonaName + "'s place in the story";
+			string with = (chat.IsCall ? "on a call " : "") + (chat.PersonaId == personaId ? "with " + userName : "with " + userName + " and " + chat.PersonaName + ", in " + chat.PersonaName + "'s place in the story");
 			foreach (Turn t in chat.Turns.Where((Turn t) => t.Status == "complete").TakeLast(count))
 			{
-				string when = "[" + t.Created.ToLocalTime().ToString("ddd h:mm tt", CultureInfo.InvariantCulture) + ", with " + with + "] ";
 				if (!t.Unprompted && t.User.Trim().Length > 0)
 				{
-					moments.Add((t.Created, when + userName + ": " + Squeeze(ThoughtMarkup.StripThoughts(Attachments.VisibleText(t)), 400)));
+					moments.Add(new AquilaLocal.Companion.Living.StoryMoment(t.Created, with, userName + ": " + Squeeze(ThoughtMarkup.StripThoughts(Attachments.VisibleText(t)), 400)));
 				}
 				if (t.Answer.Trim().Length > 0)
 				{
-					moments.Add((t.AnsweredAt ?? t.Created, when + (t.ByGuest ? t.SpeakerName : chat.PersonaName.Length > 0 ? chat.PersonaName : name) + ": " + Squeeze(ThoughtMarkup.StripThoughts(t.Answer), 500)));
+					moments.Add(new AquilaLocal.Companion.Living.StoryMoment(t.AnsweredAt ?? t.Created, with, (t.ByGuest ? t.SpeakerName : chat.PersonaName.Length > 0 ? chat.PersonaName : name) + ": " + Squeeze(ThoughtMarkup.StripThoughts(t.Answer), 500)));
 				}
 			}
 		}
@@ -466,11 +469,11 @@ public partial class MainWindow
 		{
 			foreach (MeetupLine l in TalkLog.Last(talk.Id, count))
 			{
-				string when = "[" + l.At.ToLocalTime().ToString("ddd h:mm tt", CultureInfo.InvariantCulture) + ", with " + talk.NameOf(talk.Other(personaId)) + ", " + MeetupModes.Words(l.Mode) + "] ";
-				moments.Add((l.At, when + (l.Kind == "said" ? l.SpeakerName + ": " + Squeeze(ThoughtMarkup.StripThoughts(l.Text), 400) : "(" + l.Text + ")")));
+				string where = "with " + talk.NameOf(talk.Other(personaId)) + ", " + MeetupModes.Words(l.Mode);
+				moments.Add(new AquilaLocal.Companion.Living.StoryMoment(l.At, where, l.Kind == "said" ? l.SpeakerName + ": " + Squeeze(ThoughtMarkup.StripThoughts(l.Text), 400) : "(" + l.Text + ")"));
 			}
 		}
-		return moments.OrderBy(((DateTimeOffset At, string Text) x) => x.At).TakeLast(count * 2).Select(((DateTimeOffset At, string Text) x) => x.Text).ToList();
+		return moments.OrderBy((AquilaLocal.Companion.Living.StoryMoment x) => x.At).TakeLast(count * 2).ToList();
 	}
 
 	private static string Squeeze(string text, int max)
@@ -497,7 +500,7 @@ public partial class MainWindow
 		catch (Exception ex) when (ex is IOException || ex is PersonaConfigException || ex is JsonException)
 		{
 		}
-		string answer = await AskInnerLifeAsync(WhereaboutsPrompt.System(name, runtime.Config.Gender), WhereaboutsPrompt.User(name, before, day, LastMoments(personaId, name, 5), now), ct, 300, 0.5);
+		string answer = await AskInnerLifeAsync(StoryOf.None, WhereaboutsPrompt.System(name, runtime.Config.Gender), WhereaboutsPrompt.User(name, before, day, LastMoments(personaId, name, 5), now), ct, 300, 0.5);
 		Whereabouts? found = WhereaboutsPrompt.Parse(answer, personaId, now, "worked out");
 		if (found == null)
 		{
@@ -691,7 +694,7 @@ public partial class MainWindow
 			CompanionRuntime runtime = companion.Open(id);
 			string last = string.Join("\n", chat.Turns.Where((Turn t) => t.Status == "complete").TakeLast(3).Select((Turn t) => (t.Unprompted ? "" : userName + ": " + Squeeze(ThoughtMarkup.StripThoughts(t.User), 300) + "\n") + name + ": " + Squeeze(ThoughtMarkup.StripThoughts(t.Answer), 300)));
 			string user = "[Who " + name + " is]\n" + runtime.Config.PersonalitySheet + "\n\n[The person " + name + " chats with: " + userName + "]\n[Going out: with " + other + (m.Place.Length > 0 ? " to " + m.Place : "") + (m.Doing.Length > 0 ? ", " + m.Doing : "") + (m.Until is DateTimeOffset u ? ", until about " + u.ToLocalTime().ToString("h:mm tt", CultureInfo.InvariantCulture) : "") + "]\n" + (last.Length > 0 ? "[Their last messages]\n" + last + "\n[End]" : "");
-			(string kind, string message) = MeetupPrompt.ParseAway(await AskInnerLifeAsync(MeetupPrompt.AwaySystem(name, runtime.Config.Gender), user, ct, 300, 0.8));
+			(string kind, string message) = MeetupPrompt.ParseAway(await AskInnerLifeAsync(new StoryOf(id, name), MeetupPrompt.AwaySystem(name, runtime.Config.Gender), user, ct, 300, 0.8));
 			if (message.Length == 0)
 			{
 				continue;

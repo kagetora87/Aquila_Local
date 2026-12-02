@@ -314,7 +314,7 @@ public partial class MainWindow
 		try
 		{
 			using CancellationTokenSource cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
-			string raw = await AskInnerLifeAsync(SelfPrompt.AnswerSystem(userName, herName, SelfSheet(), aboutMe, withHer), SelfPrompt.AnswerUser(userName, herName, transcript, typed), cts.Token, 700, 0.8);
+			string raw = await AskInnerLifeAsync(StoryOf.None, SelfPrompt.AnswerSystem(userName, herName, SelfSheet(), aboutMe, withHer), SelfPrompt.AnswerUser(userName, herName, transcript, typed), cts.Token, 700, 0.8);
 			string? reply = SelfPrompt.ParseReply(raw);
 			if (reply == null)
 			{
@@ -450,7 +450,7 @@ public partial class MainWindow
 			for (int i = 0; i < parts.Count; i++)
 			{
 				ct.ThrowIfCancellationRequested();
-				string raw = await AskInnerLifeAsync(SelfPrompt.DigestSystem(userName), SelfPrompt.DigestUser(chat.PersonaName, DayWords(day), i + 1, parts.Count, parts[i]), ct, 2200, 0.6);
+				string raw = await AskInnerLifeAsync(StoryOf.None, SelfPrompt.DigestSystem(userName), SelfPrompt.DigestUser(chat.PersonaName, DayWords(day), i + 1, parts.Count, parts[i]), ct, 2200, 0.6);
 				string? text = SelfPrompt.ParseDigest(raw);
 				if (text != null)
 				{
@@ -471,7 +471,7 @@ public partial class MainWindow
 		List<(string Id, string Name)> names = CompanionNames();
 		List<(string About, string Text)> understood = known.Select((KeyValuePair<string, Companion.MemoryEntry> k) => (k.Key == SelfConstruct.Me ? SelfConstruct.Me : names.FirstOrDefault(((string Id, string Name) n) => n.Id == k.Key).Name ?? k.Key, k.Value.Text)).ToList();
 		ct.ThrowIfCancellationRequested();
-		string journalRaw = await AskInnerLifeAsync(SelfPrompt.JournalSystem(userName, SelfSheet()), SelfPrompt.JournalUser(userName, DayWords(day), digests, understood), ct, 4500, 0.75);
+		string journalRaw = await AskInnerLifeAsync(StoryOf.None, SelfPrompt.JournalSystem(userName, SelfSheet()), SelfPrompt.JournalUser(userName, DayWords(day), digests, understood), ct, 4500, 0.75);
 		SelfDay written = SelfPrompt.ParseJournal(journalRaw) ?? throw new InvalidOperationException("the journal entry came back unreadable.");
 		DateTimeOffset now = DateTimeOffset.Now;
 		SelfJournal.Reload();

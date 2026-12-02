@@ -154,7 +154,7 @@ public partial class MainWindow
 				user.Append("\nWhat's going on in ").Append(Genders.Possessive(config.Gender)).Append(" life (memory):\n").Append(memory).Append('\n');
 			}
 			user.Append("\nReturn the JSON now.");
-			DailyState? state = DailyState.Parse(await AskInnerLifeAsync(DailyState.Prompt(config.Name, config.Gender), user.ToString(), ct), DailyState.Day(now));
+			DailyState? state = DailyState.Parse(await AskInnerLifeAsync(new StoryOf(personaId, config.Name), DailyState.Prompt(config.Name, config.Gender), user.ToString(), ct), DailyState.Day(now));
 			if (state != null)
 			{
 				Today.Save(personaId, state);

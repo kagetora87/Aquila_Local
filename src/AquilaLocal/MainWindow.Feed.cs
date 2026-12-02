@@ -222,14 +222,14 @@ public partial class MainWindow
 			DailyState? today = Today.Load(personaId, now);
 			MoodState? moodNow = companion.Moods.Current(personaId);
 			string moodText = moodNow == null ? "" : moodNow.Word + ", " + MoodRules.Decayed(moodNow, now).ToString("0") + "/10" + (moodNow.Why.Length > 0 ? " (" + moodNow.Why + ")" : "");
-			string context = Playground.Context(runtime.Config.PersonalitySheet, today?.Line(now) ?? "", moodText, null, Whereabouts.Get(personaId)?.Line(now) ?? "", now, latest: LatestStory(personaId, name));
+			string context = Playground.Context(runtime.Config.PersonalitySheet, today?.Line(now) ?? "", moodText, null, Whereabouts.Get(personaId)?.Line(now) ?? "", now);
 			context = context.TrimEnd() + "\n\n" + FeedLooks(runtime, name, personaId, posts);
 			Dictionary<string, string> names = CompanionNames().ToDictionary(((string Id, string Name) p) => p.Id, ((string Id, string Name) p) => p.Name);
 			Func<string, string> nameOf = (string id) => names.TryGetValue(id, out string? n) ? n : "";
 			string system = Feed.Prompt(name, userName, gender);
 			string user = Feed.User(context, posts, personaId, nameOf, userName, now, (FeedPost p) => PictureBackstory(p.Path, personaId));
-			AlbumVisit visit = Albums.Parse(await AskInnerLifeAsync(system, user, ct, 1200, 0.9, images), posts.Count)
-				?? Albums.Parse(await AskInnerLifeAsync(system, user, ct, 1200, 0.75, images), posts.Count)
+			AlbumVisit visit = Albums.Parse(await AskInnerLifeAsync(new StoryOf(personaId, name), system, user, ct, 1200, 0.9, images), posts.Count)
+				?? Albums.Parse(await AskInnerLifeAsync(new StoryOf(personaId, name), system, user, ct, 1200, 0.75, images), posts.Count)
 				?? throw new InvalidDataException("the chat model's account of " + name + " scrolling the feed wasn't usable.");
 			ct.ThrowIfCancellationRequested();
 
@@ -404,14 +404,14 @@ public partial class MainWindow
 			FeedPost probe = new FeedPost { By = personaId, Tags = present.Append(Feed.You).ToList() };
 			MoodState? moodNow = companion.Moods.Current(personaId);
 			string moodText = moodNow == null ? "" : moodNow.Word + ", " + MoodRules.Decayed(moodNow, now).ToString("0") + "/10";
-			string context = Playground.Context(runtime.Config.PersonalitySheet, Today.Load(personaId, now)?.Line(now) ?? "", moodText, null, Whereabouts.Get(personaId)?.Line(now) ?? "", now, latest: LatestStory(personaId, name));
+			string context = Playground.Context(runtime.Config.PersonalitySheet, Today.Load(personaId, now)?.Line(now) ?? "", moodText, null, Whereabouts.Get(personaId)?.Line(now) ?? "", now);
 			context = context.TrimEnd() + "\n\n" + FeedLooks(runtime, name, personaId, new[] { probe });
 			string story = PictureBackstory(path, personaId);
 			string user = context + "\n\nThe picture: " + (story.Length > 0 ? story : "from your chat with " + userName + ".") + "\n\nReturn the JSON now.";
 			string system = Feed.ChatPostPrompt(name, userName, runtime.Config.Gender);
 			List<string> images = new List<string> { "data:image/jpeg;base64," + Convert.ToBase64String(jpeg) };
-			Feed.ChatPost decided = Feed.ParseChatPost(await AskInnerLifeAsync(system, user, ct, 500, 0.85, images))
-				?? Feed.ParseChatPost(await AskInnerLifeAsync(system, user, ct, 500, 0.7, images))
+			Feed.ChatPost decided = Feed.ParseChatPost(await AskInnerLifeAsync(new StoryOf(personaId, name), system, user, ct, 500, 0.85, images))
+				?? Feed.ParseChatPost(await AskInnerLifeAsync(new StoryOf(personaId, name), system, user, ct, 500, 0.7, images))
 				?? throw new InvalidDataException("the chat model's answer about posting the picture wasn't usable.");
 			ct.ThrowIfCancellationRequested();
 			MarkConsidered(path);

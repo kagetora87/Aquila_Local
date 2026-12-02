@@ -119,7 +119,7 @@ public partial class MainWindow
 		SetLivingStatus(name + " is asleep, going over the day…");
 		List<string> known = runtime.Store.ActiveMemory().Select((AquilaLocal.Companion.MemoryEntry m) => m.Text).ToList();
 		PersonaConfig config = runtime.Config;
-		string answer = await AskInnerLifeAsync(Reflections.Prompt(name, config.Gender), Reflections.User(name, day, thoughts, known), ct, maxTokens: 900, temperature: 0.7);
+		string answer = await AskInnerLifeAsync(new StoryOf(personaId, name), Reflections.Prompt(name, config.Gender), Reflections.User(name, day, thoughts, known), ct, maxTokens: 900, temperature: 0.7);
 		List<Reflection> found = Reflections.Parse(answer, known);
 		foreach (Reflection r in found)
 		{
@@ -144,7 +144,7 @@ public partial class MainWindow
 		SetLivingStatus(name + " is asleep, noticing how " + Genders.Words("{s}'s", config.Gender) + " changed…");
 		// The whole sheet comes back, so the answer needs room for it.
 		int room = Math.Clamp(sheet.Length / 3 + 400, 900, 8000);
-		string answer = await AskInnerLifeAsync(Growth.Prompt(name, config.Gender), Growth.User(sheet, lately), ct, maxTokens: room, temperature: 0.6);
+		string answer = await AskInnerLifeAsync(StoryOf.None, Growth.Prompt(name, config.Gender), Growth.User(sheet, lately), ct, maxTokens: room, temperature: 0.6);
 		GrowthChange? change = Growth.Parse(answer, sheet, now);
 		growths.MarkGrew(personaId, now);
 		if (change == null)
@@ -193,7 +193,7 @@ public partial class MainWindow
 		List<AquilaLocal.Companion.MemoryEntry> active = runtime.Store.ActiveMemory();
 		SetLivingStatus(name + " is asleep, tidying " + Genders.Possessive(config.Gender) + " memories…");
 		int room = Math.Clamp(active.Count * 40, 900, 4000);
-		string answer = await AskInnerLifeAsync(MemoryTidy.Prompt(name, config.Gender), MemoryTidy.User(active), ct, maxTokens: room, temperature: 0.3);
+		string answer = await AskInnerLifeAsync(StoryOf.None, MemoryTidy.Prompt(name, config.Gender), MemoryTidy.User(active), ct, maxTokens: room, temperature: 0.3);
 		TidyPlan plan = MemoryTidy.Parse(answer, active);
 		List<TidyChange> changes = plan.IsEmpty ? new List<TidyChange>() : MemoryTidy.Apply(runtime.Store, plan, now);
 		Tidies.Record(personaId, changes, now);
@@ -256,7 +256,7 @@ public partial class MainWindow
 		}
 		PersonaConfig config = companion.Open(personaId).Config;
 		int room = Math.Clamp(Normalize(config.PersonalitySheet).Length / 3 + 900, 1200, 8000);
-		BalanceWindow window = new BalanceWindow(companion, Growths, personaId, name, GenderOf(personaId), (string system, string user, CancellationToken ct) => AskInnerLifeAsync(system, user, ct, maxTokens: room, temperature: 0.6))
+		BalanceWindow window = new BalanceWindow(companion, Growths, personaId, name, GenderOf(personaId), (string system, string user, CancellationToken ct) => AskInnerLifeAsync(StoryOf.None, system, user, ct, maxTokens: room, temperature: 0.6))
 		{
 			Owner = this
 		};
