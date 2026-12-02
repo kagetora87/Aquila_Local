@@ -101,11 +101,11 @@ public partial class MainWindow
 		// ---- Left: the creation menu, then what you made ----
 		StackPanel left = new StackPanel { Margin = new Thickness(36, 28, 28, 36) };
 		left.Children.Add(Ui.Text("Generate", "Type.Display"));
-		TextBlock sub = Ui.Text("Pick a companion: their looks go into the prompt by themselves. Then pick an action, an outfit and a scene on the right.", "Type.Small");
+		TextBlock sub = Ui.Text("Pick who's in it (up to " + PicturePrompt.MaxPeople + " people, you included): their looks go into the prompt by themselves. The first one picked is the main person. Then pick an action, an outfit and a scene on the right.", "Type.Small");
 		sub.Margin = new Thickness(0, 4, 0, 18);
 		left.Children.Add(sub);
 
-		left.Children.Add(Ui.Section("Companion", 0));
+		left.Children.Add(Ui.Section("Who's in it", 0));
 		genCompanions = new WrapPanel();
 		left.Children.Add(genCompanions);
 		if (entries.Count == 0)
@@ -305,6 +305,9 @@ public partial class MainWindow
 		}
 	}
 
+	/// <summary>How many people are picked for the picture (companions and you).</summary>
+	private int GenPeopleCount => (generateFor.Length > 0 ? 1 : 0) + generateAlso.Count + (genWithYou ? 1 : 0);
+
 	private void FillCompanions(List<PersonaEntry> entries)
 	{
 		if (genCompanions == null)
@@ -317,59 +320,131 @@ public partial class MainWindow
 			PersonaEntry e = entry;
 			bool on = e.Id == generateFor;
 			bool also = !on && generateAlso.Contains(e.Id);
-			Grid face = new Grid { Width = 34, Height = 34, Margin = new Thickness(0, 0, 10, 0) };
-			face.Children.Add(new System.Windows.Shapes.Ellipse { Fill = Ui.Brush("Accent.Subtle") });
-			face.Children.Add(new TextBlock { Text = e.Name.Length > 0 ? char.ToUpperInvariant(e.Name[0]).ToString() : "?", Foreground = Ui.Brush("Accent"), FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
-			ImageSource? pic = companion.ProfilePicture(e.Id);
-			if (pic != null)
-			{
-				face.Children.Add(new System.Windows.Shapes.Ellipse { Fill = new ImageBrush(pic) { Stretch = Stretch.UniformToFill } });
-			}
-			StackPanel content = new StackPanel { Orientation = Orientation.Horizontal };
-			content.Children.Add(face);
-			content.Children.Add(new TextBlock { Text = e.Name, VerticalAlignment = VerticalAlignment.Center, FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal });
-			Button chip = new Button
-			{
-				Style = Ui.Style("Btn.Secondary"),
-				Content = content,
-				Padding = new Thickness(6, 6, 16, 6),
-				Margin = new Thickness(0, 0, 8, 8),
-				BorderBrush = on || also ? Ui.Brush("Accent") : Ui.Brush("Stroke.Default"),
-				BorderThickness = new Thickness(on ? 2 : 1),
-				Background = on ? Ui.Brush("Accent.Subtle") : Ui.Brush("Surface.2"),
-				ToolTip = on ? e.Name + " is who the picture is of. Right-click others to add them too." : also ? e.Name + " is in the picture too. Right-click to take them out." : "Click: make pictures of " + e.Name + ". Right-click: put " + e.Name + " in the picture too (up to " + PicturePrompt.MaxOthers + " more)."
-			};
-			if (also)
-			{
-				content.Children.Add(new TextBlock { Text = " +", VerticalAlignment = VerticalAlignment.Center, Foreground = Ui.Brush("Accent"), FontWeight = FontWeights.SemiBold });
-			}
+			Button chip = PersonChip(e.Name, companion.ProfilePicture(e.Id), on, also,
+				on ? e.Name + " is the main person: the outfit and action are theirs. Click to take them out." : also ? e.Name + " is in the picture too. Click to take them out, right-click to make them the main person." : "Click to put " + e.Name + " in the picture (up to " + PicturePrompt.MaxPeople + " people, you included).");
 			chip.MouseRightButtonUp += delegate(object sender, System.Windows.Input.MouseButtonEventArgs args)
 			{
 				args.Handled = true;
-				if (e.Id == generateFor)
+				if (!also)
 				{
 					return;
 				}
-				if (!generateAlso.Remove(e.Id))
-				{
-					if (generateAlso.Count >= PicturePrompt.MaxOthers)
-					{
-						generateAlso.RemoveAt(0);
-					}
-					generateAlso.Add(e.Id);
-				}
-				FillCompanions(entries);
-			};
-			Ui.SetRadius(chip, new CornerRadius(24));
-			chip.Click += delegate
-			{
-				generateFor = e.Id;
+				// Make them the main person; the old main one stays in the picture.
 				generateAlso.Remove(e.Id);
+				if (generateFor.Length > 0)
+				{
+					generateAlso.Insert(0, generateFor);
+				}
+				generateFor = e.Id;
 				FillCompanions(entries);
 				FillTiles();
 			};
+			chip.Click += delegate
+			{
+				if (on)
+				{
+					generateFor = generateAlso.Count > 0 ? generateAlso[0] : "";
+					if (generateAlso.Count > 0)
+					{
+						generateAlso.RemoveAt(0);
+					}
+					FillTiles();
+				}
+				else if (also)
+				{
+					generateAlso.Remove(e.Id);
+				}
+				else if (GenPeopleCount >= PicturePrompt.MaxPeople)
+				{
+					ShowGenStatus("Up to " + PicturePrompt.MaxPeople + " people in one picture, so each one stays recognisable. Take someone out first.", bad: true);
+					return;
+				}
+				else if (generateFor.Length == 0)
+				{
+					generateFor = e.Id;
+					FillTiles();
+				}
+				else
+				{
+					generateAlso.Add(e.Id);
+				}
+				ShowGenStatus("", bad: false);
+				FillCompanions(entries);
+			};
 			genCompanions.Children.Add(chip);
 		}
+		string userName = UserNameForCompanions();
+		Button you = PersonChip(userName == "You" ? "You" : userName + " (you)", YourPicture(), false, genWithYou,
+			genWithYou ? "You're in the picture, drawn from how you look under About you. Click to take yourself out." : "Click to put yourself in the picture too (drawn from how you look under About you).");
+		you.Click += delegate
+		{
+			if (!genWithYou && GenPeopleCount >= PicturePrompt.MaxPeople)
+			{
+				ShowGenStatus("Up to " + PicturePrompt.MaxPeople + " people in one picture, so each one stays recognisable. Take someone out first.", bad: true);
+				return;
+			}
+			genWithYou = !genWithYou;
+			ShowGenStatus("", bad: false);
+			FillCompanions(entries);
+		};
+		genCompanions.Children.Add(you);
+	}
+
+	private Button PersonChip(string name, ImageSource? pic, bool main, bool also, string tip)
+	{
+		Grid face = new Grid { Width = 34, Height = 34, Margin = new Thickness(0, 0, 10, 0) };
+		face.Children.Add(new System.Windows.Shapes.Ellipse { Fill = Ui.Brush("Accent.Subtle") });
+		face.Children.Add(new TextBlock { Text = name.Length > 0 ? char.ToUpperInvariant(name[0]).ToString() : "?", Foreground = Ui.Brush("Accent"), FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+		if (pic != null)
+		{
+			face.Children.Add(new System.Windows.Shapes.Ellipse { Fill = new ImageBrush(pic) { Stretch = Stretch.UniformToFill } });
+		}
+		StackPanel content = new StackPanel { Orientation = Orientation.Horizontal };
+		content.Children.Add(face);
+		content.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center, FontWeight = main ? FontWeights.SemiBold : FontWeights.Normal });
+		if (also)
+		{
+			content.Children.Add(new TextBlock { Text = " ✓", VerticalAlignment = VerticalAlignment.Center, Foreground = Ui.Brush("Accent"), FontWeight = FontWeights.SemiBold });
+		}
+		Button chip = new Button
+		{
+			Style = Ui.Style("Btn.Secondary"),
+			Content = content,
+			Padding = new Thickness(6, 6, 16, 6),
+			Margin = new Thickness(0, 0, 8, 8),
+			BorderBrush = main || also ? Ui.Brush("Accent") : Ui.Brush("Stroke.Default"),
+			BorderThickness = new Thickness(main ? 2 : 1),
+			Background = main ? Ui.Brush("Accent.Subtle") : Ui.Brush("Surface.2"),
+			ToolTip = tip
+		};
+		Ui.SetRadius(chip, new CornerRadius(24));
+		return chip;
+	}
+
+	/// <summary>You, for a picture on the Generate screen: your name, how you look (About you) and your About you picture as a reference file, if any.</summary>
+	private (string Name, string Looks, string Reference) YouForPicture()
+	{
+		AboutYou about = companion.LoadAboutYou();
+		string name = about.Nickname.Trim().Length > 0 ? about.Nickname.Trim() : UserNameForCompanions();
+		string looks = about.Appearance.Trim().Length > 0 ? about.Appearance.Trim() : "an adult, looks not described";
+		string reference = "";
+		try
+		{
+			Attachment? pic = companion.AboutYouPicture();
+			if (pic != null && pic.Kind == "image" && pic.Base64.Length > 0)
+			{
+				string ext = pic.MimeType.Contains("png") ? ".png" : pic.MimeType.Contains("webp") ? ".webp" : ".jpg";
+				string folder = Path.Combine(store.Root, "pictures", "tmp");
+				Directory.CreateDirectory(folder);
+				reference = Path.Combine(folder, "you-reference" + ext);
+				File.WriteAllBytes(reference, Convert.FromBase64String(pic.Base64));
+			}
+		}
+		catch (Exception ex) when (ex is PersonaConfigException || ex is IOException || ex is FormatException || ex is UnauthorizedAccessException)
+		{
+			reference = "";
+		}
+		return (name, looks, reference);
 	}
 
 	private GenerateRecipe Recipe()
@@ -995,7 +1070,7 @@ public partial class MainWindow
 		}
 		if (generateFor.Length == 0)
 		{
-			ShowGenStatus("Pick a companion first.", bad: true);
+			ShowGenStatus("Pick at least one companion first (you can put yourself in with them).", bad: true);
 			return;
 		}
 		string model = genModel;
@@ -1039,7 +1114,42 @@ public partial class MainWindow
 		try
 		{
 			(string name, string gender, string appearance, List<string> references) = LooksFor(generateFor, withOutfit: recipe.Outfit == null && genKeepOutfit, genUseRefs);
+			// Everyone else in it: the other companions, then you. Each gets their own reference picture where the
+			// engine takes them, labelled in order, so faces don't swap between people.
+			List<(string Name, string Gender, string Looks)> others = PeopleFor(generateAlso.Where((string id) => id != generateFor));
+			List<(string Name, int Count)> refGroups = new List<(string, int)>();
+			if (PictureModels.TakesReferences(model) && (genUseRefs ?? settings.Pictures.UseReferences))
+			{
+				if (others.Count > 0 || genWithYou)
+				{
+					references = references.Take(2).ToList();
+				}
+				refGroups.Add((name, references.Count));
+				foreach (string id in generateAlso.Where((string id) => id != generateFor).Take(PicturePrompt.MaxOthers))
+				{
+					List<string> theirs = PictureFiles.References(companion.Folder(id)).Take(1).ToList();
+					references.AddRange(theirs);
+					refGroups.Add((companion.Registry.LoadConfig(id).Name, theirs.Count));
+				}
+			}
+			else
+			{
+				references.Clear();
+			}
+			if (genWithYou)
+			{
+				(string youName, string youLooks, string youRef) = YouForPicture();
+				others.Add((youName, "", youLooks));
+				if (youRef.Length > 0 && PictureModels.TakesReferences(model) && (genUseRefs ?? settings.Pictures.UseReferences))
+				{
+					references.Add(youRef);
+					refGroups.Add((youName, 1));
+				}
+			}
+			references = references.Take(PictureCommand.MaxReferences).ToList();
+			int people = 1 + others.Count;
 			PictureRequest request = recipe.Request(name, gender);
+			request = request with { Framing = PicturePrompt.FramingFor(request.Framing, people) };
 			if (video)
 			{
 				request = request with { Framing = "landscape" };
@@ -1049,19 +1159,19 @@ public partial class MainWindow
 			{
 				ShowGenStatus("Writing the prompt from " + name + "'s looks and your picks…");
 				PictureStatus("Writing the picture prompt…");
-				prompt = await WritePicturePromptAsync(request, "", name, appearance, references.Count > 0, "", ct, gender, model, others: PeopleFor(generateAlso.Where((string id) => id != generateFor)));
+				prompt = await WritePicturePromptAsync(request, "", name, appearance, references.Count > 0, "", ct, gender, model, others: others);
 			}
 			else
 			{
 				prompt = recipe.DirectPrompt(name, gender, appearance);
-				foreach ((string otherName, string _, string otherLooks) in PeopleFor(generateAlso.Where((string id) => id != generateFor)))
+				foreach ((string otherName, string _, string otherLooks) in others)
 				{
 					prompt += " Also in the picture: " + otherName + ", " + otherLooks;
 				}
 			}
 			ShowGenStatus(video ? "Drawing the video's first frame…" : "Drawing…");
 			(int, int) size = video ? VideoRequest.StillSize : request.Size();
-			string still = await DrawAsync(model, PicturePrompt.WithReferences(prompt, references.Count), size, references, "generate " + name, ct, lockIfLaptop: !locks);
+			string still = await DrawAsync(model, PicturePrompt.WithReferencesFor(prompt, refGroups), size, references, "generate " + name, ct, lockIfLaptop: !locks);
 			string clip = "";
 			if (video)
 			{

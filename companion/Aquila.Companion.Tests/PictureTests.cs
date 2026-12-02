@@ -334,4 +334,19 @@ public sealed class PictureTests
     {
         Assert.Equal((step, of), PictureCommand.Progress(line));
     }
+
+    [Fact]
+    public void Three_people_get_a_wide_frame_labelled_references_and_a_head_count()
+    {
+        Assert.Equal("scene", PicturePrompt.FramingFor("portrait", 3));
+        Assert.Equal("portrait", PicturePrompt.FramingFor("portrait", 2));
+        Assert.Equal("landscape", PicturePrompt.FramingFor("landscape", 3));
+        string lead = PicturePrompt.WithReferencesFor("Three friends at a cafe.", new List<(string, int)> { ("Kayla", 2), ("Tanya", 1), ("Ru", 1) });
+        Assert.Contains("pictures 1 to 2 show Kayla, picture 3 shows Tanya, picture 4 shows Ru", lead);
+        Assert.EndsWith("Three friends at a cafe.", lead);
+        Assert.Equal("Three friends at a cafe.", PicturePrompt.WithoutReferences(lead));
+        Assert.StartsWith("The same person", PicturePrompt.WithReferencesFor("Solo.", new List<(string, int)> { ("Kayla", 2), ("Tanya", 0) }));
+        string rule = PicturePrompt.PeopleRule(true, Genders.Female, new List<(string, string, string)> { ("Tanya", Genders.Female, "blonde"), ("Ru", "", "tall") }, false);
+        Assert.Contains("3 people: 2 women and 1 more person", rule);
+    }
 }
