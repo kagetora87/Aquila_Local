@@ -78,6 +78,14 @@ public partial class MainWindow
 			await SittingAsync(open, "");
 			return true;
 		}
+		// What they arranged happens when its time comes, whatever the usual waits.
+		ExpirePlans(now);
+		MeetupPlan? due = MeetupPlans.Due(Meetups.Plans, ids, now);
+		if (due != null && SameReality(due.A, due.B))
+		{
+			await KeepPlanAsync(due, now);
+			return true;
+		}
 		if (now < Meetups.NextCheck)
 		{
 			return false;
@@ -121,7 +129,7 @@ public partial class MainWindow
 			CompanionRuntime runtime = companion.Open(a);
 			string ties = Relationships.Render(a, aName, new List<(string, string)> { (b, bName) });
 			string answer = await AskInnerLifeAsync(MeetupPrompt.PlanSystem(aName, bName, runtime.Config.Gender) + "\n\n[Who " + aName + " is]\n" + runtime.Config.PersonalitySheet,
-				MeetupPrompt.PlanUser(aName, bName, ties, mine?.Line(now) ?? "unknown", theirs?.Line(now) ?? "unknown", string.Join("\n", LastMoments(a, aName, 6)), now), ct, 300, 0.8);
+				MeetupPrompt.PlanUser(aName, bName, ties, mine?.Line(now) ?? "unknown", theirs?.Line(now) ?? "unknown", (string.Join("\n", LastMoments(a, aName, 6)) + "\n" + CommitmentsLine(a)).Trim(), now), ct, 300, 0.8);
 			(bool reach, string mode, string reason) = MeetupPrompt.ParsePlan(answer);
 			if (!reach)
 			{
@@ -186,6 +194,46 @@ public partial class MainWindow
 		}
 		await SittingAsync(started, why);
 		return true;
+	}
+
+	/// <summary>They meet as arranged: an in-person talk at the agreed place, the one who was coming arriving.</summary>
+	private async Task KeepPlanAsync(MeetupPlan plan, DateTimeOffset now)
+	{
+		plan.State = MeetupPlans.Happened;
+		Meetup started = new Meetup
+		{
+			Id = Guid.NewGuid().ToString("N"),
+			A = plan.A,
+			AName = plan.AName,
+			B = plan.B,
+			BName = plan.BName,
+			Mode = MeetupModes.InPerson,
+			Together = true,
+			Place = plan.Place,
+			Doing = plan.What,
+			StartedAt = now,
+			LastAt = now,
+			Next = plan.A
+		};
+		Meetups.All.Add(started);
+		Meetups.Save();
+		TalkLog.Append(new MeetupLine { At = now, MeetupId = started.Id, Kind = "start", Text = "As they arranged, " + plan.AName + " and " + plan.BName + " meet" + (plan.Place.Length > 0 ? " at " + plan.Place : "") + (plan.What.Length > 0 ? " (" + plan.What.TrimEnd('.') + ")" : "") + ".", Mode = MeetupModes.InPerson });
+		foreach (string id in new[] { plan.A, plan.B })
+		{
+			Whereabouts w = Whereabouts.Get(id) ?? new Whereabouts { PersonaId = id };
+			w.Where = plan.Place.Length > 0 ? plan.Place : w.Where;
+			w.With = plan.NameOf(plan.Other(id));
+			w.OutWithId = plan.Other(id);
+			w.OutWithName = plan.NameOf(plan.Other(id));
+			w.Doing = plan.What;
+			w.Busy = false;
+			w.Asleep = false;
+			w.Until = null;
+			w.At = now;
+			w.Source = "plan with " + plan.NameOf(plan.Other(id));
+			Whereabouts.Set(w);
+		}
+		await SittingAsync(started, "You arranged this" + (plan.What.Length > 0 ? ": " + plan.What : "") + ". You've just met up" + (plan.Place.Length > 0 ? " at " + plan.Place : "") + "; pick up from the plan you made, don't arrange it again.");
 	}
 
 	private static T PickWeighted<T>(IReadOnlyList<T> items, Func<T, double> weight)
@@ -318,6 +366,17 @@ public partial class MainWindow
 		Whereabouts? theirs = Whereabouts.Get(otherId);
 		string brief = MeetupPrompt.Brief(name, other, userName, m.Mode, m.Place, mine?.Line(now) ?? "", m.Together ? "" : theirs?.Line(now) ?? "", ties, why, opening);
 		string youLately = string.Join("\n", LastMoments(speakerId, name, 4));
+		string commitments = CommitmentsLine(speakerId);
+		if (commitments.Length > 0)
+		{
+			youLately = (youLately + "\n" + commitments).Trim();
+		}
+		List<string> earlier = Meetups.All.Where((Meetup x) => x.Id != m.Id && Meetup.PairKey(x.A, x.B) == Meetup.PairKey(m.A, m.B) && x.Summary.Length > 0 && now - x.LastAt < TimeSpan.FromDays(2))
+			.OrderBy((Meetup x) => x.LastAt).TakeLast(3).Select((Meetup x) => x.StartedAt.ToLocalTime().ToString("ddd h:mm tt", CultureInfo.InvariantCulture) + " (" + MeetupModes.Words(x.Mode) + "): " + x.Summary).ToList();
+		if (earlier.Count > 0)
+		{
+			youLately = (youLately + "\n[Your earlier talks with " + other + " (they happened; carry on from them, don't repeat them)]\n" + string.Join("\n", earlier)).Trim();
+		}
 		string ownLife = (OwnLifeLine(speakerId) + "\n" + ReadingLine(speakerId) + "\n" + AlbumLine(speakerId) + "\n" + FeedLine(speakerId)).Trim();
 		if (ownLife.Length > 0)
 		{
@@ -385,19 +444,20 @@ public partial class MainWindow
 	{
 		List<(DateTimeOffset At, string Text)> moments = new List<(DateTimeOffset, string)>();
 		string userName = UserNameForCompanions();
-		ChatSession? chat = LatestChatWith(personaId);
-		if (chat != null)
+		// Her own chats and the ones she was a guest in: the latest scene is wherever she last was.
+		foreach (ChatSession chat in ScenesOf(personaId, 2))
 		{
+			string with = chat.PersonaId == personaId ? userName : userName + " and " + chat.PersonaName + ", in " + chat.PersonaName + "'s place in the story";
 			foreach (Turn t in chat.Turns.Where((Turn t) => t.Status == "complete").TakeLast(count))
 			{
-				string when = "[" + t.Created.ToLocalTime().ToString("ddd h:mm tt", CultureInfo.InvariantCulture) + ", with " + userName + "] ";
+				string when = "[" + t.Created.ToLocalTime().ToString("ddd h:mm tt", CultureInfo.InvariantCulture) + ", with " + with + "] ";
 				if (!t.Unprompted && t.User.Trim().Length > 0)
 				{
 					moments.Add((t.Created, when + userName + ": " + Squeeze(ThoughtMarkup.StripThoughts(Attachments.VisibleText(t)), 400)));
 				}
 				if (t.Answer.Trim().Length > 0)
 				{
-					moments.Add((t.AnsweredAt ?? t.Created, when + (t.ByGuest ? t.SpeakerName : name) + ": " + Squeeze(ThoughtMarkup.StripThoughts(t.Answer), 500)));
+					moments.Add((t.AnsweredAt ?? t.Created, when + (t.ByGuest ? t.SpeakerName : chat.PersonaName.Length > 0 ? chat.PersonaName : name) + ": " + Squeeze(ThoughtMarkup.StripThoughts(t.Answer), 500)));
 				}
 			}
 		}
@@ -423,8 +483,7 @@ public partial class MainWindow
 	private async Task<Whereabouts?> WhereNowAsync(string personaId, string name, DateTimeOffset now, CancellationToken ct)
 	{
 		Whereabouts? before = Whereabouts.Get(personaId);
-		ChatSession? chat = LatestChatWith(personaId);
-		DateTimeOffset lastChat = chat?.Turns.LastOrDefault()?.Created ?? DateTimeOffset.MinValue;
+		DateTimeOffset lastChat = ScenesOf(personaId, 1).Select(LastMomentOf).DefaultIfEmpty(DateTimeOffset.MinValue).Max();
 		if (before != null && now - before.At < TimeSpan.FromMinutes(45) && before.At > lastChat && (before.Until == null || before.Until > now))
 		{
 			return before;
@@ -507,6 +566,10 @@ public partial class MainWindow
 		if (read.StoryChange.Length > 0)
 		{
 			RecordStoryChange(m, read.StoryChange, now);
+		}
+		if (read.Arranged && !m.Together)
+		{
+			RecordPlan(m, read, now);
 		}
 		if (m.Together && !m.ToldYou && m.Place.Length > 0)
 		{
@@ -764,7 +827,9 @@ public partial class MainWindow
 			}
 			Meetup? latest = Meetups.Latest(personaId);
 			List<MeetupLine> tail = latest != null && latest.LastAt > since ? TalkLog.Last(latest.Id, 4) : new List<MeetupLine>();
-			return MeetupPrompt.ForYourChat(personaId, UserNameForCompanions(), w, latest, tail, since, at);
+			string commitments = CommitmentsLine(personaId);
+			string forYou = MeetupPrompt.ForYourChat(personaId, UserNameForCompanions(), w, latest, tail, since, at);
+			return (forYou + (forYou.Length > 0 && commitments.Length > 0 ? "\n" : "") + commitments).Trim();
 		}
 		catch (Exception ex) when (ex is PersonaConfigException || ex is IOException || ex is UnauthorizedAccessException)
 		{
