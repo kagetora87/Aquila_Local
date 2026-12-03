@@ -55,8 +55,10 @@ function toast(text, bad = false) {
   toast.timer = setTimeout(() => { t.hidden = true; }, bad ? 5000 : 3000);
 }
 
+// Repeats only while the app is on screen: in the background nothing polls the laptop (that kept the phone's
+// radio awake and drained the battery). Coming back to the app reloads the screen anyway.
 function every(ms, fn) {
-  const id = setInterval(fn, ms);
+  const id = setInterval(() => { if (!document.hidden) fn(); }, ms);
   timers.push(id);
   return id;
 }
@@ -232,7 +234,7 @@ async function chatsView(token) {
       </a>`).join('') + '</div>';
   };
   await draw();
-  every(6000, () => draw().catch(() => {}));
+  every(15000, () => draw().catch(() => {}));
 }
 
 async function pickNewChat() {
@@ -553,7 +555,7 @@ async function chatView(token, id) {
   every(1200, async () => {
     if (sending) return;
     wait += 1200;
-    if (!generating && wait < 4800) return;
+    if (!generating && wait < 8000) return;
     wait = 0;
     try { await poll(); } catch (e) { /* keep trying quietly */ }
   });
@@ -1216,7 +1218,7 @@ async function route() {
 
 window.addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshBadges(); });
-setInterval(refreshBadges, 30000);
+setInterval(() => { if (!document.hidden) refreshBadges(); }, 60000);
 // The Android app calls this when it comes back to the front.
 window.aquilaResume = () => { route(); };
 route();
