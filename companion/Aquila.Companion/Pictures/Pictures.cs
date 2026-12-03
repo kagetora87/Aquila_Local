@@ -98,9 +98,6 @@ public sealed class PictureKit
     /// <summary>The text encoder FLUX 3 Image Klein uses (see <see cref="KleinEncoders"/>).</summary>
     public string KleinEncoder { get; set; } = KleinEncoders.Standard;
 
-    /// <summary>Generate shows the written prompt for you to check or change before anything is drawn.</summary>
-    public bool ReviewPrompt { get; set; }
-
     /// <summary>What the anime model steers away from (editable in Pictures; the adults-only words are always added).</summary>
     public string AnimeAvoid { get; set; } = PictureCommand.AnimeAvoidDefault;
 

@@ -255,6 +255,9 @@ public sealed class PictureOptions
 	/// <summary>"fast" (FLUX 3 Image Klein, the chat model stays loaded) or "best" (Qwen-Image-2.1, the chat model pauses).</summary>
 	public string Model { get; set; } = AquilaLocal.Companion.Pictures.PictureModels.Fast;
 
+	/// <summary>Generate shows the written prompt for you to check or change before anything is drawn.</summary>
+	public bool ReviewPrompt { get; set; }
+
 	/// <summary>Use the persona's reference pictures so she looks the same every time.</summary>
 	public bool UseReferences { get; set; } = true;
 
