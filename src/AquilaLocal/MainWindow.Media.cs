@@ -39,6 +39,15 @@ public partial class MainWindow
 
 	private MediaLibrary Media => new MediaLibrary(PicturesRoot);
 
+	/// <summary>Select mode: clicking a picture ticks it instead of opening it, for deleting several at once.</summary>
+	private bool mediaSelecting;
+
+	/// <summary>The ticked pictures (their paths).</summary>
+	private readonly HashSet<string> mediaPicked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+	/// <summary>The "Delete selected" button, so its count follows the ticks without redrawing the page.</summary>
+	private Button? mediaDeletePicked;
+
 	/// <summary>Opens My Media for one companion ("" for everyone).</summary>
 	private void ShowMediaFor(string personaId)
 	{
@@ -96,18 +105,47 @@ public partial class MainWindow
 		Button albumsToggle = Ui.Button(Ui.IconLabel("\uE8B9", "Albums"), mediaAlbums ? "Btn.Primary" : "Btn.Secondary", delegate
 		{
 			mediaAlbums = !mediaAlbums;
+			mediaFeed = false;
 			ShowScreen(Screens.Media);
 		});
 		albumsToggle.Margin = new Thickness(10, 0, 0, 0);
 		bar.Children.Add(albumsToggle);
-		if (mediaAlbums)
+		Button feedToggle = Ui.Button(Ui.IconLabel("\uE91B", "Feed"), mediaFeed ? "Btn.Primary" : "Btn.Secondary", delegate
+		{
+			mediaFeed = !mediaFeed;
+			mediaAlbums = false;
+			ShowScreen(Screens.Media);
+		});
+		feedToggle.Margin = new Thickness(10, 0, 0, 0);
+		bar.Children.Add(feedToggle);
+		Button select = Ui.Button(Ui.IconLabel("\uE762", mediaSelecting ? "Done selecting" : "Select"), mediaSelecting ? "Btn.Primary" : "Btn.Secondary", delegate
+		{
+			mediaSelecting = !mediaSelecting;
+			mediaPicked.Clear();
+			ShowScreen(Screens.Media);
+		});
+		select.Margin = new Thickness(10, 0, 0, 0);
+		select.ToolTip = "Tick several pictures, then delete them together.";
+		bar.Children.Add(select);
+		if (mediaAlbums || mediaFeed)
 		{
 			who.IsEnabled = false;
 			favorites.IsEnabled = false;
 			order.IsEnabled = false;
+			select.IsEnabled = false;
+			mediaSelecting = false;
 		}
+		Button brushFromPc = Ui.Button(Ui.IconLabel("\uE76D", "Brush edit a picture from your PC…"), "Btn.Ghost", delegate { BrushEditFromPc(); });
+		brushFromPc.Margin = new Thickness(10, 0, 0, 0);
+		brushFromPc.ToolTip = "Open any picture on this computer, paint over a part of it and say what it should become. The edit is saved here as a new picture; your file isn't changed.";
+		bar.Children.Add(brushFromPc);
 		DockPanel.SetDock(bar, Dock.Top);
 		page.Children.Add(bar);
+		if (mediaFeed)
+		{
+			page.Children.Add(new ScrollViewer { Content = FeedView(), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+			return page;
+		}
 		if (mediaAlbums)
 		{
 			page.Children.Add(new ScrollViewer { Content = AlbumsView(people), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
@@ -153,6 +191,41 @@ public partial class MainWindow
 			return page;
 		}
 		StackPanel list = new StackPanel { Margin = new Thickness(0, 0, 0, 28) };
+		mediaDeletePicked = null;
+		if (mediaSelecting)
+		{
+			List<MediaItem> shown = items.Take(mediaShown).ToList();
+			mediaPicked.RemoveWhere(p => !shown.Any(i => string.Equals(i.Path, p, StringComparison.OrdinalIgnoreCase)));
+			StackPanel selectBar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 14) };
+			TextBlock how = Ui.Text("Click pictures to tick them.", "Type.Small");
+			how.VerticalAlignment = VerticalAlignment.Center;
+			how.Foreground = Ui.Brush("Text.Secondary");
+			selectBar.Children.Add(how);
+			Button all = Ui.Button("Tick all shown (" + shown.Count + ")", "Btn.Ghost", delegate
+			{
+				foreach (MediaItem i in shown)
+				{
+					mediaPicked.Add(i.Path);
+				}
+				ShowScreen(Screens.Media);
+			});
+			all.Margin = new Thickness(12, 0, 0, 0);
+			selectBar.Children.Add(all);
+			Button none = Ui.Button("Untick all", "Btn.Ghost", delegate
+			{
+				mediaPicked.Clear();
+				ShowScreen(Screens.Media);
+			});
+			none.Margin = new Thickness(6, 0, 0, 0);
+			selectBar.Children.Add(none);
+			Button kill = Ui.Button(Ui.IconLabel("\uE74D", "Delete selected"), "Btn.Secondary", delegate { DeletePickedMedia(shown); });
+			kill.Foreground = Ui.Brush("Danger");
+			kill.Margin = new Thickness(12, 0, 0, 0);
+			selectBar.Children.Add(kill);
+			mediaDeletePicked = kill;
+			UpdateDeletePicked();
+			list.Children.Add(selectBar);
+		}
 		UniformGrid grid = new UniformGrid { Columns = MediaColumns };
 		Dictionary<string, string> names = people.ToDictionary(p => p.Id, p => p.Name);
 		foreach (MediaItem item in items.Take(mediaShown))
@@ -274,8 +347,63 @@ public partial class MainWindow
 			ShowScreen(Screens.Media);
 		};
 		face.Children.Add(heart);
+		Border tick = new Border
+		{
+			Width = 26,
+			Height = 26,
+			CornerRadius = new CornerRadius(13),
+			BorderThickness = new Thickness(2),
+			BorderBrush = Brushes.White,
+			HorizontalAlignment = HorizontalAlignment.Left,
+			VerticalAlignment = VerticalAlignment.Top,
+			Margin = new Thickness(8, 8, 0, 0),
+			IsHitTestVisible = false,
+			Visibility = mediaSelecting ? Visibility.Visible : Visibility.Collapsed,
+			Child = new TextBlock { Text = "\uE73E", FontFamily = Ui.FontIcon, FontSize = 13, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+		};
+		face.Children.Add(tick);
+		if (!mediaSelecting)
+		{
+			// Quick delete, without opening the card.
+			Button trash = new Button
+			{
+				Style = Ui.Style("Btn.Icon"),
+				Content = Ui.Icon("\uE74D", 14),
+				Width = 30,
+				Height = 30,
+				Background = new SolidColorBrush(Color.FromArgb(0xCC, 0x0B, 0x12, 0x19)),
+				Foreground = Brushes.White,
+				HorizontalAlignment = HorizontalAlignment.Left,
+				VerticalAlignment = VerticalAlignment.Top,
+				Margin = new Thickness(6, 6, 0, 0),
+				ToolTip = "Delete this " + (item.IsVideo ? "picture and its video" : "picture")
+			};
+			Ui.SetRadius(trash, new CornerRadius(15));
+			trash.Click += delegate(object _, RoutedEventArgs e)
+			{
+				e.Handled = true;
+				if (!AquilaDialog.Confirm(this, "Delete this " + (item.IsVideo ? "picture and its video" : "picture") + "?", DeleteWarning, "Delete", "Cancel", DialogKind.Danger))
+				{
+					return;
+				}
+				if (DeleteMedia(item, text => Notice(text)))
+				{
+					ShowScreen(Screens.Media);
+				}
+			};
+			face.Children.Add(trash);
+		}
+		Border frame = new Border { CornerRadius = new CornerRadius(10), ClipToBounds = true, Background = Ui.Brush("Surface.2"), Child = face, BorderThickness = new Thickness(3), BorderBrush = Brushes.Transparent };
+		void ShowTick()
+		{
+			bool on = mediaPicked.Contains(item.Path);
+			frame.BorderBrush = on ? Ui.Brush("Accent") : Brushes.Transparent;
+			tick.Background = on ? Ui.Brush("Accent") : new SolidColorBrush(Color.FromArgb(0x88, 0, 0, 0));
+			((TextBlock)tick.Child).Visibility = on ? Visibility.Visible : Visibility.Hidden;
+		}
+		ShowTick();
 		StackPanel content = new StackPanel();
-		content.Children.Add(new Border { CornerRadius = new CornerRadius(10), ClipToBounds = true, Background = Ui.Brush("Surface.2"), Child = face });
+		content.Children.Add(frame);
 		content.Children.Add(new TextBlock
 		{
 			Text = (ownerName.Length > 0 ? ownerName + " · " : "") + item.At.ToLocalTime().ToString("MMM d, h:mm tt"),
@@ -286,7 +414,20 @@ public partial class MainWindow
 		});
 		Button b = new Button { Style = Ui.Style("Btn.Ghost"), Content = content, Padding = new Thickness(0), Margin = new Thickness(0, 0, 10, 14), MinHeight = 0, HorizontalContentAlignment = HorizontalAlignment.Stretch, ToolTip = item.Prompt.Length > 0 ? item.Prompt.Truncate(300) : null };
 		Ui.SetRadius(b, new CornerRadius(10));
-		b.Click += delegate { OpenMediaCard(item, ownerName, ownerId); };
+		b.Click += delegate
+		{
+			if (!mediaSelecting)
+			{
+				OpenMediaCard(item, ownerName, ownerId);
+				return;
+			}
+			if (!mediaPicked.Remove(item.Path))
+			{
+				mediaPicked.Add(item.Path);
+			}
+			ShowTick();
+			UpdateDeletePicked();
+		};
 		return b;
 	}
 
@@ -378,6 +519,13 @@ public partial class MainWindow
 		}
 		if (!item.IsVideo)
 		{
+			Add(Ui.Button(Ui.IconLabel("\uE76D", "Brush edit…"), "Btn.Secondary", delegate
+			{
+				if (OpenBrushEditor(item.Path, ownerName, card))
+				{
+					card.Close();
+				}
+			}));
 			Button toAlbum = Ui.Button(Ui.IconLabel("\uE8B9", "Add to album…"), "Btn.Secondary", delegate { });
 			toAlbum.Click += delegate { AddToAlbumMenu(toAlbum, item.Path, text => Say(text)); };
 			Add(toAlbum);
@@ -392,7 +540,7 @@ public partial class MainWindow
 		}
 
 		// Edit: say what to change.
-		side.Children.Add(Ui.Section("Edit", 14));
+		side.Children.Add(Ui.Section("Edit the whole picture", 14));
 		TextBox change = new TextBox { TextWrapping = TextWrapping.Wrap, Height = 64, VerticalContentAlignment = VerticalAlignment.Top, MaxLength = 400 };
 		Ui.SetPlaceholder(change, "Small changes: \"make her hair wet\", \"evening light\", \"she's smiling\"");
 		side.Children.Add(change);
@@ -472,7 +620,7 @@ public partial class MainWindow
 		side.Children.Add(new TextBox { Text = item.Prompt.Length > 0 ? item.Prompt : "(No prompt was saved with this picture.)", IsReadOnly = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 160, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, BorderThickness = new Thickness(0), Background = Brushes.Transparent, Foreground = Ui.Brush("Text.Secondary") });
 		Button delete = Ui.Button(Ui.IconLabel("", "Delete"), "Btn.Ghost", delegate
 		{
-			if (!AquilaDialog.Confirm(card, "Delete this " + (item.IsVideo ? "picture and its video" : "picture") + "?", "It's removed from this computer for good, along with its prompt, and it disappears from any chat or journal it's in. This can't be undone.", "Delete", "Cancel", DialogKind.Danger))
+			if (!AquilaDialog.Confirm(card, "Delete this " + (item.IsVideo ? "picture and its video" : "picture") + "?", DeleteWarning, "Delete", "Cancel", DialogKind.Danger))
 			{
 				return;
 			}
@@ -649,7 +797,46 @@ public partial class MainWindow
 		}
 	}
 
-	/// <summary>Deletes a picture (and its video) and takes it out of any chat or journal entry that shows it.</summary>
+	private const string DeleteWarning = "It's removed from this computer for good, along with its prompt. It disappears from any chat, journal or feed post it's in, so your companions won't see or comment on it. This can't be undone.";
+
+	private const string DeleteWarningMany = "They're removed from this computer for good, along with their prompts. They disappear from any chat, journal or feed post they're in, so your companions won't see or comment on them. This can't be undone.";
+
+	private void UpdateDeletePicked()
+	{
+		if (mediaDeletePicked != null)
+		{
+			mediaDeletePicked.Content = Ui.IconLabel("\uE74D", mediaPicked.Count == 0 ? "Delete selected" : "Delete " + mediaPicked.Count + " selected");
+			mediaDeletePicked.IsEnabled = mediaPicked.Count > 0;
+		}
+	}
+
+	/// <summary>Deletes every ticked picture after one confirmation.</summary>
+	private void DeletePickedMedia(List<MediaItem> shown)
+	{
+		List<MediaItem> doomed = shown.Where(i => mediaPicked.Contains(i.Path)).ToList();
+		if (doomed.Count == 0)
+		{
+			return;
+		}
+		if (!AquilaDialog.Confirm(this, "Delete " + doomed.Count + (doomed.Count == 1 ? " picture?" : " pictures?"), (doomed.Count == 1 ? DeleteWarning : DeleteWarningMany), "Delete " + doomed.Count, "Cancel", DialogKind.Danger))
+		{
+			return;
+		}
+		int done = 0;
+		string problem = "";
+		foreach (MediaItem item in doomed)
+		{
+			if (DeleteMedia(item, text => problem = text))
+			{
+				done++;
+				mediaPicked.Remove(item.Path);
+			}
+		}
+		Notice(problem.Length == 0 ? (done == 1 ? "1 picture deleted." : done + " pictures deleted.") : done + " deleted; " + (doomed.Count - done) + " couldn't be. " + problem);
+		ShowScreen(Screens.Media);
+	}
+
+	/// <summary>Deletes a picture (and its video) and takes it out of any chat, journal entry or feed post that shows it.</summary>
 	private bool DeleteMedia(MediaItem item, Action<string> fail)
 	{
 		try
@@ -682,7 +869,19 @@ public partial class MainWindow
 					}
 				}
 			}
+			// A companion's feed post of it goes too, with its comments, so nobody keeps talking about it.
+			FeedStore feed = FeedShelf;
+			bool feedChanged = false;
+			foreach (FeedPost post in feed.All().Where(p => string.Equals(p.Path, item.Path, StringComparison.OrdinalIgnoreCase)))
+			{
+				feed.Delete(post.Id);
+				feedChanged = true;
+			}
 			Media.Delete(item);
+			if (feedChanged)
+			{
+				FeedChanged?.Invoke();
+			}
 			return true;
 		}
 		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PersonaConfigException || ex is System.Text.Json.JsonException)

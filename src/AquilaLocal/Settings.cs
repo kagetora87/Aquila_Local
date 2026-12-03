@@ -111,6 +111,9 @@ public class Settings
 	/// <summary>Your status and usual day in each reality (by reality id); a new reality starts from <see cref="YourDay"/>'s usual day.</summary>
 	public Dictionary<string, AquilaLocal.Companion.YourDay> YourDays { get; set; } = new Dictionary<string, AquilaLocal.Companion.YourDay>();
 
+	/// <summary>Your phone: the Aquila app on it can reach this laptop (Settings › Your phone).</summary>
+	public PhoneLinkOptions Phone { get; set; } = new PhoneLinkOptions();
+
 	/// <summary>Your other PCs, lending their graphics cards (Settings › Other PCs).</summary>
 	public HelperOptions Helpers { get; set; } = new HelperOptions();
 
@@ -364,4 +367,19 @@ public sealed class VideoOptions
 
 	/// <summary>Living mode: also animate her dream pictures into short clips.</summary>
 	public bool AnimateDreams { get; set; }
+}
+
+public sealed class PhoneLinkOptions
+{
+	/// <summary>The phone link is on: Aquila answers your paired phone (at home and, with Tailscale, anywhere).</summary>
+	public bool Enabled { get; set; }
+
+	/// <summary>The port the phone connects to.</summary>
+	public int Port { get; set; } = 47300;
+
+	/// <summary>Let the phone see your companions' private thoughts in chats (like the eye button here).</summary>
+	public bool ShowThoughts { get; set; } = true;
+
+	/// <summary>Windows was asked (once) to let the phone's connections through the firewall.</summary>
+	public bool FirewallAllowed { get; set; }
 }

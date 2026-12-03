@@ -28,7 +28,35 @@ public partial class MainWindow
 
 	// What's picked, kept while you move around the app.
 	private string genAction = "";
-	private string genOutfit = "";
+	/// <summary>The outfit picked for each person in the picture (persona id, or "you"); nobody listed wears their usual outfit.</summary>
+	private readonly Dictionary<string, string> genOutfits = new Dictionary<string, string>();
+
+	/// <summary>Whose outfit the Outfit tiles pick right now ("" = the main person).</summary>
+	private string genDressing = "";
+
+	private const string GenYou = "you";
+
+	/// <summary>The main person's outfit preset id, or "".</summary>
+	private string genOutfit => generateFor.Length > 0 && genOutfits.TryGetValue(generateFor, out string? o) ? o : "";
+
+	/// <summary>Who the Outfit tiles dress: the person picked for it if they're still in the picture, else the main person.</summary>
+	private string DressingKey => genDressing.Length > 0 && GenPeopleKeys().Contains(genDressing) ? genDressing : generateFor;
+
+	/// <summary>Everyone in the picture, main person first, then the others, then you.</summary>
+	private List<string> GenPeopleKeys()
+	{
+		List<string> keys = new List<string>();
+		if (generateFor.Length > 0)
+		{
+			keys.Add(generateFor);
+		}
+		keys.AddRange(generateAlso.Where((string id) => id != generateFor));
+		if (genWithYou)
+		{
+			keys.Add(GenYou);
+		}
+		return keys;
+	}
 	private string genScene = "";
 	private string genExtra = "";
 
@@ -101,11 +129,11 @@ public partial class MainWindow
 		// ---- Left: the creation menu, then what you made ----
 		StackPanel left = new StackPanel { Margin = new Thickness(36, 28, 28, 36) };
 		left.Children.Add(Ui.Text("Generate", "Type.Display"));
-		TextBlock sub = Ui.Text("Pick a companion: their looks go into the prompt by themselves. Then pick an action, an outfit and a scene on the right.", "Type.Small");
+		TextBlock sub = Ui.Text("Pick who's in it (up to " + PicturePrompt.MaxPeople + " people, you included): their looks go into the prompt by themselves. The first one picked is the main person. Then pick an action, an outfit and a scene on the right.", "Type.Small");
 		sub.Margin = new Thickness(0, 4, 0, 18);
 		left.Children.Add(sub);
 
-		left.Children.Add(Ui.Section("Companion", 0));
+		left.Children.Add(Ui.Section("Who's in it", 0));
 		genCompanions = new WrapPanel();
 		left.Children.Add(genCompanions);
 		if (entries.Count == 0)
@@ -305,6 +333,9 @@ public partial class MainWindow
 		}
 	}
 
+	/// <summary>How many people are picked for the picture (companions and you).</summary>
+	private int GenPeopleCount => (generateFor.Length > 0 ? 1 : 0) + generateAlso.Count + (genWithYou ? 1 : 0);
+
 	private void FillCompanions(List<PersonaEntry> entries)
 	{
 		if (genCompanions == null)
@@ -317,59 +348,137 @@ public partial class MainWindow
 			PersonaEntry e = entry;
 			bool on = e.Id == generateFor;
 			bool also = !on && generateAlso.Contains(e.Id);
-			Grid face = new Grid { Width = 34, Height = 34, Margin = new Thickness(0, 0, 10, 0) };
-			face.Children.Add(new System.Windows.Shapes.Ellipse { Fill = Ui.Brush("Accent.Subtle") });
-			face.Children.Add(new TextBlock { Text = e.Name.Length > 0 ? char.ToUpperInvariant(e.Name[0]).ToString() : "?", Foreground = Ui.Brush("Accent"), FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
-			ImageSource? pic = companion.ProfilePicture(e.Id);
-			if (pic != null)
-			{
-				face.Children.Add(new System.Windows.Shapes.Ellipse { Fill = new ImageBrush(pic) { Stretch = Stretch.UniformToFill } });
-			}
-			StackPanel content = new StackPanel { Orientation = Orientation.Horizontal };
-			content.Children.Add(face);
-			content.Children.Add(new TextBlock { Text = e.Name, VerticalAlignment = VerticalAlignment.Center, FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal });
-			Button chip = new Button
-			{
-				Style = Ui.Style("Btn.Secondary"),
-				Content = content,
-				Padding = new Thickness(6, 6, 16, 6),
-				Margin = new Thickness(0, 0, 8, 8),
-				BorderBrush = on || also ? Ui.Brush("Accent") : Ui.Brush("Stroke.Default"),
-				BorderThickness = new Thickness(on ? 2 : 1),
-				Background = on ? Ui.Brush("Accent.Subtle") : Ui.Brush("Surface.2"),
-				ToolTip = on ? e.Name + " is who the picture is of. Right-click others to add them too." : also ? e.Name + " is in the picture too. Right-click to take them out." : "Click: make pictures of " + e.Name + ". Right-click: put " + e.Name + " in the picture too (up to " + PicturePrompt.MaxOthers + " more)."
-			};
-			if (also)
-			{
-				content.Children.Add(new TextBlock { Text = " +", VerticalAlignment = VerticalAlignment.Center, Foreground = Ui.Brush("Accent"), FontWeight = FontWeights.SemiBold });
-			}
+			Button chip = PersonChip(e.Name, companion.ProfilePicture(e.Id), on, also,
+				on ? e.Name + " is the main person: the outfit and action are theirs. Click to take them out." : also ? e.Name + " is in the picture too. Click to take them out, right-click to make them the main person." : "Click to put " + e.Name + " in the picture (up to " + PicturePrompt.MaxPeople + " people, you included).");
 			chip.MouseRightButtonUp += delegate(object sender, System.Windows.Input.MouseButtonEventArgs args)
 			{
 				args.Handled = true;
-				if (e.Id == generateFor)
+				if (!also)
 				{
 					return;
 				}
-				if (!generateAlso.Remove(e.Id))
-				{
-					if (generateAlso.Count >= PicturePrompt.MaxOthers)
-					{
-						generateAlso.RemoveAt(0);
-					}
-					generateAlso.Add(e.Id);
-				}
-				FillCompanions(entries);
-			};
-			Ui.SetRadius(chip, new CornerRadius(24));
-			chip.Click += delegate
-			{
-				generateFor = e.Id;
+				// Make them the main person; the old main one stays in the picture.
 				generateAlso.Remove(e.Id);
+				if (generateFor.Length > 0)
+				{
+					generateAlso.Insert(0, generateFor);
+				}
+				generateFor = e.Id;
 				FillCompanions(entries);
 				FillTiles();
 			};
+			chip.Click += delegate
+			{
+				if (on)
+				{
+					generateFor = generateAlso.Count > 0 ? generateAlso[0] : "";
+					if (generateAlso.Count > 0)
+					{
+						generateAlso.RemoveAt(0);
+					}
+					FillTiles();
+				}
+				else if (also)
+				{
+					generateAlso.Remove(e.Id);
+				}
+				else if (GenPeopleCount >= PicturePrompt.MaxPeople)
+				{
+					ShowGenStatus("Up to " + PicturePrompt.MaxPeople + " people in one picture, so each one stays recognisable. Take someone out first.", bad: true);
+					return;
+				}
+				else if (generateFor.Length == 0)
+				{
+					generateFor = e.Id;
+					FillTiles();
+				}
+				else
+				{
+					generateAlso.Add(e.Id);
+				}
+				ShowGenStatus("", bad: false);
+				FillCompanions(entries);
+			};
 			genCompanions.Children.Add(chip);
 		}
+		string userName = UserNameForCompanions();
+		Button you = PersonChip(userName == "You" ? "You" : userName + " (you)", YourPicture(), false, genWithYou,
+			genWithYou ? "You're in the picture, drawn from how you look under About you. Click to take yourself out." : "Click to put yourself in the picture too (drawn from how you look under About you).");
+		you.Click += delegate
+		{
+			if (!genWithYou && GenPeopleCount >= PicturePrompt.MaxPeople)
+			{
+				ShowGenStatus("Up to " + PicturePrompt.MaxPeople + " people in one picture, so each one stays recognisable. Take someone out first.", bad: true);
+				return;
+			}
+			genWithYou = !genWithYou;
+			ShowGenStatus("", bad: false);
+			FillCompanions(entries);
+		};
+		genCompanions.Children.Add(you);
+		// One outfit row per person in the picture.
+		FillPicks();
+	}
+
+	private Button PersonChip(string name, ImageSource? pic, bool main, bool also, string tip)
+	{
+		Grid face = new Grid { Width = 34, Height = 34, Margin = new Thickness(0, 0, 10, 0) };
+		face.Children.Add(new System.Windows.Shapes.Ellipse { Fill = Ui.Brush("Accent.Subtle") });
+		face.Children.Add(new TextBlock { Text = name.Length > 0 ? char.ToUpperInvariant(name[0]).ToString() : "?", Foreground = Ui.Brush("Accent"), FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+		if (pic != null)
+		{
+			face.Children.Add(new System.Windows.Shapes.Ellipse { Fill = new ImageBrush(pic) { Stretch = Stretch.UniformToFill } });
+		}
+		StackPanel content = new StackPanel { Orientation = Orientation.Horizontal };
+		content.Children.Add(face);
+		content.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center, FontWeight = main ? FontWeights.SemiBold : FontWeights.Normal });
+		if (also)
+		{
+			content.Children.Add(new TextBlock { Text = " ✓", VerticalAlignment = VerticalAlignment.Center, Foreground = Ui.Brush("Accent"), FontWeight = FontWeights.SemiBold });
+		}
+		Button chip = new Button
+		{
+			Style = Ui.Style("Btn.Secondary"),
+			Content = content,
+			Padding = new Thickness(6, 6, 16, 6),
+			Margin = new Thickness(0, 0, 8, 8),
+			BorderBrush = main || also ? Ui.Brush("Accent") : Ui.Brush("Stroke.Default"),
+			BorderThickness = new Thickness(main ? 2 : 1),
+			Background = main ? Ui.Brush("Accent.Subtle") : Ui.Brush("Surface.2"),
+			ToolTip = tip
+		};
+		Ui.SetRadius(chip, new CornerRadius(24));
+		return chip;
+	}
+
+	/// <summary>Someone's looks with the outfit picked for them (instead of their usual one), or as they are.</summary>
+	private static string WearingLine(string looks, GenPreset? outfit, string gender) =>
+		outfit == null ? looks : looks.Trim().TrimEnd('.') + ". Wearing " + outfit.Prompt.Trim().TrimEnd('.') + " (instead of " + (gender.Length == 0 ? "their" : Genders.Possessive(gender)) + " usual outfit).";
+
+	/// <summary>You, for a picture on the Generate screen: your name, how you look (About you) and your About you picture as a reference file, if any.</summary>
+	private (string Name, string Looks, string Reference) YouForPicture()
+	{
+		AboutYou about = companion.LoadAboutYou();
+		string name = about.Nickname.Trim().Length > 0 ? about.Nickname.Trim() : UserNameForCompanions();
+		string looks = about.Appearance.Trim().Length > 0 ? about.Appearance.Trim() : "an adult, looks not described";
+		string reference = "";
+		try
+		{
+			Attachment? pic = companion.AboutYouPicture();
+			if (pic != null && pic.Kind == "image" && pic.Base64.Length > 0)
+			{
+				string ext = pic.MimeType.Contains("png") ? ".png" : pic.MimeType.Contains("webp") ? ".webp" : ".jpg";
+				string folder = Path.Combine(store.Root, "pictures", "tmp");
+				Directory.CreateDirectory(folder);
+				reference = Path.Combine(folder, "you-reference" + ext);
+				File.WriteAllBytes(reference, Convert.FromBase64String(pic.Base64));
+			}
+		}
+		catch (Exception ex) when (ex is PersonaConfigException || ex is IOException || ex is FormatException || ex is UnauthorizedAccessException)
+		{
+			reference = "";
+		}
+		return (name, looks, reference);
 	}
 
 	private GenerateRecipe Recipe()
@@ -396,12 +505,35 @@ public partial class MainWindow
 			ShowGenStatus(ex.Message, bad: true);
 		}
 		genPicks.Children.Add(PickRow(PresetKinds.Action, "", a, "Natural and relaxed", delegate { genAction = ""; }));
-		genPicks.Children.Add(PickRow(PresetKinds.Outfit, "", o, "Their usual outfit", delegate { genOutfit = ""; }));
+		List<string> keys = GenPeopleKeys();
+		if (keys.Count <= 1)
+		{
+			genPicks.Children.Add(PickRow(PresetKinds.Outfit, "", o, "Their usual outfit", delegate { genOutfits.Remove(generateFor); }));
+		}
+		else
+		{
+			// One outfit row per person: click a row, then an outfit on the right dresses that person.
+			string dressing = DressingKey;
+			foreach (string key in keys)
+			{
+				string k = key;
+				GenPreset? theirs = null;
+				try
+				{
+					theirs = genOutfits.TryGetValue(k, out string? id) ? Presets.Find(id) : null;
+				}
+				catch (PersonaConfigException)
+				{
+				}
+				string who = k == GenYou ? "You" : NameOfPersona(k);
+				genPicks.Children.Add(PickRow(PresetKinds.Outfit, "", theirs, "usual outfit", delegate { genOutfits.Remove(k); }, who, k == dressing, delegate { genDressing = k; FillPicks(); FillTiles(); }));
+			}
+		}
 		genPicks.Children.Add(PickRow(PresetKinds.Scene, "", s, "Wherever suits it", delegate { genScene = ""; }));
 	}
 
 	/// <summary>One pick: its kind, what's chosen (or the default), a ✕ to clear it; clicking shows that kind's presets.</summary>
-	private FrameworkElement PickRow(string kind, string glyph, GenPreset? chosen, string none, Action clear)
+	private FrameworkElement PickRow(string kind, string glyph, GenPreset? chosen, string none, Action clear, string who = "", bool dressing = false, Action? select = null)
 	{
 		Grid row = new Grid();
 		row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -411,10 +543,19 @@ public partial class MainWindow
 		icon.Width = 24;
 		words.Children.Add(icon);
 		words.Children.Add(new TextBlock { Text = PresetKinds.Label(kind), Width = 70, VerticalAlignment = VerticalAlignment.Center, Foreground = Ui.Brush("Text.Secondary") });
+		if (who.Length > 0)
+		{
+			words.Children.Add(new TextBlock { Text = who + ": ", VerticalAlignment = VerticalAlignment.Center, FontWeight = dressing ? FontWeights.SemiBold : FontWeights.Normal, Foreground = Ui.Brush(dressing ? "Accent" : "Text.Secondary") });
+		}
 		words.Children.Add(new TextBlock { Text = chosen?.Name ?? none, VerticalAlignment = VerticalAlignment.Center, FontWeight = chosen != null ? FontWeights.SemiBold : FontWeights.Normal, Foreground = Ui.Brush(chosen != null ? "Text.Primary" : "Text.Tertiary"), TextTrimming = TextTrimming.CharacterEllipsis });
 		Button pick = new Button { Style = Ui.Style("Btn.Menu"), Content = words, Height = 40, MinHeight = 40, ToolTip = "Choose a " + PresetKinds.Label(kind).ToLowerInvariant() + " on the right" };
+		if (who.Length > 0)
+		{
+			pick.ToolTip = dressing ? "Outfits you pick on the right now dress " + who : "Click, then pick an outfit on the right for " + who;
+		}
 		pick.Click += delegate
 		{
+			select?.Invoke();
 			if (genTabs.TryGetValue(kind, out RadioButton? tab))
 			{
 				tab.IsChecked = true;
@@ -434,10 +575,22 @@ public partial class MainWindow
 			Grid.SetColumn(x, 1);
 			row.Children.Add(x);
 		}
-		return new Border { Background = Ui.Brush("Surface.1"), CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 0, 6), Child = row, MaxWidth = 520, HorizontalAlignment = HorizontalAlignment.Stretch };
+		return new Border { Background = Ui.Brush("Surface.1"), CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 0, 6), Child = row, MaxWidth = 520, HorizontalAlignment = HorizontalAlignment.Stretch, BorderBrush = Ui.Brush("Accent"), BorderThickness = new Thickness(dressing ? 1.5 : 0) };
 	}
 
-	private string ChosenFor(string kind) => kind == PresetKinds.Action ? genAction : kind == PresetKinds.Outfit ? genOutfit : genScene;
+	private string NameOfPersona(string personaId)
+	{
+		try
+		{
+			return companion.Registry.LoadConfig(personaId).Name;
+		}
+		catch (PersonaConfigException)
+		{
+			return personaId;
+		}
+	}
+
+	private string ChosenFor(string kind) => kind == PresetKinds.Action ? genAction : kind == PresetKinds.Outfit ? (genOutfits.TryGetValue(DressingKey, out string? o) ? o : "") : genScene;
 
 	private void Choose(string kind, string id)
 	{
@@ -449,7 +602,15 @@ public partial class MainWindow
 		}
 		else if (kind == PresetKinds.Outfit)
 		{
-			genOutfit = value;
+			string key = DressingKey;
+			if (value.Length == 0)
+			{
+				genOutfits.Remove(key);
+			}
+			else if (key.Length > 0)
+			{
+				genOutfits[key] = value;
+			}
 		}
 		else
 		{
@@ -473,7 +634,9 @@ public partial class MainWindow
 		int missing;
 		try
 		{
-			string gender = generateFor.Length > 0 ? GenderOf(generateFor) : "";
+			// Outfits fit whoever they dress (you: any); the rest fit the main person.
+			string fitFor = genTab == PresetKinds.Outfit ? DressingKey : generateFor;
+			string gender = fitFor.Length > 0 && fitFor != GenYou ? GenderOf(fitFor) : "";
 			presets = Presets.Load(genTab).Where((GenPreset p) => gender.Length == 0 || p.Fits(gender)).ToList();
 			// One tab at a time: only this tab's missing pictures are offered.
 			missingHere = Presets.MissingTiles().Where((GenPreset p) => p.Kind == genTab).ToList();
@@ -995,7 +1158,7 @@ public partial class MainWindow
 		}
 		if (generateFor.Length == 0)
 		{
-			ShowGenStatus("Pick a companion first.", bad: true);
+			ShowGenStatus("Pick at least one companion first (you can put yourself in with them).", bad: true);
 			return;
 		}
 		string model = genModel;
@@ -1039,7 +1202,48 @@ public partial class MainWindow
 		try
 		{
 			(string name, string gender, string appearance, List<string> references) = LooksFor(generateFor, withOutfit: recipe.Outfit == null && genKeepOutfit, genUseRefs);
+			// Everyone else in it: the other companions, then you. Each gets their own reference picture where the
+			// engine takes them, labelled in order, so faces don't swap between people.
+			List<(string Name, string Gender, string Looks)> others = new List<(string, string, string)>();
+			foreach (string id in generateAlso.Where((string id) => id != generateFor).Take(PicturePrompt.MaxOthers))
+			{
+				GenPreset? outfit = genOutfits.TryGetValue(id, out string? oid) ? Presets.Find(oid) : null;
+				(string otherName, string otherGender, string otherLooks, List<string> _) = LooksFor(id, withOutfit: outfit == null && genKeepOutfit, false);
+				others.Add((otherName, otherGender, WearingLine(otherLooks, outfit, otherGender)));
+			}
+			List<(string Name, int Count)> refGroups = new List<(string, int)>();
+			if (PictureModels.TakesReferences(model) && (genUseRefs ?? settings.Pictures.UseReferences))
+			{
+				if (others.Count > 0 || genWithYou)
+				{
+					references = references.Take(2).ToList();
+				}
+				refGroups.Add((name, references.Count));
+				foreach (string id in generateAlso.Where((string id) => id != generateFor).Take(PicturePrompt.MaxOthers))
+				{
+					List<string> theirs = PictureFiles.References(companion.Folder(id)).Take(1).ToList();
+					references.AddRange(theirs);
+					refGroups.Add((companion.Registry.LoadConfig(id).Name, theirs.Count));
+				}
+			}
+			else
+			{
+				references.Clear();
+			}
+			if (genWithYou)
+			{
+				(string youName, string youLooks, string youRef) = YouForPicture();
+				others.Add((youName, "", WearingLine(youLooks, genOutfits.TryGetValue(GenYou, out string? yo) ? Presets.Find(yo) : null, "")));
+				if (youRef.Length > 0 && PictureModels.TakesReferences(model) && (genUseRefs ?? settings.Pictures.UseReferences))
+				{
+					references.Add(youRef);
+					refGroups.Add((youName, 1));
+				}
+			}
+			references = references.Take(PictureCommand.MaxReferences).ToList();
+			int people = 1 + others.Count;
 			PictureRequest request = recipe.Request(name, gender);
+			request = request with { Framing = PicturePrompt.FramingFor(request.Framing, people) };
 			if (video)
 			{
 				request = request with { Framing = "landscape" };
@@ -1049,19 +1253,19 @@ public partial class MainWindow
 			{
 				ShowGenStatus("Writing the prompt from " + name + "'s looks and your picks…");
 				PictureStatus("Writing the picture prompt…");
-				prompt = await WritePicturePromptAsync(request, "", name, appearance, references.Count > 0, "", ct, gender, model, others: PeopleFor(generateAlso.Where((string id) => id != generateFor)));
+				prompt = await WritePicturePromptAsync(request, "", name, appearance, references.Count > 0, "", ct, gender, model, others: others);
 			}
 			else
 			{
 				prompt = recipe.DirectPrompt(name, gender, appearance);
-				foreach ((string otherName, string _, string otherLooks) in PeopleFor(generateAlso.Where((string id) => id != generateFor)))
+				foreach ((string otherName, string _, string otherLooks) in others)
 				{
 					prompt += " Also in the picture: " + otherName + ", " + otherLooks;
 				}
 			}
 			ShowGenStatus(video ? "Drawing the video's first frame…" : "Drawing…");
 			(int, int) size = video ? VideoRequest.StillSize : request.Size();
-			string still = await DrawAsync(model, PicturePrompt.WithReferences(prompt, references.Count), size, references, "generate " + name, ct, lockIfLaptop: !locks);
+			string still = await DrawAsync(model, PicturePrompt.WithReferencesFor(prompt, refGroups), size, references, "generate " + name, ct, lockIfLaptop: !locks);
 			string clip = "";
 			if (video)
 			{
@@ -1134,6 +1338,38 @@ public partial class MainWindow
 			Button folder = Ui.Button(Ui.IconLabel("", "Show in folder"), "Btn.Ghost", delegate { ShowInFolder(c.Length > 0 ? c : f); });
 			folder.Margin = new Thickness(8, 0, 0, 0);
 			buttons.Children.Add(folder);
+			Button delete = Ui.Button(Ui.IconLabel("\uE74D", "Delete"), "Btn.Ghost", delegate
+			{
+				if (!AquilaDialog.Confirm(this, "Delete this " + (c.Length > 0 ? "picture and its video" : "picture") + "?", DeleteWarning, "Delete", "Cancel", DialogKind.Danger))
+				{
+					return;
+				}
+				MediaItem? found;
+				try
+				{
+					found = Media.Scan().FirstOrDefault((MediaItem i) => string.Equals(i.Path, f, StringComparison.OrdinalIgnoreCase));
+				}
+				catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PersonaConfigException)
+				{
+					ShowGenStatus("It wasn't deleted: " + ex.Message, bad: true);
+					return;
+				}
+				if (found == null)
+				{
+					genResults.RemoveAll(r => r.File == f);
+					FillResults();
+					return;
+				}
+				if (DeleteMedia(found, text => ShowGenStatus(text, bad: true)))
+				{
+					genResults.RemoveAll(r => r.File == f);
+					FillResults();
+					ShowGenStatus("Deleted.");
+				}
+			});
+			delete.Foreground = Ui.Brush("Danger");
+			delete.Margin = new Thickness(8, 0, 0, 0);
+			buttons.Children.Add(delete);
 			item.Children.Add(buttons);
 			item.Margin = new Thickness(0, 0, 0, 22);
 			genResultsPanel.Children.Add(item);

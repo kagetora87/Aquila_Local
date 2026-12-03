@@ -299,7 +299,7 @@ public partial class MainWindow
 		try
 		{
 			StatusText.Text = name + " is remembering where you left off…";
-			string answer = await AskInnerLifeAsync(BridgeSystem, user, timeout.Token, 400, 0.8);
+			string answer = await AskInnerLifeAsync(new StoryOf(session.PersonaId, session.PersonaName), BridgeSystem, user, timeout.Token, 400, 0.8);
 			using JsonDocument doc = JsonDocument.Parse(answer);
 			string story = doc.RootElement.TryGetProperty("story", out JsonElement s) && s.ValueKind == JsonValueKind.String ? (s.GetString() ?? "").Trim() : "";
 			if (story.Length == 0)

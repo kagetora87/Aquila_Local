@@ -45,6 +45,9 @@ public partial class MainWindow
 	/// <summary>Other companions to draw in the same Generate picture (right-click their chip).</summary>
 	private readonly List<string> generateAlso = new List<string>();
 
+	/// <summary>Whether you're in the picture on the Generate screen too.</summary>
+	private bool genWithYou;
+
 	private readonly Dictionary<string, Button> railScreens = new Dictionary<string, Button>();
 
 	private readonly List<TextBlock> railLabels = new List<TextBlock>();
@@ -295,6 +298,7 @@ public partial class MainWindow
 		menu.Items.Add(MenuEntry("", "Internet…", "Choose whether Aquila may look things up online", true, delegate { Internet_Click(this, new RoutedEventArgs()); }));
 		menu.Items.Add(MenuEntry("", "Pictures…", "Let your companions and Aquila draw pictures", true, delegate { Pictures_Click(this, new RoutedEventArgs()); }));
 		menu.Items.Add(MenuEntry("\uE977", "Other PCs…", "Let your other computers' graphics cards help Aquila", true, delegate { OtherPcs_Click(this, new RoutedEventArgs()); }));
+		menu.Items.Add(MenuEntry("\uE8EA", "Your phone…", "Chat with your companions and see their lives from the Aquila app on your phone", true, delegate { Phone_Click(this, new RoutedEventArgs()); }));
 		menu.Items.Add(MenuEntry("\uE9D9", "How everything's running…", "Reply speed, graphics card, other PCs, disk space and each companion's memory at a glance", true, delegate { OpenHealth(); }));
 		menu.Items.Add(new Separator());
 		menu.Items.Add(MenuEntry("", "All settings…", "Model, voice, appearance and more", true, delegate { Settings_Click(this, new RoutedEventArgs()); }));
@@ -641,6 +645,10 @@ public partial class MainWindow
 		Button ties = Ui.Button(Ui.IconLabel("\uE716", "Relationships"), "Btn.Ghost", delegate { OpenRelationships(entry.Id, name); });
 		ties.IsEnabled = setUp;
 		extras.Children.Add(ties);
+		Button storyNow = Ui.Button(Ui.IconLabel("\uE81C", "What just happened"), "Btn.Ghost", delegate { OpenStoryNow(entry.Id, name); });
+		storyNow.ToolTip = "What " + name + " is given first before anything done on their own, and the scene endings kept";
+		storyNow.IsEnabled = setUp;
+		extras.Children.Add(storyNow);
 		Button talks = Ui.Button(Ui.IconLabel("\uE8BD", "Talks with others"), "Btn.Ghost", delegate { OpenTalks(entry.Id, name); });
 		extras.Children.Add(talks);
 		Button life = Ui.Button(Ui.IconLabel("\uE7C1", name + "'s life"), "Btn.Ghost", delegate { OpenLife(entry.Id, name); });
@@ -924,6 +932,7 @@ public partial class MainWindow
 		}
 		menu.Items.Add(MenuEntry("\uE716", "Relationships" + (storyNew > 0 ? " (" + storyNew + " new)" : "") + "…", "Who " + name + " knows and how they feel about each other: change, add or remove, and undo what changed on its own", setUp, delegate { OpenRelationships(personaId, name); }));
 		menu.Items.Add(MenuEntry("\uE7C1", name + "'s life", "What " + name + " goes after, did, met and got into on " + Genders.Possessive(GenderOf(personaId)) + " own days while you were away; undo any change", setUp, delegate { OpenLife(personaId, name); }));
+		menu.Items.Add(MenuEntry("\uE81C", "What just happened", "Exactly what " + name + " is given first before anything " + Genders.Subject(GenderOf(personaId)) + " does on " + Genders.Possessive(GenderOf(personaId)) + " own, and the scene endings " + Genders.Subject(GenderOf(personaId)) + "'s keeping (remove or add one)", setUp, delegate { OpenStoryNow(personaId, name); }));
 		menu.Items.Add(MenuEntry("\uE8BD", "Talks with others", "Calls, texts and meetups with the other companions while you were away, by day (save as PDF)", true, delegate { OpenTalks(personaId, name); }));
 		menu.Items.Add(MenuEntry("\uE8D2", "Balance " + name + "'s personality…", "Adds the everyday side a personality sheet is often missing (tastes, humour, hobbies, habits); you look it over first", setUp, delegate { OpenBalance(personaId, name); }));
 		menu.Items.Add(new Separator());

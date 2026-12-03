@@ -133,10 +133,25 @@ public partial class MainWindow
 			catch (PersonaConfigException)
 			{
 			}
+			string commitments = CommitmentsLine(personaId);
+			if (commitments.Length > 0)
+			{
+				talks.Add(commitments);
+			}
+			talks.AddRange(LastMoments(personaId, name, 3).Select((string l) => "Latest moment " + l));
 			List<string> withYou = runtime.Store.RecentExchanges(10).Where((Exchange e) => !InnerLife.IsThought(e)).TakeLast(6)
 				.Select((Exchange e) => "They said: " + e.User.Truncate(220) + " / You said: " + ThoughtMarkup.Plain(e.Reply).Truncate(220)).ToList();
+			// Where she really is now (worked out again if a chat or talk moved on since), so the day carries on from there.
+			string whereNow = "";
+			try
+			{
+				whereNow = (await WhereNowAsync(personaId, name, now, ct))?.Line(now) ?? "";
+			}
+			catch (Exception ex) when (ex is IOException || ex is PersonaConfigException || ex is JsonException || ex is HttpRequestException)
+			{
+			}
 			string context = OwnDays.Context(config.PersonalitySheet, ContextInjector.DriveBlock(config, drives, top), top, today?.Line(now) ?? "", moodText, book, recent,
-				thoughts, talks, withYou, Whereabouts.Get(personaId)?.Line(now) ?? "", now, ReadingPlanLine(personaId),
+				thoughts, talks, withYou, whereNow, now, ReadingPlanLine(personaId),
 				(Pursuit p) => OwnDays.AimsAt(p.Title + " \n " + p.Want, absent) != null);
 			bool canLookUp = settings.Living.WebLookups && !night;
 			// Where your last scene left her: she starts from there, or stays if she wouldn't leave.
@@ -160,13 +175,13 @@ public partial class MainWindow
 				return null;
 			}
 
-			OutingPlan plan = OwnDays.ParsePlan(await AskInnerLifeAsync(OwnDays.PlanPrompt(name, night, canLookUp, gender), context + "\nReturn the JSON now.", ct, 500, 0.95), book, now)
+			OutingPlan plan = OwnDays.ParsePlan(await AskInnerLifeAsync(new StoryOf(personaId, name), OwnDays.PlanPrompt(name, night, canLookUp, gender), context + "\nReturn the JSON now.", ct, 500, 0.95), book, now)
 				?? throw new InvalidDataException("the chat model's plan for " + name + "'s day wasn't usable.");
 			// Their own time is theirs: an outing can't be about going to you or another companion. One more try, then they stay in.
 			string? aimsAt = OwnDays.PlanAimsAt(plan, plan.NewPursuit ?? book.Find(plan.PursuitId), absent);
 			if (aimsAt != null)
 			{
-				plan = OwnDays.ParsePlan(await AskInnerLifeAsync(OwnDays.PlanPrompt(name, night, canLookUp, gender), context + OwnDays.NotAbout(aimsAt) + "\nReturn the JSON now.", ct, 500, 0.9), book, now)
+				plan = OwnDays.ParsePlan(await AskInnerLifeAsync(new StoryOf(personaId, name), OwnDays.PlanPrompt(name, night, canLookUp, gender), context + OwnDays.NotAbout(aimsAt) + "\nReturn the JSON now.", ct, 500, 0.9), book, now)
 					?? throw new InvalidDataException("the chat model's plan for " + name + "'s day wasn't usable.");
 				aimsAt = OwnDays.PlanAimsAt(plan, plan.NewPursuit ?? book.Find(plan.PursuitId), absent);
 				if (aimsAt != null)
@@ -208,8 +223,8 @@ public partial class MainWindow
 			}
 			string liveUser = OwnDays.LiveUser(context, plan, pursuit, found);
 			string livePrompt = OwnDays.LivePrompt(name, night, outing.Outcome, outing.Surprise, gender);
-			OutingResult result = OwnDays.ParseResult(await AskInnerLifeAsync(livePrompt, liveUser, ct, 1400, 0.95), now)
-				?? OwnDays.ParseResult(await AskInnerLifeAsync(livePrompt, liveUser, ct, 1400, 0.8), now)
+			OutingResult result = OwnDays.ParseResult(await AskInnerLifeAsync(new StoryOf(personaId, name), livePrompt, liveUser, ct, 1400, 0.95), now)
+				?? OwnDays.ParseResult(await AskInnerLifeAsync(new StoryOf(personaId, name), livePrompt, liveUser, ct, 1400, 0.8), now)
 				?? throw new InvalidDataException("the chat model's account of " + name + "'s outing wasn't usable.");
 			outing.Scene = result.Scene;
 			outing.Summary = result.Summary;
@@ -246,7 +261,7 @@ public partial class MainWindow
 				{
 					SetLivingStatus(name + " is working on what " + Genders.Subject(gender) + " makes for " + pursuit.Title.Truncate(60) + "…");
 					work = WorkShelf.Load(personaId, pursuit.Id);
-					made = Works.Parse(await AskInnerLifeAsync(Works.Prompt(name, outing.Outcome, gender), Works.User(config.PersonalitySheet, pursuit, work, result.Scene, found), ct, 1600, 0.9));
+					made = Works.Parse(await AskInnerLifeAsync(new StoryOf(personaId, name), Works.Prompt(name, outing.Outcome, gender), Works.User(config.PersonalitySheet, pursuit, work, result.Scene, found), ct, 1600, 0.9));
 					if (made != null)
 					{
 						work ??= new Work { PursuitId = pursuit.Id, Started = now };
@@ -283,14 +298,23 @@ public partial class MainWindow
 				Lookups = outing.Lookups,
 				Note = (Outcomes.Words(outing.Outcome) + (outing.Surprise ? ", with a surprise" : "") + (outing.Consequences.Count > 0 ? ". " + string.Join("; ", outing.Consequences) : "") + ". " + outing.Note).Trim()
 			};
-			// A good or surprising outing gets a picture (one a day), painted only while you're away.
-			if (away && settings.Living.DrawDreams && result.PictureMoment.Length > 0 && (outing.Surprise || outing.Outcome is Outcomes.Good or Outcomes.Great or Outcomes.Setback)
-				&& !recent.Any((Outing o) => o.Picture.Length > 0 && OwnDays.Day(o.At) == OwnDays.Day(now)))
+			// A good or surprising outing gets a picture (one a day), painted only while you're away; a moment she'd
+			// post to her feed gets one too (a few a day).
+			int drawnToday = recent.Count((Outing o) => o.Picture.Length > 0 && OwnDays.Day(o.At) == OwnDays.Day(now));
+			bool posting = result.PostCaption.Length > 0 && drawnToday < AquilaLocal.Companion.Pictures.Feed.PerDay;
+			bool keepsake = (outing.Surprise || outing.Outcome is Outcomes.Good or Outcomes.Great or Outcomes.Setback) && drawnToday == 0;
+			if (away && settings.Living.DrawDreams && result.PictureMoment.Length > 0 && (posting || keepsake))
 			{
 				try
 				{
-					outing.Picture = await DrawOutingAsync(runtime, personaId, name, result, outing, ct);
+					List<string> with = posting ? FeedTagsFor(personaId, plan.With) : new List<string>();
+					outing.Picture = await DrawOutingAsync(runtime, personaId, name, result, outing, ct, posting, with);
 					entry.Picture = outing.Picture;
+					if (posting)
+					{
+						PostToFeed(personaId, name, outing, result.PostCaption, with, now);
+						outing.Consequences.Add("Posted it to " + Genders.Possessive(gender) + " feed");
+					}
 				}
 				catch (Exception ex) when (ex is IOException || ex is PersonaConfigException || ex is HttpRequestException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
 				{
@@ -365,8 +389,9 @@ public partial class MainWindow
 	}
 
 	/// <summary>Paints the most vivid moment of her outing, with her appearance and reference pictures.</summary>
-	private async Task<string> DrawOutingAsync(CompanionRuntime runtime, string personaId, string name, OutingResult result, Outing outing, CancellationToken ct)
+	private async Task<string> DrawOutingAsync(CompanionRuntime runtime, string personaId, string name, OutingResult result, Outing outing, CancellationToken ct, bool selfie = false, List<string>? with = null)
 	{
+		with ??= new List<string>();
 		string model = settings.Pictures.Model;
 		(bool ready, string problem) = PictureDrawer.Kit.Check(model);
 		if (!ready)
@@ -387,10 +412,12 @@ public partial class MainWindow
 			? AquilaLocal.Companion.Pictures.PictureFiles.References(companion.Folder(personaId)).Take(AquilaLocal.Companion.Pictures.PictureCommand.MaxReferences).ToList()
 			: new List<string>();
 		AquilaLocal.Companion.Pictures.PictureRequest request = new AquilaLocal.Companion.Pictures.PictureRequest(
-			"A moment from " + name + "'s own day" + (outing.Place.Length > 0 ? " at " + outing.Place : "") + ": " + result.PictureMoment
+			(selfie ? "A photo " + name + " took to post on " + Genders.Possessive(runtime.Config.Gender) + " social feed (a selfie, or one taken of " + Genders.Object(runtime.Config.Gender) + "), during " + Genders.Possessive(runtime.Config.Gender) + " own day" : "A moment from " + name + "'s own day")
+			+ (outing.Place.Length > 0 ? " at " + outing.Place : "") + ": " + result.PictureMoment
+			+ (selfie && result.PostCaption.Length > 0 ? " Caption: " + result.PostCaption + "." : "")
 			+ (result.MoodWord.Length > 0 ? " The feeling: " + result.MoodWord + "." : "") + " Realistic and true to the moment, as a photo of it would show it. The person " + name + " talks with is not there.",
 			true, "scene");
-		string prompt = await WritePicturePromptAsync(request, "", name, appearance, references.Count > 0, "during " + Genders.Possessive(runtime.Config.Gender) + " own day", ct, runtime.Config.Gender, model, null, PeopleFor(new List<string>()));
+		string prompt = await WritePicturePromptAsync(request, "", name, appearance, references.Count > 0, "during " + Genders.Possessive(runtime.Config.Gender) + " own day", ct, runtime.Config.Gender, model, null, PeopleFor(with));
 		return await DrawAsync(model, AquilaLocal.Companion.Pictures.PicturePrompt.WithReferences(prompt, references.Count), request.Size(), references, name + " day", ct);
 	}
 

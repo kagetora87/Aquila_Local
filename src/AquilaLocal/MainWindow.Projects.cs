@@ -53,7 +53,7 @@ public partial class MainWindow
 			{
 				SetLivingStatus(name + " is thinking about something to do of " + Genders.Possessive(config.Gender) + " own…");
 				List<string> lately = runtime.Store.ActiveMemory().Select((AquilaLocal.Companion.MemoryEntry m) => m.Text).TakeLast(20).ToList();
-				ProjectIdea? idea = Projects.ParseStart(await AskInnerLifeAsync(Projects.StartPrompt(name, config.Gender), Projects.StartUser(config.PersonalitySheet, lately, all), ct, maxTokens: 400, temperature: 0.9));
+				ProjectIdea? idea = Projects.ParseStart(await AskInnerLifeAsync(new StoryOf(personaId, name), Projects.StartPrompt(name, config.Gender), Projects.StartUser(config.PersonalitySheet, lately, all), ct, maxTokens: 400, temperature: 0.9));
 				if (idea == null)
 				{
 					// Nothing felt right today: an ordinary thought instead, next time.
@@ -72,7 +72,7 @@ public partial class MainWindow
 				Project p = active.OrderBy((Project x) => x.LastWorked).First();
 				SetLivingStatus(name + " is working on " + p.Title + "…");
 				bool canLookUp = settings.Living.WebLookups;
-				ProjectSession? session = Projects.ParseWork(await AskInnerLifeAsync(Projects.WorkPrompt(name, canLookUp, config.Gender), Projects.WorkUser(config.PersonalitySheet, p, now), ct, maxTokens: 400, temperature: 0.9));
+				ProjectSession? session = Projects.ParseWork(await AskInnerLifeAsync(new StoryOf(personaId, name), Projects.WorkPrompt(name, canLookUp, config.Gender), Projects.WorkUser(config.PersonalitySheet, p, now), ct, maxTokens: 400, temperature: 0.9));
 				if (session == null)
 				{
 					throw new InvalidDataException("the chat model's answer about " + p.Title + " wasn't usable.");
@@ -85,7 +85,7 @@ public partial class MainWindow
 					if (found.Length > 0)
 					{
 						SetLivingStatus(name + " is reading about “" + session.LookUp + "” and working on " + p.Title + "…");
-						session = Projects.ParseWork(await AskInnerLifeAsync(Projects.WorkPrompt(name, canLookUp: false, config.Gender), Projects.WorkAfterLookUpUser(config.PersonalitySheet, p, now, session.LookUp, found), ct, maxTokens: 400, temperature: 0.9)) ?? session;
+						session = Projects.ParseWork(await AskInnerLifeAsync(new StoryOf(personaId, name), Projects.WorkPrompt(name, canLookUp: false, config.Gender), Projects.WorkAfterLookUpUser(config.PersonalitySheet, p, now, session.LookUp, found), ct, maxTokens: 400, temperature: 0.9)) ?? session;
 					}
 				}
 				p.Steps.Add(new ProjectStep(now, session.Step));

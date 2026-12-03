@@ -297,4 +297,28 @@ public sealed class PresetTests : IDisposable
         Assert.NotEqual("anime", new TileStyle { Engine = PictureModels.Anime }.Folder);
         Assert.Throws<PersonaConfigException>(() => new TileStyle { Engine = "nope" }.Validate());
     }
+
+    [Fact]
+    public void AnimeOutfitPicturesAreTagsWithTheOutfitFirst()
+    {
+        GenPreset bikini = new("custom-outfit-bikini", PresetKinds.Outfit, "Bikini", "red bikini.");
+        TileStyle anime = new() { Engine = PictureModels.Anime, Woman = "platinum blonde, purple eyes", Art = "clean lineart, soft cel shading" };
+        string prompt = PresetLibrary.TilePrompt(bikini, anime);
+        Assert.StartsWith("1girl, solo, adult, red bikini, platinum blonde, purple eyes,", prompt);
+        Assert.EndsWith("soft lighting, blurred background, clean lineart, soft cel shading", prompt);
+        Assert.DoesNotContain("grey background", prompt);
+        Assert.True(PictureCommand.AnimeTokens(prompt) <= PictureCommand.AnimeBlock);
+        // The fast engine keeps its sentence.
+        Assert.Contains("plain light grey background", PresetLibrary.TilePrompt(bikini));
+        GenPreset tux = new("custom-outfit-tux", PresetKinds.Outfit, "Tux", "a tuxedo", For: Genders.Male);
+        Assert.StartsWith("1boy, solo, adult, a tuxedo", PresetLibrary.TilePrompt(tux, anime));
+    }
+
+    [Fact]
+    public void LongAnimePromptsCountPastTheFirstBlock()
+    {
+        Assert.InRange(PictureCommand.AnimeTokens(""), 10, 25);
+        string longOne = string.Join(", ", Enumerable.Repeat("platinum blonde hair", 30));
+        Assert.True(PictureCommand.AnimeTokens(longOne) > PictureCommand.AnimeBlock);
+    }
 }

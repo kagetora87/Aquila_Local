@@ -64,7 +64,7 @@ public partial class MainWindow
 			DateTimeOffset now = DateTimeOffset.Now;
 			FollowUpStore store = FollowUpStore;
 			List<FollowUp> open = store.Open(personaId, now);
-			string answer = await AskInnerLifeAsync(FollowUps.Prompt(name, GenderOf(personaId)), FollowUps.User(user, reply, name, now, open), monitorCancellation.Token, maxTokens: 400, temperature: 0.3);
+			string answer = await AskInnerLifeAsync(new StoryOf(personaId, name), FollowUps.Prompt(name, GenderOf(personaId)), FollowUps.User(user, reply, name, now, open), monitorCancellation.Token, maxTokens: 400, temperature: 0.3);
 			List<FollowUp> found = FollowUps.Parse(answer, now, chatId, open);
 			if (found.Count > 0)
 			{

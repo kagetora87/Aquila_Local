@@ -318,37 +318,81 @@ public partial class MainWindow
 		List<(string, string, string)> people = new List<(string, string, string)>();
 		foreach (string id in personaIds.Distinct().Take(PicturePrompt.MaxOthers))
 		{
-			try
+			(string Name, string Gender, string Looks)? one = LooksOf(id);
+			if (one.HasValue)
 			{
-				PersonaConfig config = companion.Registry.LoadConfig(id);
-				string looks;
-				if (companion.IsSetUp(id))
-				{
-					CompanionRuntime runtime = companion.Open(id);
-					try
-					{
-						looks = AppearanceCaption.For(config.Name, runtime.Store.ReadAppearance());
-					}
-					catch (AppearanceCardUnavailableException)
-					{
-						looks = CompanionHost.Looks(runtime);
-					}
-				}
-				else
-				{
-					looks = SeedCaption.For(config.Name, config.Seed.Appearance, true);
-				}
-				if (looks.Trim().Length > 0)
-				{
-					people.Add((config.Name, config.Gender, looks));
-				}
-			}
-			catch (Exception ex) when (ex is PersonaConfigException || ex is IOException || ex is DriveStateUnavailableException || ex is UnauthorizedAccessException)
-			{
-				Notice("Couldn't read " + id + "'s looks for the picture: " + ex.Message);
+				people.Add(one.Value);
 			}
 		}
 		return people;
+	}
+
+	/// <summary>A companion's name, gender and looks (their appearance card, else their seed), or null if there's nothing to go on.</summary>
+	private (string Name, string Gender, string Looks)? LooksOf(string id)
+	{
+		try
+		{
+			PersonaConfig config = companion.Registry.LoadConfig(id);
+			string looks;
+			if (companion.IsSetUp(id))
+			{
+				CompanionRuntime runtime = companion.Open(id);
+				try
+				{
+					looks = AppearanceCaption.For(config.Name, runtime.Store.ReadAppearance());
+				}
+				catch (AppearanceCardUnavailableException)
+				{
+					looks = CompanionHost.Looks(runtime);
+				}
+			}
+			else
+			{
+				looks = SeedCaption.For(config.Name, config.Seed.Appearance, true);
+			}
+			return looks.Trim().Length > 0 ? (config.Name, config.Gender, looks) : null;
+		}
+		catch (Exception ex) when (ex is PersonaConfigException || ex is IOException || ex is DriveStateUnavailableException || ex is UnauthorizedAccessException)
+		{
+			Notice("Couldn't read " + id + "'s looks for the picture: " + ex.Message);
+			return null;
+		}
+	}
+
+	/// <summary>
+	/// Everyone a companion knows, by their looks, so they can tell who's in a picture: themselves, you, and the other
+	/// companions in their life (all of them for the Self Construct). Anyone who fits none of these is a stranger.
+	/// </summary>
+	private string KnownLooks(string personaId, string name)
+	{
+		bool self = IsSelf(personaId);
+		System.Text.StringBuilder sb = new System.Text.StringBuilder("The people you know, and how each of them looks (anyone in a picture who fits none of these is a stranger):\n");
+		int count = 0;
+		if (!self)
+		{
+			(string Name, string Gender, string Looks)? mine = LooksOf(personaId);
+			if (mine.HasValue)
+			{
+				sb.Append("- You (").Append(name).Append("): ").Append(mine.Value.Looks.Trim().Truncate(600)).Append('\n');
+				count++;
+			}
+		}
+		(string Name, string Looks)? you = YouAsSeenBy(personaId);
+		if (you.HasValue)
+		{
+			sb.Append("- ").Append(you.Value.Name.Length > 0 ? you.Value.Name : UserNameForCompanions()).Append(": ").Append(you.Value.Looks.Trim().Truncate(400)).Append('\n');
+			count++;
+		}
+		foreach ((string Id, string Name) other in CompanionNames().Where(((string Id, string Name) c) => c.Id != personaId && !IsSelf(c.Id) && (self || MayKnow(c.Id, personaId))).Take(10))
+		{
+			(string Name, string Gender, string Looks)? looks = LooksOf(other.Id);
+			if (looks.HasValue)
+			{
+				sb.Append("- ").Append(looks.Value.Name).Append(": ").Append(looks.Value.Looks.Trim().Truncate(400)).Append('\n');
+				count++;
+			}
+		}
+		return count == 0 ? "" : sb.ToString().TrimEnd();
 	}
 
 	/// <summary>The image prompt is written as a chore: on a helper PC's model when one is free, else on the chat model's second slot.</summary>
@@ -391,7 +435,8 @@ public partial class MainWindow
 	/// <summary>Draws one picture (pausing the chat model for the best model) and saves the prompt beside it.</summary>
 	/// <param name="lockIfLaptop">The caller didn't hold the chat because another PC was to draw it. If that PC can't,
 	/// wait for any reply to finish and hold the chat while this laptop draws (it may pause the chat model).</param>
-	private async Task<string> DrawAsync(string model, string prompt, (int Width, int Height) size, IReadOnlyList<string> references, string about, CancellationToken ct, string? saveAs = null, bool lockIfLaptop = false)
+	/// <param name="edit">A brush edit: the picture to start from, the mask (white = redraw) and how strongly; always drawn on this laptop.</param>
+	private async Task<string> DrawAsync(string model, string prompt, (int Width, int Height) size, IReadOnlyList<string> references, string about, CancellationToken ct, string? saveAs = null, bool lockIfLaptop = false, (string Init, string Mask, double Strength)? edit = null)
 	{
 		bool tookLock = false;
 		if (!PictureModels.TakesReferences(model))
@@ -406,14 +451,16 @@ public partial class MainWindow
 		try
 		{
 			long seed = Random.Shared.NextInt64(1, int.MaxValue);
-			PictureJob job = new PictureJob(prompt, size.Width, size.Height, references, seed, output);
+			PictureJob job = edit is { } e
+				? new PictureJob(prompt, size.Width, size.Height, references, seed, output, e.Init, e.Mask, e.Strength)
+				: new PictureJob(prompt, size.Width, size.Height, references, seed, output);
 			Action<int, int> progress = delegate(int step, int of)
 			{
 				base.Dispatcher.InvokeAsync(() => PictureStatus($"Drawing a picture… {step}/{of}"));
 			};
 			// Another PC with this model draws it while the chat model stays loaded here.
 			string drewOn = helperHub?.PictureHelper(model)?.Name ?? "";
-			if (await TryDrawOnHelperAsync(model, job, progress, ct))
+			if (edit == null && await TryDrawOnHelperAsync(model, job, progress, ct))
 			{
 				File.WriteAllText(Path.ChangeExtension(output, ".txt"), prompt + Environment.NewLine + Environment.NewLine + "Model: " + PictureModels.Label(model) + Environment.NewLine + "Seed: " + seed + Environment.NewLine + "References: " + string.Join(", ", references.Select(Path.GetFileName)) + Environment.NewLine + "Drawn on: " + drewOn);
 				return output;
@@ -481,11 +528,13 @@ public partial class MainWindow
 		if (current == null || !current.IsCompanion)
 		{
 			LocationChip.Visibility = Visibility.Collapsed;
+			ShowPlacePicture();
 			return;
 		}
 		LocationChip.Visibility = Visibility.Visible;
 		LocationChipText.Text = current.Location.Length > 0 ? current.Location : "Where are we?";
 		ShowOutfit();
+		ShowPlacePicture();
 	}
 
 	/// <summary>What she's wearing, under the location: the latest entry of her wardrobe diary.</summary>
@@ -541,6 +590,16 @@ public partial class MainWindow
 			return "";
 		}
 		return chats.Where((ChatSession c) => c.PersonaId == personaId && c.Location.Length > 0).OrderByDescending((ChatSession c) => c.Updated).FirstOrDefault()?.Location ?? "";
+	}
+
+	/// <summary>The town the last chat with her was in (set by you or by her), so a new chat starts there too.</summary>
+	private string LastTown(string personaId)
+	{
+		if (personaId.Length == 0)
+		{
+			return "";
+		}
+		return chats.Where((ChatSession c) => c.PersonaId == personaId && c.Location.Length > 0).OrderByDescending((ChatSession c) => c.Updated).FirstOrDefault()?.Town ?? "";
 	}
 
 	private void Location_Click(object sender, RoutedEventArgs e)

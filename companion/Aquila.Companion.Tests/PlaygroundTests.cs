@@ -273,4 +273,31 @@ public sealed class PlaygroundPictureTests
         Drop d = Playground.PicturesFromYouTo("Pics", "", new[] { "1.jpg", "2.jpg" }, "", new[] { ("vicki", "Vicki") }, Now);
         Assert.Contains("These are the last ones", Playground.PictureUser("ctx", d, d.Readers[0], 2, 0, "Ru"));
     }
+
+    [Fact]
+    public void They_recognise_who_is_in_the_pictures_by_looks_and_strangers_stay_strangers()
+    {
+        string p = Playground.PicturePrompt("Kayla", "Ru", self: false);
+        Assert.Contains("never assume a picture is of you", p);
+        Assert.Contains("stranger", p);
+        Assert.Contains("\"people\"", p);
+        Assert.DoesNotContain("never assume a picture is of you", Playground.PicturePrompt("Self", "Ru", self: true));
+        Drop d = Playground.PicturesFromYouTo("Brunch", "", new[] { "1.jpg" }, "", new[] { ("kayla", "Kayla") }, Now);
+        string user = Playground.PictureUser("ctx", d, d.Readers[0], 1, 0, "Ru", "The people you know:\n- Tanya: blonde, blue eyes");
+        Assert.Contains("Tanya: blonde", user);
+        ReadingResult? r = Playground.Parse("{\"seen\":[\"Tanya, blonde, in red; a stranger with a beard.\"],\"people\":[\"Tanya\",\"stranger\"],\"thoughts\":\"Tanya looks amazing, who is the guy?\"}", Now);
+        Assert.Equal(new[] { "Tanya", "stranger" }, r!.People);
+        Assert.Equal((false, false), Playground.InThem(r, "Kayla", "Ru"));
+        ReadingResult? both = Playground.Parse("{\"people\":[\"me\",\"Ru\"],\"thoughts\":\"That's us at the pier, I love it.\"}", Now);
+        Assert.Equal((true, true), Playground.InThem(both!, "Kayla", "Ru"));
+    }
+
+    [Fact]
+    public void The_latest_moments_come_last_and_win_over_older_context()
+    {
+        string ctx = Playground.Context("A sheet.", "", "", null, "", Now, latest: "[Tue 7:05 PM, with Ru] Ru: I'm not coming home tonight.");
+        Assert.EndsWith("I'm not coming home tonight.\n", ctx);
+        Assert.Contains("may contradict it", ctx);
+        Assert.DoesNotContain("The very latest", Playground.Context("A sheet.", "", "", null, "", Now));
+    }
 }

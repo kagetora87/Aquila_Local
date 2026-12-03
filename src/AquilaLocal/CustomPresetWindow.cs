@@ -73,6 +73,33 @@ public sealed class CustomPresetWindow : AquilaWindow
 		tile = new TextBox { MaxLength = PresetLibrary.MaxTilePromptChars, AcceptsReturn = false, TextWrapping = TextWrapping.Wrap, Height = 90, VerticalContentAlignment = VerticalAlignment.Top, Text = editing?.Tile ?? "", VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
 		Ui.SetPlaceholder(tile, "Leave empty to draw it the standard way, from the description and Picture style.");
 		body.Children.Add(Ui.Field("Its picture's prompt (optional)", tile, "The exact words the picture engine gets for this tile. Fill it in yourself, or start from one below and change what you like."));
+		// The anime engine reads the first 75 word-pieces best: a running count, with a warning once a prompt runs past it.
+		TextBlock length = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0), Visibility = Visibility.Collapsed };
+		bool tags = PictureModels.UsesTags(library.Style.Engine);
+		void Count()
+		{
+			string text = tile.Text.Trim();
+			if (!tags || text.Length == 0)
+			{
+				length.Visibility = Visibility.Collapsed;
+				return;
+			}
+			int n = PictureCommand.AnimeTokens(text);
+			length.Visibility = Visibility.Visible;
+			if (n > PictureCommand.AnimeBlock)
+			{
+				length.Text = "About " + n + " of " + PictureCommand.AnimeBlock + " word-pieces (the app's quality words included). That's too long: the anime engine pays less attention to the words past the first " + PictureCommand.AnimeBlock + ", so the end of this prompt (often the art style) may be weak. Put what matters first, or trim some words.";
+				length.Foreground = Ui.Brush("Warning");
+			}
+			else
+			{
+				length.Text = "About " + n + " of " + PictureCommand.AnimeBlock + " word-pieces (the app's quality words included).";
+				length.Foreground = Ui.Brush("Text.Tertiary");
+			}
+		}
+		tile.TextChanged += delegate { Count(); };
+		Count();
+		body.Children.Add(length);
 		StackPanel tools = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
 		Button standard = Ui.Button("Show the standard prompt", "Btn.Secondary", delegate
 		{

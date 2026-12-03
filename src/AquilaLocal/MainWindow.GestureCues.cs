@@ -55,7 +55,7 @@ public partial class MainWindow
 		return async delegate(IReadOnlyList<GestureOption> options, string action)
 		{
 			using CancellationTokenSource timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-			string answer = await AskInnerLifeAsync(GestureCues.PickSystem(name), GestureCues.PickUser(options, scene, action), timeout.Token, maxTokens: 40, temperature: 0.1).ConfigureAwait(false);
+			string answer = await AskInnerLifeAsync(StoryOf.None, GestureCues.PickSystem(name), GestureCues.PickUser(options, scene, action), timeout.Token, maxTokens: 40, temperature: 0.1).ConfigureAwait(false);
 			return GestureCues.ParsePick(answer, options.Select((GestureOption o) => o.Name));
 		};
 	}

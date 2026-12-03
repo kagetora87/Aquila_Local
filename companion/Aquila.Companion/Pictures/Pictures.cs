@@ -210,8 +210,12 @@ public sealed class PictureKit
     }
 }
 
-/// <summary>What a picture should be: the prompt for the image model, its size, references and seed.</summary>
-public sealed record PictureJob(string Prompt, int Width, int Height, IReadOnlyList<string> References, long Seed, string Output);
+/// <summary>
+/// What a picture should be: the prompt for the image model, its size, references and seed. For a brush edit
+/// (inpainting), Init is the picture being edited, Mask is black with white where it should change, and Strength
+/// (0.05 to 1) is how far the painted area may stray from what's there.
+/// </summary>
+public sealed record PictureJob(string Prompt, int Width, int Height, IReadOnlyList<string> References, long Seed, string Output, string? Init = null, string? Mask = null, double Strength = Inpaint.DefaultStrength);
 
 /// <summary>The image engine's command line for one picture (the settings measured on Takeru's laptop).</summary>
 public static class PictureCommand
@@ -220,6 +224,24 @@ public static class PictureCommand
 
     /// <summary>The quality tags Illustrious models expect at the front of every prompt.</summary>
     public const string AnimeQuality = "masterpiece, best quality, amazing quality, very aesthetic, absurdres, ";
+
+    /// <summary>The anime engine reads a prompt in blocks of this many word-pieces; what comes after the first block counts for less.</summary>
+    public const int AnimeBlock = 75;
+
+    /// <summary>
+    /// About how many word-pieces the anime engine sees for this prompt, its quality words included. A rough count
+    /// (each comma or mark is one, a short word one, a long or unusual word two or three), close enough to warn by.
+    /// </summary>
+    public static int AnimeTokens(string prompt)
+    {
+        int n = 0;
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(AnimeQuality + (prompt ?? ""), @"[A-Za-z]+|[0-9]+|[^\sA-Za-z0-9]"))
+        {
+            string t = m.Value;
+            n += char.IsLetter(t[0]) ? (t.Length <= 7 ? 1 : (t.Length + 5) / 6) : char.IsDigit(t[0]) ? t.Length : 1;
+        }
+        return n;
+    }
 
     /// <summary>The starting "avoid" list for the anime model (its negative prompt): common flaws and censor bars.</summary>
     public const string AnimeAvoidDefault = "lowres, worst quality, low quality, bad quality, bad anatomy, bad hands, extra fingers, missing fingers, extra digits, fewer digits, extra limbs, deformed, jpeg artifacts, blurry, signature, watermark, text, username, artist name, censored, mosaic censoring, bar censor";
@@ -249,7 +271,7 @@ public static class PictureCommand
         if (files.Model == PictureModels.Anime)
         {
             // WAI-Illustrious: one file with its own text encoders; the creator's settings (Euler a, CFG 5-7, clip skip 2).
-            return new List<string>
+            return WithInit(job, new List<string>
             {
                 "-m", files.Diffusion,
                 "--vae", files.Vae,
@@ -264,7 +286,7 @@ public static class PictureCommand
                 "--steps", "28",
                 "--offload-to-cpu",
                 "-o", job.Output,
-            };
+            });
         }
         var a = new List<string>
         {
@@ -298,6 +320,33 @@ public static class PictureCommand
             a.Add("--llm_vision");
             a.Add(files.Vision);
         }
+        return WithInit(job, a);
+    }
+
+    /// <summary>A brush edit: start from the picture (-i), redraw only the white of the mask, as strongly as asked.</summary>
+    private static List<string> WithInit(PictureJob job, List<string> a)
+    {
+        if (string.IsNullOrEmpty(job.Init))
+        {
+            if (!string.IsNullOrEmpty(job.Mask))
+            {
+                throw new PersonaConfigException("A painted area needs the picture it belongs to.");
+            }
+            return a;
+        }
+        if (double.IsNaN(job.Strength) || job.Strength < Inpaint.MinStrength || job.Strength > 1.0)
+        {
+            throw new PersonaConfigException($"The strength must be between {Inpaint.MinStrength.ToString(CultureInfo.InvariantCulture)} and 1.");
+        }
+        a.Add("-i");
+        a.Add(job.Init);
+        if (!string.IsNullOrEmpty(job.Mask))
+        {
+            a.Add("--mask");
+            a.Add(job.Mask);
+        }
+        a.Add("--strength");
+        a.Add(job.Strength.ToString("0.00", CultureInfo.InvariantCulture));
         return a;
     }
 
@@ -392,6 +441,36 @@ public static class PicturePrompt
     /// <summary>The most extra people one picture can hold and still keep each of them recognisable.</summary>
     public const int MaxOthers = 2;
 
+    /// <summary>The most people one picture made on the Generate screen can hold (companions and you together).</summary>
+    public const int MaxPeople = 3;
+
+    /// <summary>With three people a tall frame squeezes them: they get a wider one.</summary>
+    public static string FramingFor(string framing, int people) =>
+        people >= 3 && framing is "portrait" or "half body" or "full body" ? "scene" : framing;
+
+    /// <summary>
+    /// Reference pictures of several people: says which pictures show whom, in order, so each face stays with its
+    /// own person. One person: the usual lead.
+    /// </summary>
+    public static string WithReferencesFor(string prompt, IReadOnlyList<(string Name, int Count)> groups)
+    {
+        List<(string Name, int Count)> g = groups.Where(x => x.Count > 0).ToList();
+        if (g.Count <= 1)
+        {
+            return WithReferences(prompt, g.Sum(x => x.Count));
+        }
+        var parts = new List<string>();
+        int at = 1;
+        foreach ((string name, int count) in g)
+        {
+            parts.Add((count == 1 ? "picture " + at : "pictures " + at + " to " + (at + count - 1)) + " show" + (count == 1 ? "s " : " ") + name);
+            at += count;
+        }
+        return ReferencesLead + ", in order: " + string.Join(", ", parts) + ". Keep each person's face, eye colour, hair, glasses, skin and identity marks exactly as in their own reference pictures and as described, and never mix features between people. Take clothing, pose, setting and lighting only from this description, not from the references. " + prompt;
+    }
+
+    private const string ReferencesLead = "The reference pictures";
+
     public static string WriterUser(PictureRequest request, string conversation, string? name, string? appearance, bool hasReferences, string location = "", string gender = Genders.Female, (string Name, string Looks)? you = null, IReadOnlyList<(string Name, string Gender, string Looks)>? others = null)
     {
         var sb = new StringBuilder();
@@ -419,7 +498,7 @@ public static class PicturePrompt
             sb.Append("Also in the picture").Append(name != null ? " with " + name : "").Append(". Draw each of them too, keeping each one's look exactly:\n");
             foreach ((string n, string g, string looks) in extra)
             {
-                sb.Append("- ").Append(n.Trim()).Append(" (").Append(Genders.IsMale(g) ? "a man" : "a woman").Append("): ").Append(looks.Trim()).Append('\n');
+                sb.Append("- ").Append(n.Trim()).Append(" (").Append(g.Trim().Length == 0 ? "as described" : Genders.IsMale(g) ? "a man" : "a woman").Append("): ").Append(looks.Trim()).Append('\n');
             }
             sb.Append(PeopleRule(request.IncludesPersona && name != null, gender, extra, you is { } p && p.Looks.Trim().Length > 0)).Append("\n\n");
         }
@@ -440,9 +519,15 @@ public static class PicturePrompt
     /// </summary>
     public static string PeopleRule(bool companionIn, string companionGender, IReadOnlyList<(string Name, string Gender, string Looks)> extra, bool youMayBeIn)
     {
-        int women = extra.Count(o => !Genders.IsMale(o.Gender)) + (companionIn && !Genders.IsMale(companionGender) ? 1 : 0);
+        // Someone whose gender isn't on record (you, from your About you) is counted as a person.
+        int unknown = extra.Count(o => o.Gender.Trim().Length == 0);
+        int women = extra.Count(o => o.Gender.Trim().Length > 0 && !Genders.IsMale(o.Gender)) + (companionIn && !Genders.IsMale(companionGender) ? 1 : 0);
         int men = extra.Count(o => Genders.IsMale(o.Gender)) + (companionIn && Genders.IsMale(companionGender) ? 1 : 0);
-        string count = (women > 0 ? women + (women == 1 ? " woman" : " women") : "") + (women > 0 && men > 0 ? " and " : "") + (men > 0 ? men + (men == 1 ? " man" : " men") : "");
+        List<string> kinds = new();
+        if (women > 0) kinds.Add(women + (women == 1 ? " woman" : " women"));
+        if (men > 0) kinds.Add(men + (men == 1 ? " man" : " men"));
+        if (unknown > 0) kinds.Add(unknown + (unknown == 1 ? " more person" : " more people"));
+        string count = (women + men + unknown) + " people: " + string.Join(" and ", kinds);
         return "Several people are in this picture (" + count + (youMayBeIn ? ", plus the person they talk with if the picture includes them" : "") + "). Start the prompt by saying how many people there are (for tags: e.g. 2girls, 1boy, multiple girls), then describe each person in their own sentence, from left to right, with their own hair, eyes, skin, body and clothes, so they never blend into each other. Say where each one is and what each one is doing.";
     }
 
@@ -480,7 +565,7 @@ public static class PicturePrompt
     public static string WithoutReferences(string prompt)
     {
         const string lead = "The same person as in the reference picture";
-        if (!prompt.StartsWith(lead, StringComparison.Ordinal))
+        if (!prompt.StartsWith(lead, StringComparison.Ordinal) && !prompt.StartsWith(ReferencesLead + ", in order:", StringComparison.Ordinal))
         {
             return prompt;
         }
