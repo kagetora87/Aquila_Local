@@ -150,12 +150,14 @@ public static class MoodMarkup
         {
             return text ?? "";
         }
-        string s = Stray.Replace(Loose.Replace(Tag.Replace(text, ""), ""), "");
+        string s = Loose.Replace(Tag.Replace(text, ""), "");
         // A reaction written as markup (some models do that instead of calling the tool) is hidden the same way.
         s = ReactMarkup.Strip(s);
         // Her avatar cue is hidden the same way.
         s = GestureCues.Strip(s);
         s = Partial.Replace(s.TrimEnd(), "");
+        // Leftovers of a botched tag, after the one still being written at the end is handled above.
+        s = Stray.Replace(s, "");
         return s.TrimEnd();
     }
 
