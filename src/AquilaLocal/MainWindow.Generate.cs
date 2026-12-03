@@ -226,6 +226,20 @@ public partial class MainWindow
 		go.Children.Add(genGo);
 		go.Children.Add(genStop);
 		left.Children.Add(go);
+		CheckBox review = new CheckBox { Content = "Let me check the prompt before it's drawn", IsChecked = settings.Pictures.ReviewPrompt, Margin = new Thickness(0, 10, 0, 0), ToolTip = "After the prompt is written from your picks, it's shown to you: change any words, have it written again, then press Draw it. Nothing is drawn until you do." };
+		review.Click += delegate
+		{
+			settings.Pictures.ReviewPrompt = review.IsChecked == true;
+			try
+			{
+				store.SaveSettings(settings);
+			}
+			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
+			{
+				ShowGenStatus("The choice couldn't be saved: " + ex.Message, bad: true);
+			}
+		};
+		left.Children.Add(review);
 		genStatus = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0), FontSize = 13 };
 		left.Children.Add(genStatus);
 
@@ -1249,19 +1263,33 @@ public partial class MainWindow
 				request = request with { Framing = "landscape" };
 			}
 			string prompt;
-			if (engine.Ready)
+			async Task<string> WriteAsync()
 			{
-				ShowGenStatus("Writing the prompt from " + name + "'s looks and your picks…");
-				PictureStatus("Writing the picture prompt…");
-				prompt = await WritePicturePromptAsync(request, "", name, appearance, references.Count > 0, "", ct, gender, model, others: others);
-			}
-			else
-			{
-				prompt = recipe.DirectPrompt(name, gender, appearance);
+				if (engine.Ready)
+				{
+					ShowGenStatus("Writing the prompt from " + name + "'s looks and your picks…");
+					PictureStatus("Writing the picture prompt…");
+					return await WritePicturePromptAsync(request, "", name, appearance, references.Count > 0, "", ct, gender, model, others: others);
+				}
+				string direct = recipe.DirectPrompt(name, gender, appearance);
 				foreach ((string otherName, string _, string otherLooks) in others)
 				{
-					prompt += " Also in the picture: " + otherName + ", " + otherLooks;
+					direct += " Also in the picture: " + otherName + ", " + otherLooks;
 				}
+				return direct;
+			}
+			prompt = await WriteAsync();
+			if (settings.Pictures.ReviewPrompt)
+			{
+				PictureStatus(null);
+				ShowGenStatus("Check the prompt, then press Draw it.");
+				string? checkedPrompt = await ReviewPromptAsync(prompt, name, model, WriteAsync, ct);
+				if (checkedPrompt == null)
+				{
+					ShowGenStatus("Not drawn: you cancelled at the prompt.");
+					return;
+				}
+				prompt = checkedPrompt;
 			}
 			ShowGenStatus(video ? "Drawing the video's first frame…" : "Drawing…");
 			(int, int) size = video ? VideoRequest.StillSize : request.Size();
@@ -1295,6 +1323,53 @@ public partial class MainWindow
 			PictureStatus(null);
 			FillTiles();
 			ShowGenStatus(genStatusText, genStatusBad);
+		}
+	}
+
+	/// <summary>Shows the written prompt to change or rewrite. Returns the prompt to draw, or null if you cancelled.</summary>
+	private async Task<string?> ReviewPromptAsync(string prompt, string name, string model, Func<Task<string>> rewrite, CancellationToken ct)
+	{
+		while (true)
+		{
+			AquilaWindow dialog = new AquilaWindow { Title = "Aquila · Check the prompt", Width = 760, Height = 600, MinHeight = 420, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = this, CloseOnEscape = true };
+			TextBox box = new TextBox { Text = prompt, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalContentAlignment = VerticalAlignment.Top, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Height = 300, MaxLength = PicturePrompt.MaxPromptChars + 400, FontSize = 14 };
+			TextBlock count = Ui.Text("", "Type.Caption");
+			void Count()
+			{
+				count.Text = box.Text.Length + " characters" + (PictureModels.UsesTags(model) ? " · the anime engine reads about the first 75 words' worth of tags best, so put what matters most first" : "");
+			}
+			box.TextChanged += delegate { Count(); };
+			Count();
+			StackPanel body = new StackPanel();
+			body.Children.Add(Ui.Field(PictureModels.UsesTags(model) ? "The tags the anime engine will get" : "What the picture engine will be told", box, "Change any words you like. Reference picture labels are added after this, as usual.", 0));
+			body.Children.Add(count);
+			bool again = false;
+			Button draw = Ui.Button(Ui.IconLabel("", "Draw it"), "Btn.Primary", delegate { dialog.DialogResult = true; });
+			Button rewriteButton = Ui.Button("Write it again", "Btn.Secondary", delegate
+			{
+				again = true;
+				dialog.DialogResult = false;
+			});
+			Button reset = Ui.Button("Undo my changes", "Btn.Secondary", delegate { box.Text = prompt; });
+			Button cancel = Ui.Button("Cancel", "Btn.Secondary", delegate { dialog.DialogResult = false; });
+			dialog.Content = Ui.DialogScaffold("Check the prompt for " + name, "This is what the AI wrote from your picks. Nothing has been drawn yet.", body, null, cancel, reset, rewriteButton, draw);
+			dialog.Loaded += delegate
+			{
+				box.Focus();
+				box.CaretIndex = box.Text.Length;
+			};
+			bool? result = dialog.ShowDialog();
+			if (result == true)
+			{
+				string text = box.Text.Trim();
+				return text.Length > 0 ? text : prompt;
+			}
+			if (!again)
+			{
+				return null;
+			}
+			ct.ThrowIfCancellationRequested();
+			prompt = await rewrite();
 		}
 	}
 
