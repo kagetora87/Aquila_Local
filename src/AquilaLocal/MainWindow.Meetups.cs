@@ -272,10 +272,16 @@ public partial class MainWindow
 			{
 				TalkLog.Append(new MeetupLine { At = DateTimeOffset.Now, MeetupId = m.Id, Kind = "narration", Text = "A little later" + (m.Place.Length > 0 ? ", at " + m.Place : "") + ".", Mode = m.Mode });
 			}
-			for (int said = 0; said < MeetupRules.MaxLinesPerSitting; said++)
+			string userName = UserNameForCompanions();
+			// A talk that already used up its lines (from before this rule) just ends.
+			if (m.Lines >= MeetupRules.MaxLines(m.Mode))
+			{
+				ended = true;
+			}
+			for (int said = 0; !ended && said < MeetupRules.MaxLinesPerSitting; said++)
 			{
 				string speaker = m.Next.Length > 0 ? m.Next : m.A;
-				bool wrapUp = !m.Together && said >= MeetupRules.MaxLinesPerSitting - 3;
+				bool wrapUp = MeetupRules.WrapUp(m.Mode, m.Lines);
 				SetLivingStatus(m.NameOf(speaker) + " is " + (m.Mode == MeetupModes.Text ? "texting " : "talking with ") + m.NameOf(m.Other(speaker)) + "…");
 				string line = await MeetupSpeakAsync(m, speaker, m.Lines == 0 ? why : "", m.Lines == 0, wrapUp, ct);
 				DateTimeOffset at = DateTimeOffset.Now;
@@ -284,26 +290,48 @@ public partial class MainWindow
 				m.LastAt = at;
 				m.Next = m.Other(speaker);
 				Meetups.Save();
-				if (m.Lines % MeetupRules.NarratorEvery == 0 || m.Lines == 3 || Goodbye(line) || said == MeetupRules.MaxLinesPerSitting - 1)
+				// The whole talk has a set length: when it's used up, this is the last line.
+				bool lastLine = m.Lines >= MeetupRules.MaxLines(m.Mode);
+				if (m.Lines % MeetupRules.NarratorEvery == 0 || m.Lines == 2 || Goodbye(line) || lastLine || said == MeetupRules.MaxLinesPerSitting - 1)
 				{
 					SetLivingStatus("Following " + pair + "…");
-					MeetupRead? read = MeetupPrompt.ParseRead(await AskInnerLifeAsync(StoryOf.None, MeetupPrompt.NarratorSystem(m.AName, m.BName), MeetupPrompt.NarratorUser(Transcript(TalkLog.Last(m.Id, 16)), m.Mode, m.Place, at), ct, 500, 0.4), at);
+					MeetupRead? read = MeetupPrompt.ParseRead(await AskInnerLifeAsync(StoryOf.None, MeetupPrompt.NarratorSystem(m.AName, m.BName, userName), MeetupPrompt.NarratorUser(Transcript(TalkLog.Last(m.Id, 16)), m.Mode, m.Place, at), ct, 500, 0.4), at);
 					if (read != null)
 					{
+						List<string> pushes = new List<string>();
 						if (read.Circling && !read.Over)
 						{
-							meetupPush[m.Id] = read.Next;
+							m.Circles++;
+							pushes.Add(MeetupPrompt.Push(read.Next, m.Circles));
+						}
+						else
+						{
+							m.Circles = 0;
+						}
+						if (read.UserHere && !read.Over)
+						{
+							pushes.Add(MeetupPrompt.NotHere(userName));
+						}
+						if (pushes.Count > 0)
+						{
+							meetupPush[m.Id] = string.Join("\n", pushes);
 						}
 						await ApplyReadAsync(m, read, ct);
-						if (read.Over || (!m.Together && said == MeetupRules.MaxLinesPerSitting - 1))
+						// Still circling after being pushed twice: the moment's gone, and they part.
+						if (read.Over || m.Circles >= MeetupRules.CirclesToEnd || lastLine || (!m.Together && said == MeetupRules.MaxLinesPerSitting - 1))
 						{
 							ended = true;
 							break;
 						}
 					}
 				}
+				if (lastLine)
+				{
+					ended = true;
+					break;
+				}
 				// A sitting out together is a stretch of their time; the next one picks up a little later.
-				if (m.Together && said >= 13)
+				if (m.Together && said >= MeetupRules.LinesPerTogetherSitting - 1)
 				{
 					break;
 				}
@@ -341,7 +369,7 @@ public partial class MainWindow
 	}
 
 	private static string Transcript(IEnumerable<MeetupLine> lines) =>
-		string.Join("\n", lines.Select((MeetupLine l) => l.Kind == "said" ? l.SpeakerName + ": " + ThoughtMarkup.StripThoughts(l.Text).Trim() : "(" + l.Text + ")"));
+		string.Join("\n", lines.Select((MeetupLine l) => l.Kind == "said" ? l.SpeakerName + ": " + ThoughtMarkup.StripThoughts(MoodMarkup.Strip(l.Text)).Trim() : "(" + l.Text + ")"));
 
 	/// <summary>What one of them says next, from her own persona.</summary>
 	private async Task<string> MeetupSpeakAsync(Meetup m, string speakerId, string why, bool opening, bool wrapUp, CancellationToken ct)
@@ -390,10 +418,10 @@ public partial class MainWindow
 			youLately = (youLately + "\n" + ownLife).Trim();
 		}
 		string privatePart = brief
-			+ (youLately.Length > 0 ? "\n[Your latest moments before this, for what you know and where you left off]\n" + youLately + "\n[End]" : "")
+			+ (youLately.Length > 0 ? "\n[Your latest moments before this talk, for what you know and where you left off (they're over; " + userName + " isn't with you now)]\n" + youLately + "\n[End]" : "")
 			+ "\n[Private to you, " + name + ". " + other + " doesn't see this.]\n[Now: " + now.ToLocalTime().ToString("dddd d MMMM yyyy, h:mm tt", CultureInfo.InvariantCulture) + "]\n"
 			+ prepared.InnerState + (prepared.RecalledText.Length > 0 ? "\n\n" + prepared.RecalledText : "") + "\nThere are no tools here: just talk.\n[End private]";
-		string cue = MeetupPrompt.Cue(name, other, m.Mode, opening) + (wrapUp ? " It's about time to wrap up: start saying goodbye." : "");
+		string cue = MeetupPrompt.Cue(name, other, m.Mode, opening, m.Lines, userName) + (wrapUp ? " It's about time to wrap up: start saying goodbye." : "");
 		// Words both of them keep reaching for in this talk, and a push when it's been going in circles.
 		string worn = Momentum.WornCue(lines.Where((MeetupLine l) => l.Kind == "said").Select((MeetupLine l) => l.Text).ToList(), new[] { name, other, userName });
 		if (worn.Length > 0)
@@ -402,11 +430,12 @@ public partial class MainWindow
 		}
 		if (meetupPush.Remove(m.Id, out string? push))
 		{
-			cue = Momentum.PushCue(push) + "\n" + cue;
+			cue = push + "\n" + cue;
 		}
-		int replyLimit = 700;
+		// Short turns: long ones are where the circling and the pages of hinting come from.
+		int replyLimit = 450;
 		int budgetChars = Math.Max(3000, (contextLimit - replyLimit) * 3 - (prepared.SystemPrompt.Length + privatePart.Length + cue.Length) - 2000);
-		List<string> rendered = lines.Select((MeetupLine l) => l.Kind == "said" ? (l.SpeakerId == speakerId ? name + " (you): " + l.Text : l.SpeakerName + ": " + ThoughtMarkup.StripThoughts(l.Text).Trim()) : "(" + l.Text + ")").ToList();
+		List<string> rendered = lines.Select((MeetupLine l) => l.Kind == "said" ? (l.SpeakerId == speakerId ? name + " (you): " + MoodMarkup.Strip(l.Text) : l.SpeakerName + ": " + ThoughtMarkup.StripThoughts(MoodMarkup.Strip(l.Text)).Trim()) : "(" + l.Text + ")").ToList();
 		int first = rendered.Count;
 		int used = 0;
 		while (first > 0 && used + rendered[first - 1].Length + 1 <= budgetChars)
@@ -421,7 +450,7 @@ public partial class MainWindow
 			["model"] = engine.Alias,
 			["messages"] = new JsonArray
 			{
-				new JsonObject { ["role"] = "system", ["content"] = prepared.SystemPrompt },
+				new JsonObject { ["role"] = "system", ["content"] = ContextInjector.ForTalkWithOther(prepared.SystemPrompt, userName, other) },
 				new JsonObject { ["role"] = "user", ["content"] = user }
 			},
 			["stream"] = false,

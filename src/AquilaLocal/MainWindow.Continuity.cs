@@ -241,6 +241,7 @@ public partial class MainWindow
 		MeetupPlan? same = Meetups.Plans.FirstOrDefault((MeetupPlan p) => p.State == MeetupPlans.Planned && Meetup.PairKey(p.A, p.B) == Meetup.PairKey(m.A, m.B));
 		bool fresh = same == null;
 		same ??= new MeetupPlan { A = m.A, AName = m.AName, B = m.B, BName = m.BName, Made = now, FromMeetup = m.Id };
+		string before = same.Place + "|" + same.What + "|" + same.At.ToString("HH:mm", CultureInfo.InvariantCulture);
 		if (read.MeetPlace.Length > 0)
 		{
 			same.Place = read.MeetPlace;
@@ -255,6 +256,11 @@ public partial class MainWindow
 			Meetups.Plans.Add(same);
 		}
 		Meetups.Save();
+		// The narrator sees the same plan on every look while they're still apart: it's only news when it's new or changed.
+		if (!fresh && before == same.Place + "|" + same.What + "|" + same.At.ToString("HH:mm", CultureInfo.InvariantCulture))
+		{
+			return;
+		}
 		TalkLog.Append(new MeetupLine { At = now, MeetupId = m.Id, Kind = "narration", Text = (fresh ? "They arrange to meet" : "They change their plan: they'll meet") + (same.Place.Length > 0 ? " at " + same.Place : "") + " at about " + at.ToLocalTime().ToString("h:mm tt", CultureInfo.InvariantCulture) + (same.What.Length > 0 ? " (" + same.What.TrimEnd('.') + ")" : "") + ".", Mode = m.Mode });
 		foreach (string id in new[] { m.A, m.B })
 		{
