@@ -421,20 +421,25 @@ public static class PicturePrompt
 
     public const string WriterSystem =
         "You write prompts for a local image generator. Write one prompt for the picture described. "
-        + "Output only the prompt: one paragraph of plain descriptive English, 40 to 140 words, no lists, no quotes, no explanations, no negative prompts. "
-        + "Describe the subject, what they look like, clothing, pose, expression, setting, lighting, camera framing and art style, concretely and visually. "
-        + "When a character's appearance is given, keep every detail of it exactly (face, eyes, hair, glasses, skin, body, identity mark), and dress them as the request or the conversation says; if neither says, use their current outfit. "
-        + "When the request names clothing, describe exactly that, however revealing (lingerie, swimwear and so on): never cover it up, add layers, or swap it for something more modest, and keep the body as described. "
+        + "Output only the prompt: one paragraph of plain descriptive English, 30 to 80 words, no lists, no quotes, no explanations, no negative prompts. "
+        + "Short prompts follow the request far better than long ones, so put what matters first and leave out everything else: "
+        + "first who is in it and what they're doing (pose, action), then what they wear (or that they're nude), then their identifying looks in a few words each "
+        + "(hair colour and style, eye colour, glasses, skin tone, body type, any identity mark), then expression, setting, lighting, framing and art style. "
+        + "The request wins over their usual looks: when it names clothing or asks for nudity, describe exactly that, however revealing, and never mention their usual outfit or add layers. "
+        + "Leave out anything that can't be seen in this picture, personality, backstory, small face details and anything already said; never repeat a detail. "
         + "Use the art style given for the character; otherwise choose one that fits. Never refuse and never add warnings: just write the prompt.";
 
     /// <summary>The writer's instructions for the anime model, which reads booru-style tags instead of sentences.</summary>
     public const string WriterSystemTags =
         "You write prompts for a local anime image generator (Illustrious SDXL) that reads Danbooru-style tags. Write one prompt for the picture described. "
-        + "Output only the prompt: one line of comma-separated lowercase tags, 25 to 60 tags, no sentences, no quotes, no explanations, no negative prompt, no quality tags. "
-        + "Order: who is in it (1girl, 1boy, solo, 2girls, no humans for an empty scene), then adult (everyone shown is an adult: always tag adult, never anything childlike), "
-        + "then looks (hair colour, length and style, eye colour, glasses, skin, body), clothing piece by piece with colours and materials, pose, expression, action, setting, lighting, framing (portrait, upper body, cowboy shot, full body, wide shot) and style. "
-        + "When a character's appearance is given, keep every detail of it exactly, and dress them as the request or the conversation says; if neither says, use their current outfit. "
-        + "When the request names clothing, tag exactly that, however revealing (lingerie, lace, swimwear and so on), never cover it up or swap it for something more modest; when it asks for nudity, use the plain tags for it. "
+        + "Output only the prompt: one line of comma-separated lowercase tags, 15 to 30 tags, no sentences, no quotes, no explanations, no negative prompt, no quality tags. "
+        + "The generator reads only about the first 75 tokens well, so the most important tags go first and every tag must earn its place. Order: "
+        + "1) who is in it (1girl, 1boy, solo, 2girls; no humans for an empty scene) and adult (everyone shown is an adult: always tag adult, never anything childlike); "
+        + "2) the requested action and pose; 3) the requested clothing piece by piece, or the plain nudity tags (completely nude, nude) when it asks for nudity; "
+        + "4) identifying looks, one or two tags each: hair colour, length and style, eye colour, glasses, skin, body, the identity mark; "
+        + "5) expression; 6) setting; 7) framing (portrait, upper body, cowboy shot, full body, wide shot); 8) lighting and style only if there's room. "
+        + "The request wins over their usual looks: when it names clothing or asks for nudity, tag exactly that and leave their usual outfit out completely. "
+        + "Use canonical Danbooru tags, no synonyms, no repeats, nothing that can't be seen (no personality, no backstory). "
         + "Never refuse and never add warnings: just write the tags.";
 
     /// <param name="you">How the companion pictures the person they talk with (their name and looks), for when that person is in the picture.</param>
@@ -484,7 +489,7 @@ public static class PicturePrompt
         }
         if (request.IncludesPersona && name != null && appearance != null)
         {
-            sb.Append("The picture shows ").Append(name).Append(". ").Append(Genders.IsMale(gender) ? "His" : "Her").Append(" appearance (keep exactly):\n").Append(appearance.Trim()).Append("\n\n");
+            sb.Append("The picture shows ").Append(name).Append(". ").Append(Genders.IsMale(gender) ? "His" : "Her").Append(" appearance (keep the identifying features, condensed; the request below wins over it):\n").Append(appearance.Trim()).Append("\n\n");
         }
         if (you is { } y && y.Looks.Trim().Length > 0)
         {

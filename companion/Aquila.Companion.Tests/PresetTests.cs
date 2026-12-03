@@ -112,6 +112,18 @@ public sealed class PresetTests : IDisposable
     }
 
     [Fact]
+    public void Nudity_or_named_clothes_in_the_action_or_extra_details_drop_the_usual_outfit()
+    {
+        GenPreset read = PresetLibrary.BuiltIn.First(p => p.Id == "action-read");
+        Assert.False(new GenerateRecipe(read, null, null, "rain on the window").NamesClothes);
+        Assert.True(new GenerateRecipe(read, null, null, "completely naked").NamesClothes);
+        Assert.True(new GenerateRecipe(null, null, null, "Wearing a red sundress").NamesClothes);
+        Assert.True(new GenerateRecipe(read with { Prompt = "lying in bed, nude" }, null, null, "").NamesClothes);
+        Assert.True(new GenerateRecipe(null, PresetLibrary.BuiltIn.First(p => p.Id == "outfit-sweater"), null, "").NamesClothes);
+        Assert.False(new GenerateRecipe(null, null, null, "address the camera").NamesClothes);
+    }
+
+    [Fact]
     public void RecipeDescribesWhoWhatWhereWithTheRightWords()
     {
         GenPreset act = PresetLibrary.BuiltIn.First(p => p.Id == "action-read");

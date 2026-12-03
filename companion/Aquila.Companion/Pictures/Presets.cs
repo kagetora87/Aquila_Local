@@ -618,6 +618,13 @@ public sealed record GenerateRecipe(GenPreset? Action, GenPreset? Outfit, GenPre
 
     public bool IsEmpty => Action == null && Outfit == null && Scene == null && Extra.Trim().Length == 0;
 
+    private static readonly System.Text.RegularExpressions.Regex ClothesWords = new(
+        @"\b(nude|naked|nudity|topless|bottomless|undressed|unclothed|strip(ped|ping)?|no clothes|wearing|dressed|outfit|lingerie|underwear|bra|panties|bikini|swimsuit|swimwear|dress|skirt|shirt|blouse|sweater|hoodie|jeans|pants|shorts|robe|towel|uniform|costume|pajamas|nightgown|kimono|coat|jacket)\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>The action or the extra details already say what they wear (or that they're nude), so their usual outfit is left out.</summary>
+    public bool NamesClothes => Outfit != null || ClothesWords.IsMatch((Action?.Prompt ?? "") + " " + Extra);
+
     /// <summary>The picture request in words, for the prompt writer: who, doing what, wearing what, where, and anything extra.</summary>
     public string Describe(string name, string gender)
     {

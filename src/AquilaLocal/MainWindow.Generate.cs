@@ -1215,7 +1215,7 @@ public partial class MainWindow
 		ShowGenStatus("Getting ready…");
 		try
 		{
-			(string name, string gender, string appearance, List<string> references) = LooksFor(generateFor, withOutfit: recipe.Outfit == null && genKeepOutfit, genUseRefs);
+			(string name, string gender, string appearance, List<string> references) = LooksFor(generateFor, withOutfit: !recipe.NamesClothes && genKeepOutfit, genUseRefs);
 			// Everyone else in it: the other companions, then you. Each gets their own reference picture where the
 			// engine takes them, labelled in order, so faces don't swap between people.
 			List<(string Name, string Gender, string Looks)> others = new List<(string, string, string)>();
