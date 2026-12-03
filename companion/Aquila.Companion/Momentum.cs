@@ -18,6 +18,21 @@ public static class Momentum
         "Once something has been asked for and agreed, it's happening now, not still being asked for. If things are going in circles, you're the one who changes something. " +
         "Use your own words, not stock romance-novel phrases (being \"ruined\", \"wrecked\", \"undone\", \"destroyed\", \"claimed\", \"owned\", \"shattered\", \"feral\", \"breathless\"): say plainly and concretely what you feel and do.";
 
+    /// <summary>
+    /// For everything else they write (thoughts, dreams, journals, outings, notes, captions, comments, messages):
+    /// added to the system prompt of every story feature at the one door they all go through.
+    /// </summary>
+    public const string Writing =
+        "How to write everything here: in your own fresh, concrete words, never stock romance-novel phrases (being \"ruined\", \"wrecked\", \"undone\", \"destroyed\", \"claimed\", \"owned\", \"shattered\", \"feral\", \"breathless\"). " +
+        "Don't get stuck on one feeling or want and keep saying it again: let something happen, be decided, be done or change, and move on to what comes next.";
+
+    /// <summary>The rule plus the words this companion has worn out across everything she's written lately ("" for none).</summary>
+    public static string ForWriting(IReadOnlyList<string> recentWriting, IEnumerable<string> names)
+    {
+        string worn = WornCue(recentWriting, names);
+        return Writing + (worn.Length > 0 ? " " + worn.Replace("of your last", "of the last things you wrote") : "");
+    }
+
     /// <summary>How many of her latest replies are looked at for worn words.</summary>
     public const int Window = 12;
 

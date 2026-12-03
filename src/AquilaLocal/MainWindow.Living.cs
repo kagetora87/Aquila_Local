@@ -727,6 +727,8 @@ public partial class MainWindow
 		if (!string.IsNullOrEmpty(story.PersonaId))
 		{
 			user = StoryNow.Attach(user, StoryBlock(story.PersonaId, story.Name));
+			// Everything they write keeps moving and in fresh words, not only their chat replies.
+			system = system.TrimEnd() + "\n\n" + Momentum.ForWriting(RecentWriting(story.PersonaId), new[] { story.Name, UserNameForCompanions() });
 		}
 		// Pictures (data URLs) go with the text for a model that can see.
 		JsonNode content = user;
@@ -758,6 +760,30 @@ public partial class MainWindow
 		using HttpResponseMessage response = await engine.PostAsync("v1/chat/completions", payload, stream: false, ct);
 		JsonNode? node = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
 		return node?["choices"]?.AsArray().FirstOrDefault()?["message"]?["content"]?.GetValue<string>() ?? throw new IOException("The chat model returned no thought.");
+	}
+
+	/// <summary>
+	/// The latest things she's written anywhere, oldest first: her chat replies and her journal (thoughts, dreams,
+	/// outings, readings, messages), so words she's worn out in one place are caught in all of them.
+	/// </summary>
+	private List<string> RecentWriting(string personaId)
+	{
+		List<(DateTimeOffset At, string Text)> all = new List<(DateTimeOffset, string)>();
+		try
+		{
+			all.AddRange(chats.Where((ChatSession c) => string.Equals(c.PersonaId, personaId, StringComparison.OrdinalIgnoreCase))
+				.SelectMany((ChatSession c) => c.Turns.Where((Turn t) => t.Status == "complete" && !t.ByGuest && t.Answer.Length > 0))
+				.OrderByDescending((Turn t) => t.AnsweredAt ?? t.Created).Take(Momentum.Window)
+				.Select((Turn t) => (t.AnsweredAt ?? t.Created, t.Answer)));
+			if (!IsSelf(personaId))
+			{
+				all.AddRange(Journal.Read(personaId).TakeLast(Momentum.Window).Select((JournalEntry e) => (e.At, (e.Text + " " + e.Message).Trim())));
+			}
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PersonaConfigException || ex is System.Text.Json.JsonException)
+		{
+		}
+		return all.Where(x => x.Text.Length > 0).OrderBy(x => x.At).TakeLast(Momentum.Window).Select(x => x.Text).ToList();
 	}
 
 	/// <summary>

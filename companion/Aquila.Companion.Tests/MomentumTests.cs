@@ -57,4 +57,14 @@ public class MomentumTests
         Assert.Equal("Tanya pulls Kayla to the bedroom", read.Next);
         Assert.Contains("Make something happen yourself", Momentum.PushCue(read.Next));
     }
+
+    [Fact]
+    public void EverythingTheyWriteGetsTheRuleAndTheirWornWords()
+    {
+        string plain = Momentum.ForWriting(new List<string>(), new[] { "Kayla" });
+        Assert.Contains("\"ruined\"", plain);
+        Assert.Contains("move on to what comes next", plain);
+        var writing = Enumerable.Repeat("I dreamed I was utterly ruined by the tide.", 5).ToList();
+        Assert.Contains("of the last things you wrote", Momentum.ForWriting(writing, new[] { "Kayla" }));
+    }
 }
