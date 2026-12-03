@@ -49,7 +49,7 @@ public class MomentumTests
     [Fact]
     public void TheRuleIsInEveryCompanionsPromptAndTheNarratorSpotsCircling()
     {
-        Assert.Contains("Keep the story moving", ContextInjector.SystemPrompt(TestPersona.Config(), new StateBlock()));
+        Assert.Contains("Keep the story moving", ContextInjector.SystemPrompt(global::Aquila.Companion.Tests.TestPersona.Config(), new StateBlock()));
         Assert.Contains("circling", MeetupPrompt.NarratorSystem("Kayla", "Tanya"));
         MeetupRead? read = MeetupPrompt.ParseRead("{\"state\":\"talking\",\"circling\":true,\"next\":\"Tanya pulls Kayla to the bedroom\"}", DateTimeOffset.Now);
         Assert.NotNull(read);
