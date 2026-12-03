@@ -273,11 +273,10 @@ public partial class MainWindow
 				TalkLog.Append(new MeetupLine { At = DateTimeOffset.Now, MeetupId = m.Id, Kind = "narration", Text = "A little later" + (m.Place.Length > 0 ? ", at " + m.Place : "") + ".", Mode = m.Mode });
 			}
 			string userName = UserNameForCompanions();
-			// A talk that already used up its lines (from before this rule) just ends.
-			if (m.Lines >= MeetupRules.MaxLines(m.Mode))
-			{
-				ended = true;
-			}
+			// A talk that already used up its lines (from before this rule) just ends, quietly: it ran on far too long
+			// to be gone over again for what to keep.
+			bool overLong = m.Lines >= MeetupRules.MaxLines(m.Mode);
+			ended = overLong;
 			for (int said = 0; !ended && said < MeetupRules.MaxLinesPerSitting; said++)
 			{
 				string speaker = m.Next.Length > 0 ? m.Next : m.A;
@@ -338,7 +337,7 @@ public partial class MainWindow
 			}
 			if (ended)
 			{
-				await EndMeetupAsync(m, "", ct, quiet: false);
+				await EndMeetupAsync(m, "", ct, quiet: overLong);
 			}
 			else
 			{
