@@ -243,6 +243,7 @@ public static class ContextInjector
         sb.Append(ReactionGuidance).Append('\n');
         sb.Append(ThoughtMarkup.Guidance(config.Name)).Append('\n');
         sb.Append(ConversationBalance.Guidance).Append('\n');
+        sb.Append(Momentum.Guidance).Append('\n');
         sb.Append(ContinuityGuidance).Append('\n');
         sb.Append(Living.Presence.Guidance).Append('\n');
         string length = ReplyLengths.Guidance(config.ReplyLength);

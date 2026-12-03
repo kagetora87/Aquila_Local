@@ -41,6 +41,9 @@ public partial class MainWindow
 		return book;
 	}
 
+	/// <summary>Meetup id → what the narrator says should happen next, when their talk has been going in circles (for the next speaker only).</summary>
+	private readonly Dictionary<string, string> meetupPush = new Dictionary<string, string>();
+
 	private MeetupBook Meetups => meetupBook ??= new MeetupBook(Path.Combine(companion.LivingRoot, "meetups", "meetups.json"));
 
 	private MeetupLog TalkLog => meetupLog ??= new MeetupLog(Path.Combine(companion.LivingRoot, "meetups"));
@@ -287,6 +290,10 @@ public partial class MainWindow
 					MeetupRead? read = MeetupPrompt.ParseRead(await AskInnerLifeAsync(StoryOf.None, MeetupPrompt.NarratorSystem(m.AName, m.BName), MeetupPrompt.NarratorUser(Transcript(TalkLog.Last(m.Id, 16)), m.Mode, m.Place, at), ct, 500, 0.4), at);
 					if (read != null)
 					{
+						if (read.Circling && !read.Over)
+						{
+							meetupPush[m.Id] = read.Next;
+						}
 						await ApplyReadAsync(m, read, ct);
 						if (read.Over || (!m.Together && said == MeetupRules.MaxLinesPerSitting - 1))
 						{
@@ -387,6 +394,16 @@ public partial class MainWindow
 			+ "\n[Private to you, " + name + ". " + other + " doesn't see this.]\n[Now: " + now.ToLocalTime().ToString("dddd d MMMM yyyy, h:mm tt", CultureInfo.InvariantCulture) + "]\n"
 			+ prepared.InnerState + (prepared.RecalledText.Length > 0 ? "\n\n" + prepared.RecalledText : "") + "\nThere are no tools here: just talk.\n[End private]";
 		string cue = MeetupPrompt.Cue(name, other, m.Mode, opening) + (wrapUp ? " It's about time to wrap up: start saying goodbye." : "");
+		// Words both of them keep reaching for in this talk, and a push when it's been going in circles.
+		string worn = Momentum.WornCue(lines.Where((MeetupLine l) => l.Kind == "said").Select((MeetupLine l) => l.Text).ToList(), new[] { name, other, userName });
+		if (worn.Length > 0)
+		{
+			cue = worn.Replace("Words you've worn out lately", "Words this talk has worn out").Replace("of your last", "of the last") + "\n" + cue;
+		}
+		if (meetupPush.Remove(m.Id, out string? push))
+		{
+			cue = Momentum.PushCue(push) + "\n" + cue;
+		}
 		int replyLimit = 700;
 		int budgetChars = Math.Max(3000, (contextLimit - replyLimit) * 3 - (prepared.SystemPrompt.Length + privatePart.Length + cue.Length) - 2000);
 		List<string> rendered = lines.Select((MeetupLine l) => l.Kind == "said" ? (l.SpeakerId == speakerId ? name + " (you): " + l.Text : l.SpeakerName + ": " + ThoughtMarkup.StripThoughts(l.Text).Trim()) : "(" + l.Text + ")").ToList();
