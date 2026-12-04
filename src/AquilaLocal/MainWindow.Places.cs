@@ -410,7 +410,7 @@ public partial class MainWindow
 	/// <summary>Pictures drawn before they were looked at get checked once, a few at a time between replies, and drawn again if someone's in them or a bed doesn't belong.</summary>
 	private async Task CheckOldPlacesAsync()
 	{
-		if (!CanSeePictures || !settings.Pictures.Enabled || DateTimeOffset.Now - placeSweepAt < TimeSpan.FromMinutes(10))
+		if (!settings.Pictures.Enabled || DateTimeOffset.Now - placeSweepAt < TimeSpan.FromMinutes(10))
 		{
 			return;
 		}
@@ -418,7 +418,7 @@ public partial class MainWindow
 		List<Place> todo;
 		try
 		{
-			todo = PlacesAlbum.All().Where((Place p) => !p.Checked && !p.Yours && PlacesAlbum.PictureOf(p).Length > 0).Take(4).ToList();
+			todo = PlacesAlbum.All().Where((Place p) => !p.Checked && !p.Yours && PlacesAlbum.PictureOf(p).Length > 0 && (CanSeePictures || PlacePrompt.DrewFromReferences(PlacesAlbum.PictureOf(p)))).Take(4).ToList();
 		}
 		catch (PersonaConfigException)
 		{
@@ -430,10 +430,11 @@ public partial class MainWindow
 			{
 				return;
 			}
-			bool? bad = await PlacePictureIsWrongAsync(p, PlacesAlbum.PictureOf(p), CancellationToken.None);
+			// A picture drawn from reference pictures (older builds) copied that room and often drew a person: always redrawn.
+			bool? bad = PlacePrompt.DrewFromReferences(PlacesAlbum.PictureOf(p)) ? true : await PlacePictureIsWrongAsync(p, PlacesAlbum.PictureOf(p), CancellationToken.None);
 			if (bad == null)
 			{
-				return;
+				continue;
 			}
 			try
 			{

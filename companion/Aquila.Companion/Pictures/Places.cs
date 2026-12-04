@@ -408,8 +408,42 @@ public static class PlacePrompt
     /// Picture models don't understand "no": writing "no people, no faces" puts people and faces in their head, so
     /// the emptiness is said only in positive words (deserted, unoccupied, still) and anyone in the scene is taken out.
     /// </summary>
+    private static readonly Regex AdultArtWords = new(@"\b(sexy|hentai|ecchi|lewd|erotic|nsfw|explicit|nude|naked|sensual|seductive|pin-?up|fan ?service)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>The art style for an empty place: words like "sexy hentai" are about drawing a person, so they're left out.</summary>
+    public static string PlaceArt(string art)
+    {
+        string kept = AdultArtWords.Replace(art ?? "", "");
+        kept = Regex.Replace(kept, @"\s{2,}", " ");
+        kept = Regex.Replace(kept, @"\s+([,.])", "$1").Trim().TrimStart(',', '.').Trim();
+        return kept;
+    }
+
+    /// <summary>
+    /// Whether a place picture was drawn from reference pictures (older builds did): the prompt saved beside it
+    /// lists them. Those copied the reference room and often drew a person.
+    /// </summary>
+    public static bool DrewFromReferences(string picturePath)
+    {
+        try
+        {
+            string txt = Path.ChangeExtension(picturePath ?? "", ".txt");
+            if (picturePath is not { Length: > 0 } || !File.Exists(txt))
+            {
+                return false;
+            }
+            string? line = File.ReadLines(txt).FirstOrDefault(l => l.StartsWith("References:", StringComparison.Ordinal));
+            return line != null && line["References:".Length..].Trim().Length > 0;
+        }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException)
+        {
+            return false;
+        }
+    }
+
     public static string Picture(Place p, string art, bool tags, bool sameHomeShown)
     {
+        art = PlaceArt(art);
         string scene = Unbedded(Unpeopled(p.Scene), p.Name + " " + p.Building).Trim().TrimEnd('.');
         string home = p.HomeWas.Trim().Length > 0 && p.Whose.Trim().Length > 0 ? "inside " + p.HomeWas.Trim().TrimEnd('.') + ", " : "";
         if (tags)

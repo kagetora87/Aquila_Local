@@ -145,6 +145,33 @@ public sealed class PlaceTests
     }
 
     [Fact]
+    public void Place_pictures_drop_adult_style_words_and_spot_pictures_drawn_from_references()
+    {
+        var place = new Place { Name = "Mae's apartment, balcony", Scene = "a high-rise balcony at night" };
+        string words = PlacePrompt.Picture(place, "sexy hentai illustration, clean line art, soft cel shading.", false, false);
+        Assert.DoesNotContain("sexy", words);
+        Assert.DoesNotContain("hentai", words);
+        Assert.StartsWith("illustration, clean line art, soft cel shading", words);
+        string folder = NewFolder();
+        Directory.CreateDirectory(folder);
+        try
+        {
+            string old = Path.Combine(folder, "a.png");
+            File.WriteAllText(Path.Combine(folder, "a.txt"), "prompt\n\nModel: Klein\nSeed: 1\nReferences: b.png, c.png");
+            string fresh = Path.Combine(folder, "d.png");
+            File.WriteAllText(Path.Combine(folder, "d.txt"), "prompt\n\nModel: Klein\nSeed: 1\nReferences: ");
+            Assert.True(PlacePrompt.DrewFromReferences(old));
+            Assert.False(PlacePrompt.DrewFromReferences(fresh));
+            Assert.False(PlacePrompt.DrewFromReferences(Path.Combine(folder, "none.png")));
+            Assert.False(PlacePrompt.DrewFromReferences(""));
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    [Fact]
     public void Home_is_checked_and_told_to_her()
     {
         var config = new PersonaConfig { Id = "vicki", Name = "Vicki", Home = new string('x', PersonaConfig.MaxHomeChars + 1) };
