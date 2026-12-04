@@ -596,6 +596,10 @@ public sealed class PresetLibrary
         return p.Kind switch
         {
             PresetKinds.Action => $"{s.ArtLead}. {Capital(person)}, wearing {s.Clothes}, {p.Prompt}. Soft light, simple softly blurred background, centered.",
+            // The anime engine reads tags: the outfit first (what the picture is for), then who, then the shot and the style last.
+            // A plain grey backdrop and "even light" made flat, simple drawings there, so it gets soft light and a blurred background.
+            PresetKinds.Outfit when PictureModels.UsesTags(s.Engine) =>
+                $"{(Genders.IsMale(p.For) ? "1boy" : "1girl")}, solo, adult, {p.Prompt.Trim().TrimEnd('.')}, {person.Trim().TrimEnd('.')}, standing, full body, looking at viewer, soft lighting, blurred background, {s.Art.Trim().TrimEnd('.')}",
             PresetKinds.Outfit => $"{s.ArtLead}. {Capital(person)} wearing {p.Prompt}, full body, standing, plain light grey background, even light.",
             _ => $"{s.ArtLead}. {Capital(p.Prompt)}. No people. Atmospheric wide view, soft light, detailed."
         };
@@ -613,6 +617,13 @@ public sealed record GenerateRecipe(GenPreset? Action, GenPreset? Outfit, GenPre
     public string Shot => Framing.Length > 0 && PictureRequest.Framings.Contains(Framing) ? Framing : (Action?.Framing.Length > 0 ? Action.Framing : "half body");
 
     public bool IsEmpty => Action == null && Outfit == null && Scene == null && Extra.Trim().Length == 0;
+
+    private static readonly System.Text.RegularExpressions.Regex ClothesWords = new(
+        @"\b(nude|naked|nudity|topless|bottomless|undressed|unclothed|strip(ped|ping)?|no clothes|wearing|dressed|outfit|lingerie|underwear|bra|panties|bikini|swimsuit|swimwear|dress|skirt|shirt|blouse|sweater|hoodie|jeans|pants|shorts|robe|towel|uniform|costume|pajamas|nightgown|kimono|coat|jacket)\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>The action or the extra details already say what they wear (or that they're nude), so their usual outfit is left out.</summary>
+    public bool NamesClothes => Outfit != null || ClothesWords.IsMatch((Action?.Prompt ?? "") + " " + Extra);
 
     /// <summary>The picture request in words, for the prompt writer: who, doing what, wearing what, where, and anything extra.</summary>
     public string Describe(string name, string gender)

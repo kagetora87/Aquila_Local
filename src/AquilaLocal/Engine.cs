@@ -258,7 +258,7 @@ public sealed class Engine : IDisposable
 		if (!want)
 		{
 			poolDeclined = false;
-			await StartCoreAsync(settings, Array.Empty<AquilaLocal.Companion.Helpers.PoolMember>(), token);
+			await StartWhenAwakeAsync(settings, Array.Empty<AquilaLocal.Companion.Helpers.PoolMember>(), token);
 			return;
 		}
 		IReadOnlyList<AquilaLocal.Companion.Helpers.PoolMember> members;
@@ -286,14 +286,14 @@ public sealed class Engine : IDisposable
 		}
 		if (members.Count == 0)
 		{
-			await StartCoreAsync(settings, members, token);
+			await StartWhenAwakeAsync(settings, members, token);
 			return;
 		}
 		try
 		{
 			// A pooled load takes minutes; until it's done the helpers must keep lending their cards.
 			PoolLoading = members;
-			await StartCoreAsync(settings, members, token);
+			await StartWhenAwakeAsync(settings, members, token);
 			poolDeclined = false;
 		}
 		catch (Exception ex) when (!token.IsCancellationRequested && (ex is IOException || ex is TimeoutException || ex is ArgumentException))
@@ -303,13 +303,51 @@ public sealed class Engine : IDisposable
 			this.Status?.Invoke("Sharing the model with your other PCs didn't work (" + ex.Message.Truncate(160) + "). Loading it on this laptop alone…");
 			poolDeclined = true;
 			PoolLoading = Array.Empty<AquilaLocal.Companion.Helpers.PoolMember>();
-			await StartCoreAsync(settings, Array.Empty<AquilaLocal.Companion.Helpers.PoolMember>(), token);
+			await StartWhenAwakeAsync(settings, Array.Empty<AquilaLocal.Companion.Helpers.PoolMember>(), token);
 		}
 		finally
 		{
 			PoolLoading = Array.Empty<AquilaLocal.Companion.Helpers.PoolMember>();
 		}
 	}
+
+	/// <summary>
+	/// Starts the engine, and if the graphics card was missing because Windows had powered it down (a laptop in
+	/// Modern Standby, or switching modes), waits for it to come back and tries again instead of giving up.
+	/// </summary>
+	private async Task StartWhenAwakeAsync(Settings settings, IReadOnlyList<AquilaLocal.Companion.Helpers.PoolMember> pool, CancellationToken token)
+	{
+		DateTime giveUpAt = DateTime.UtcNow + TimeSpan.FromMinutes(20);
+		while (true)
+		{
+			try
+			{
+				await StartCoreAsync(settings, pool, token);
+				return;
+			}
+			catch (IOException ex) when (!token.IsCancellationRequested && GpuWentAway(ex.Message) && settings.Hardware?.Gpu is InferenceGpu gpu && DateTime.UtcNow < giveUpAt)
+			{
+				Log("[aquila] the graphics card (" + gpu.Device + ") wasn't there; waiting for Windows to wake it");
+				this.Status?.Invoke("The graphics card is asleep (Windows power saving). Waiting for it to wake up, then loading the model again…");
+				while (DateTime.UtcNow < giveUpAt)
+				{
+					await Task.Delay(TimeSpan.FromSeconds(10), token);
+					string listing = await HardwareInventory.ListDevicesAsync(Executable, new StringBuilder());
+					if (listing.Contains(gpu.Device + ":", StringComparison.OrdinalIgnoreCase))
+					{
+						Log("[aquila] " + gpu.Device + " is back; loading again");
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	private static bool GpuWentAway(string message) =>
+		message.Contains("invalid device", StringComparison.OrdinalIgnoreCase)
+		|| message.Contains("no CUDA-capable device", StringComparison.OrdinalIgnoreCase)
+		|| message.Contains("CUDA error", StringComparison.OrdinalIgnoreCase) && message.Contains("device", StringComparison.OrdinalIgnoreCase)
+		|| message.Contains("failed to initialize CUDA", StringComparison.OrdinalIgnoreCase);
 
 	/// <summary>Reload next time with a fresh look at the helper PCs (Other PCs › Reload).</summary>
 	public void ForgetPoolDecision()

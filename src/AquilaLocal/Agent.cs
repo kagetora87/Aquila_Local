@@ -216,6 +216,12 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 				turn.InnerState += "\n" + openingCue;
 				Log(turn, session.PersonaName + " has been starting replies the same way lately, so she's been asked to open this one differently.");
 			}
+			string wornCue = AquilaLocal.Companion.Momentum.WornCue(session.Turns.Where((Turn t) => t != turn && t.Status == "complete" && !t.ByGuest && t.Answer.Length > 0).Select((Turn t) => t.Answer).ToList(), new[] { session.PersonaName, UserName });
+			if (wornCue.Length > 0 && RetryNote.Length == 0)
+			{
+				turn.InnerState += "\n" + wornCue;
+				Log(turn, session.PersonaName + " keeps using the same few words lately, so she's been asked to find fresh ones this time.");
+			}
 			if (balance.Length > 0)
 			{
 				turn.InnerState += "\n" + balance;

@@ -313,7 +313,7 @@ public static class PlacePrompt
         "Answer only with JSON: {\"match\": \"the id of the same place, or empty\", \"name\": \"the place's name without time or light, under 10 words, like 'Mae's apartment, bedroom'\", " +
         "\"building\": \"the home, building or area it's part of, under 6 words, or empty\", \"whose\": \"whose place it is (a first name), or empty for a public place\", " +
         "\"scene\": \"only for a new place: what a picture of it shows, under 70 words: the space, furniture and objects, materials, colours, light and mood, true to what the story has said about it, " +
-        "and with NO people, bodies or figures in it at all\", " +
+        "describing only the place itself (architecture, furniture, objects, light, weather) and never anyone in it or what anyone is doing\", " +
         "\"city\": \"the real town or city it's in, with state or region and country, like 'Seattle, Washington, USA', from the story or where they live; empty if there's no way to tell\", " +
         "\"home_of\": \"a first name from Homes on record, or empty\", \"home_now\": \"what that person's home is like now, under 25 words, or empty\"}. " +
         "A home on record decides what that person's home looks like: a new picture of a room in their home must fit it. Fill home_of and home_now ONLY when the story clearly shows " +
@@ -399,17 +399,40 @@ public static class PlacePrompt
         return new PlaceDecision(match, name, ModelJson.Str(r, "building", 60), ModelJson.Str(r, "whose", 40), scene, ModelJson.Str(r, "home_of", 40), ModelJson.Str(r, "home_now", 200), ModelJson.Str(r, "city", 100));
     }
 
-    /// <summary>The words for the picture model: the place on its own, drawn in the app's picture style, with nobody there.</summary>
+    /// <summary>
+    /// The words for the picture model: the place on its own, drawn in the app's picture style, with nobody there.
+    /// Picture models don't understand "no": writing "no people, no faces" puts people and faces in their head, so
+    /// the emptiness is said only in positive words (deserted, unoccupied, still) and anyone in the scene is taken out.
+    /// </summary>
     public static string Picture(Place p, string art, bool tags, bool sameHomeShown)
     {
-        string scene = p.Scene.Trim().TrimEnd('.');
+        string scene = Unpeopled(p.Scene).Trim().TrimEnd('.');
         if (tags)
         {
-            return "no humans, scenery, indoors or outdoors as described, background art, detailed environment, " + scene + ", " + (art.Trim().Length > 0 ? art.Trim() : "anime background");
+            // "no humans" is a real tag the anime model learned, so it works there.
+            return "no humans, scenery, empty, background art, detailed environment, " + scene + ", " + (art.Trim().Length > 0 ? art.Trim() : "anime background");
         }
         return (art.Trim().Length > 0 ? art.Trim().TrimEnd('.') + ". " : "") +
-            "An empty establishing shot of a place, background art with no people: " + scene + ". " +
+            "Background art of a deserted, unoccupied place, quiet and still: " + scene + ". " +
             (sameHomeShown ? "The reference pictures show other parts of the same place; keep its style, materials and colours. " : "") +
-            "Nobody is in the picture: no people, no figures, no bodies, no faces, no reflections of people.";
+            "Only the place itself, its furniture, objects, light and atmosphere, an empty environment painting.";
+    }
+
+    private static readonly Regex PeopleWords = new(
+        @"\b(people|persons?|man|men|woman|women|girls?|boys?|guys?|lady|ladies|child(ren)?|kids?|couples?|crowds?|figures?|silhouettes?|someone|somebody|anyone|everyone|nobody|patrons?|customers?|guests|diners?|visitors?|tourists?|pedestrians?|passers?-?by|shoppers?|staff|waiters?|waitress(es)?|barista|bartenders?|locals|faces?|bodies|body|humans?|characters?|he|she|they|no one)\b",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex BusyWords = new(@"\b(busy|bustling|crowded|packed|lively)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>The scene with every part that mentions a person dropped (and "busy" made "quiet"), so nobody gets drawn in.</summary>
+    public static string Unpeopled(string scene)
+    {
+        string calm = BusyWords.Replace(scene ?? "", "quiet");
+        List<string> kept = Regex.Split(calm, @"(?<=[,;.])\s+|\s+(?=(?:with|where|as|while)\s+(?:a|an|the|some|two|three|several|many|people|someone)\b)")
+            .Where(part => part.Trim().Length > 0 && !PeopleWords.IsMatch(part))
+            .Select(part => part.Trim())
+            .ToList();
+        string result = string.Join(" ", kept).Trim().TrimEnd(',', ';').Trim();
+        return result.Length > 0 ? result : "an empty room";
     }
 }

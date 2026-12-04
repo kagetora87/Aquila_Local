@@ -536,7 +536,7 @@ public partial class MainWindow
 	/// <summary>How she and the others in an album look, so she recognises herself and them in the pictures.</summary>
 	private string AlbumLooks(CompanionRuntime runtime, string name, string personaId, Album album)
 	{
-		System.Text.StringBuilder sb = new System.Text.StringBuilder("How the people in these pictures look:\n");
+		System.Text.StringBuilder sb = new System.Text.StringBuilder("How the people in these pictures look (anyone who fits none of these is someone else, a stranger, not you):\n");
 		string mine;
 		try
 		{
@@ -721,8 +721,8 @@ public partial class MainWindow
 			context = context.TrimEnd() + "\n\n" + AlbumLooks(runtime, name, personaId, album);
 			string system = Albums.Prompt(name, userName, gender);
 			string user = Albums.User(context, album, photos, personaId, (string id) => names.TryGetValue(id, out string? n) ? n : "", userName, now, (AlbumPhoto p) => PictureBackstory(p.Path, personaId));
-			AlbumVisit visit = Albums.Parse(await AskInnerLifeAsync(system, user, ct, 1200, 0.9, images), photos.Count)
-				?? Albums.Parse(await AskInnerLifeAsync(system, user, ct, 1200, 0.75, images), photos.Count)
+			AlbumVisit visit = Albums.Parse(await AskInnerLifeAsync(new StoryOf(personaId, name), system, user, ct, 1200, 0.9, images), photos.Count)
+				?? Albums.Parse(await AskInnerLifeAsync(new StoryOf(personaId, name), system, user, ct, 1200, 0.75, images), photos.Count)
 				?? throw new InvalidDataException("the chat model's account of " + name + " looking back wasn't usable.");
 			ct.ThrowIfCancellationRequested();
 

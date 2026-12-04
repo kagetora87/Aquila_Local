@@ -223,12 +223,14 @@ public partial class MainWindow
 				PlaceAsk ask = placeQueue.Dequeue();
 				string key = PlaceBook.WordingKey(ask.Scope, ask.Wording);
 				bool keep = false;
+				bool failed = false;
 				try
 				{
 					keep = await ResolvePlaceAsync(ask, CancellationToken.None);
 				}
 				catch (Exception ex) when (ex is IOException || ex is HttpRequestException || ex is InvalidOperationException || ex is PersonaConfigException || ex is JsonException || ex is UnauthorizedAccessException || ex is TaskCanceledException)
 				{
+					failed = true;
 					placeFailed[key] = DateTimeOffset.Now;
 					try
 					{
@@ -243,12 +245,16 @@ public partial class MainWindow
 				{
 					placeQueued.Remove(key);
 				}
-				if (!keep && !placeFailed.ContainsKey(key))
+				if (!keep && !failed)
 				{
-					// Not now (a reply was running, or no model is loaded): tried again the next time it's shown.
+					// Not now (a reply was running, or no model is loaded): tried again the next time it's shown, but not
+					// for 2 minutes. (This always overwrites an older failure: keeping an old one let the same place be
+					// queued again at once, and with no model loaded that looped forever and froze the window.)
 					placeFailed[key] = DateTimeOffset.Now - PlaceRetryAfter + TimeSpan.FromMinutes(2);
 				}
 				ShowPlacePicture();
+				// Let the window breathe between places, so this can never hold it even if a place keeps coming back.
+				await Task.Yield();
 			}
 		}
 		finally
@@ -278,7 +284,7 @@ public partial class MainWindow
 			List<Place> candidates = PlacesAlbum.Candidates(ask.Wording);
 			List<(string Id, string Name, string Home)> people = PeopleThere(ask);
 			string user = PlacePrompt.User(ask.Wording, WhoIsThere(ask, people), PlaceHappening(ask), KnownPlaces(ask), candidates, now, people.Select(((string Id, string Name, string Home) p) => (p.Name, p.Home)).ToList());
-			string answer = await AskInnerLifeAsync(PlacePrompt.System(), user, ct, 500, 0.4);
+			string answer = await AskInnerLifeAsync(StoryOf.None, PlacePrompt.System(), user, ct, 500, 0.4);
 			PlaceDecision decision = PlacePrompt.Parse(answer, candidates) ?? throw new InvalidOperationException("The model's answer about the place couldn't be read: " + Squeeze(answer, 200));
 			ApplyHomeChange(decision, people, ask, now);
 			place = decision.MatchId.Length > 0 ? PlacesAlbum.Get(decision.MatchId) : null;
@@ -590,10 +596,7 @@ public partial class MainWindow
 		{
 			Place? p = PlacesAlbum.FindWording(here.Scope, here.Wording);
 			string path = PlacesAlbum.PictureOf(p);
-			if (path.Length == 0)
-			{
-				QueuePlace(here);
-			}
+			// The phone only shows what's there; the laptop itself pictures places when they come up there.
 			return new
 			{
 				name = p?.Name.Length > 0 ? p.Name : here.Wording,

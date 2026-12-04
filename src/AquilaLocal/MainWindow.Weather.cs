@@ -108,7 +108,15 @@ public partial class MainWindow
 			}
 			if (!weatherPlaces.TryGetValue(town, out (double Lat, double Lon, string Name)? spot))
 			{
-				spot = OpenMeteo.ParseGeocode(await weatherHttp.GetStringAsync(OpenMeteo.GeocodeQuery(town)), town);
+				// The town that fits the state too; failing that, a township of that name there (Warren, NJ is
+				// Warren Township); only then the biggest town of that name.
+				string found = await weatherHttp.GetStringAsync(OpenMeteo.GeocodeQuery(town));
+				spot = OpenMeteo.ParseGeocode(found, town, strict: true);
+				foreach (string alt in town.Contains(',') ? new[] { " Township", "Township of " } : Array.Empty<string>())
+				{
+					spot ??= OpenMeteo.ParseGeocode(await weatherHttp.GetStringAsync(OpenMeteo.GeocodeQuery(town, alt)), town, strict: true);
+				}
+				spot ??= OpenMeteo.ParseGeocode(found, town);
 				weatherPlaces[town] = spot;
 			}
 			if (spot == null)
@@ -321,8 +329,9 @@ public partial class MainWindow
 	private object? PhoneWeather(string personaId)
 	{
 		ChatSession? s = chats.Where((ChatSession c) => c.PersonaId == personaId && !c.Archived && !c.IsCall && c.Turns.Count > 0).OrderByDescending((ChatSession c) => c.Updated).FirstOrDefault();
-		WeatherNow? w = WeatherFor(TownFor(CurrentPlaceFor(s, personaId)), TimeSpan.FromHours(3));
-		if (w == null)
+		// Only weather the laptop already has; the phone never starts a lookup.
+		string town = TownFor(CurrentPlaceFor(s, personaId));
+		if (town.Length == 0 || !weatherNow.TryGetValue(town, out WeatherNow? w) || w == null || DateTimeOffset.Now - w.FetchedAt > TimeSpan.FromHours(3))
 		{
 			return null;
 		}

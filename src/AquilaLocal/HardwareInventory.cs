@@ -58,7 +58,7 @@ public sealed record HardwareInventory(long RamBytes, long FreeRamBytes, Inferen
 		return new HardwareInventory(ramBytes, freeRamBytes, gpu);
 	}
 
-	private static async Task<string> ListDevicesAsync(string executable, StringBuilder log)
+	internal static async Task<string> ListDevicesAsync(string executable, StringBuilder log)
 	{
 		if (!File.Exists(executable))
 		{

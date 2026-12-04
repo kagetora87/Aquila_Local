@@ -229,7 +229,7 @@ public partial class MainWindow
 		app.MapPost("/api/chats/{id}/send", async (string id, Http.HttpContext ctx) =>
 		{
 			JsonElement body = await Body(ctx);
-			return await PhoneSendAsync(id, Str(body, "text"), Str(body, "image"), Str(body, "imageName"));
+			return await PhoneSendAsync(id, Str(body, "text"), Str(body, "image"), Str(body, "imageName"), Str(body, "file"));
 		});
 		app.MapPost("/api/chats/new", async (Http.HttpContext ctx) =>
 		{
@@ -281,6 +281,7 @@ public partial class MainWindow
 		app.MapGet("/api/notify", (long? since) => OnUi(() => Ok(PhoneNotify(since ?? 0))));
 		MapPhoneFeed(app);
 		MapPhoneModels(app);
+		MapPhoneMore(app);
 	}
 
 	// ---------------- Files ----------------
@@ -635,6 +636,7 @@ public partial class MainWindow
 			reply = Parts(t.Answer, reply: true),
 			status = t.Status,
 			generating,
+			byGuest = t.ByGuest,
 			repliedAt = t.RepliedAt ?? t.AnsweredAt,
 			pictures = t.Pictures.Select((string p) => PhoneMedia(p)).Where((object? m) => m != null).ToList(),
 			reaction = t.Reaction,
@@ -689,6 +691,7 @@ public partial class MainWindow
 			guests = s.PresentGuests.Select((ChatGuest g) => g.Name).ToList(),
 			busy,
 			generating = busy && liveSession == s,
+			can = PhoneChatCan(s),
 			more = start > 0,
 			turns
 		});
@@ -745,10 +748,16 @@ public partial class MainWindow
 	/// Your message from the phone goes through the laptop's own message box: the chat opens on the laptop, your words go
 	/// in, and it's sent exactly as if you'd typed it there. Whatever you'd left half-typed on the laptop is put back after.
 	/// </summary>
-	private async Task<Http.IResult> PhoneSendAsync(string id, string text, string image, string imageName)
+	private async Task<Http.IResult> PhoneSendAsync(string id, string text, string image, string imageName, string file = "")
 	{
 		text = (text ?? "").Trim();
-		if (text.Length == 0 && image.Length == 0)
+		// A picture already on the laptop (from an album or My Media), named by the signed link the phone was given.
+		string onLaptop = file.Length > 0 ? PathOfLink(file) ?? "" : "";
+		if (file.Length > 0 && onLaptop.Length == 0)
+		{
+			return Problem("That picture isn't on the laptop any more.", 404);
+		}
+		if (text.Length == 0 && image.Length == 0 && onLaptop.Length == 0)
 		{
 			return Problem("There's nothing to send.");
 		}
@@ -756,8 +765,8 @@ public partial class MainWindow
 		{
 			return Problem("That message is too long.");
 		}
-		string picturePath = "";
-		if (image.Length > 0)
+		string picturePath = onLaptop;
+		if (picturePath.Length == 0 && image.Length > 0)
 		{
 			try
 			{
@@ -1076,19 +1085,34 @@ public partial class MainWindow
 		return new PhoneLifeParts(today, life, days, works);
 	}
 
+	private static T Step<T>(string what, Func<T> work)
+	{
+		FreezeWatch.Note("Phone page: " + what);
+		return work();
+	}
+
 	private Http.IResult PhoneCompanion(string id, PersonaEntry entry, PhoneLifeParts parts)
 	{
+		// Each step is noted, so if one ever stalls the window the freeze log names it.
+		string name = Step("name", () => entry.Self ? SelfName() : entry.Name);
+		string? picture = Step("picture", () => PictureOf(id, 480));
+		bool live = Step("live", () => IsLive(id));
+		object? mood = entry.Self ? null : Step("mood", () => MoodOf(id));
+		string now = entry.Self ? "" : Step("doing", () => DoingNow(id));
+		object? place = entry.Self ? null : Step("place", () => PhonePlace(id, null));
+		object? weather = entry.Self ? null : Step("weather", () => PhoneWeather(id));
+		FreezeWatch.Note("Phone page: chats");
 		return Ok(new
 		{
 			id,
-			name = entry.Self ? SelfName() : entry.Name,
+			name,
 			self = entry.Self,
-			picture = PictureOf(id, 480),
-			live = IsLive(id),
-			mood = entry.Self ? null : MoodOf(id),
-			now = entry.Self ? "" : DoingNow(id),
-			place = entry.Self ? null : PhonePlace(id, null),
-			weather = entry.Self ? null : PhoneWeather(id),
+			picture,
+			live,
+			mood,
+			now,
+			place,
+			weather,
 			today = parts.Today,
 			life = parts.Life,
 			days = parts.Days,

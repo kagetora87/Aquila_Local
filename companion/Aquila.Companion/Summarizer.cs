@@ -25,6 +25,9 @@ public sealed class Summarizer(PersonaConfig config, PersonaStore store, ITextGe
     /// <summary>The app lowers this for small context windows.</summary>
     public int MaxSourceChars { get; init; } = DefaultMaxSourceChars;
 
+    /// <summary>Room for the model's answer in one pass (adds and corrections); a pass that still runs out is split.</summary>
+    public const int MaxAnswerTokens = 4096;
+
     /// <summary>
     /// The app's share-out of the context window. With it, older messages are folded only when the conversation
     /// kept word for word outgrows its share (then down to <see cref="ContextBudget.FoldTo"/>), so a big window
@@ -99,7 +102,21 @@ public sealed class Summarizer(PersonaConfig config, PersonaStore store, ITextGe
             from--;
         }
         batch = batch.Skip(from).ToList();
-        (List<(string, string)> adds, List<(long, string, string)> fixes) = await FoldAsync(store.ActiveMemory(), batch, ct);
+        List<(string, string)> adds;
+        List<(long, string, string)> fixes;
+        while (true)
+        {
+            try
+            {
+                (adds, fixes) = await FoldAsync(store.ActiveMemory(), batch, ct);
+                break;
+            }
+            catch (AnswerCutOffException) when (batch.Count > 1)
+            {
+                // Too much to note in one answer: just the newest half (the rest stays word for word in the chat and is folded later).
+                batch = batch.Skip(batch.Count / 2).ToList();
+            }
+        }
         List<long> ids = store.ApplyNotesPass(adds, fixes, batch[^1].Id, now);
         StateBlock block = store.ReadSummary().CappedTo(Budget?.Memory ?? config.Memory.SummaryTokenCap);
         return new SummaryResult(0, TokenEstimate.Of(block.Render()), block, adds.Count, fixes.Count, ids);
@@ -115,6 +132,7 @@ public sealed class Summarizer(PersonaConfig config, PersonaStore store, ITextGe
         }
         int folded = 0, added = 0, corrected = 0;
         var newIds = new List<long>();
+        int maxChars = MaxSourceChars;
         while (tail.Count > 0)
         {
             var batch = new List<Exchange>();
@@ -122,14 +140,25 @@ public sealed class Summarizer(PersonaConfig config, PersonaStore store, ITextGe
             foreach (Exchange e in tail)
             {
                 int size = Math.Min(e.User.Length, 1500) + Math.Min(e.Reply.Length, 2000) + 60;
-                if (batch.Count > 0 && chars + size > MaxSourceChars)
+                if (batch.Count > 0 && chars + size > maxChars)
                 {
                     break;
                 }
                 batch.Add(e);
                 chars += size;
             }
-            (List<(string, string)> adds, List<(long, string, string)> fixes) = await FoldAsync(store.ActiveMemory(), batch, ct);
+            List<(string, string)> adds;
+            List<(long, string, string)> fixes;
+            try
+            {
+                (adds, fixes) = await FoldAsync(store.ActiveMemory(), batch, ct);
+            }
+            catch (AnswerCutOffException) when (batch.Count > 1)
+            {
+                // Too much happened for one answer: fold the same messages in smaller pieces (what's done so far is kept).
+                maxChars = Math.Max(1, chars / 2);
+                continue;
+            }
             newIds.AddRange(store.ApplySummaryPass(adds, fixes, batch.Select(e => e.Id), now));
             folded += batch.Count;
             added += adds.Count;
@@ -180,7 +209,7 @@ public sealed class Summarizer(PersonaConfig config, PersonaStore store, ITextGe
                 her_reply = Clip(e.Reply, 2000)
             })
         }, PersonaConfig.Json);
-        string json = await generator.GenerateJsonAsync(system, user, 2048, ct);
+        string json = await generator.GenerateJsonAsync(system, user, MaxAnswerTokens, ct);
         FoldAnswer? answer;
         try
         {

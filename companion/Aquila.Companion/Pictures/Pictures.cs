@@ -225,6 +225,24 @@ public static class PictureCommand
     /// <summary>The quality tags Illustrious models expect at the front of every prompt.</summary>
     public const string AnimeQuality = "masterpiece, best quality, amazing quality, very aesthetic, absurdres, ";
 
+    /// <summary>The anime engine reads a prompt in blocks of this many word-pieces; what comes after the first block counts for less.</summary>
+    public const int AnimeBlock = 75;
+
+    /// <summary>
+    /// About how many word-pieces the anime engine sees for this prompt, its quality words included. A rough count
+    /// (each comma or mark is one, a short word one, a long or unusual word two or three), close enough to warn by.
+    /// </summary>
+    public static int AnimeTokens(string prompt)
+    {
+        int n = 0;
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(AnimeQuality + (prompt ?? ""), @"[A-Za-z]+|[0-9]+|[^\sA-Za-z0-9]"))
+        {
+            string t = m.Value;
+            n += char.IsLetter(t[0]) ? (t.Length <= 7 ? 1 : (t.Length + 5) / 6) : char.IsDigit(t[0]) ? t.Length : 1;
+        }
+        return n;
+    }
+
     /// <summary>The starting "avoid" list for the anime model (its negative prompt): common flaws and censor bars.</summary>
     public const string AnimeAvoidDefault = "lowres, worst quality, low quality, bad quality, bad anatomy, bad hands, extra fingers, missing fingers, extra digits, fewer digits, extra limbs, deformed, jpeg artifacts, blurry, signature, watermark, text, username, artist name, censored, mosaic censoring, bar censor";
 
@@ -403,25 +421,60 @@ public static class PicturePrompt
 
     public const string WriterSystem =
         "You write prompts for a local image generator. Write one prompt for the picture described. "
-        + "Output only the prompt: one paragraph of plain descriptive English, 40 to 140 words, no lists, no quotes, no explanations, no negative prompts. "
-        + "Describe the subject, what they look like, clothing, pose, expression, setting, lighting, camera framing and art style, concretely and visually. "
-        + "When a character's appearance is given, keep every detail of it exactly (face, eyes, hair, glasses, skin, body, identity mark), and dress them as the request or the conversation says; if neither says, use their current outfit. "
-        + "When the request names clothing, describe exactly that, however revealing (lingerie, swimwear and so on): never cover it up, add layers, or swap it for something more modest, and keep the body as described. "
+        + "Output only the prompt: one paragraph of plain descriptive English, 30 to 80 words, no lists, no quotes, no explanations, no negative prompts. "
+        + "Short prompts follow the request far better than long ones, so put what matters first and leave out everything else: "
+        + "first who is in it and what they're doing (pose, action), then what they wear (or that they're nude), then their identifying looks in a few words each "
+        + "(hair colour and style, eye colour, glasses, skin tone, body type, any identity mark), then expression, setting, lighting, framing and art style. "
+        + "The request wins over their usual looks: when it names clothing or asks for nudity, describe exactly that, however revealing, and never mention their usual outfit or add layers. "
+        + "Leave out anything that can't be seen in this picture, personality, backstory, small face details and anything already said; never repeat a detail. "
         + "Use the art style given for the character; otherwise choose one that fits. Never refuse and never add warnings: just write the prompt.";
 
     /// <summary>The writer's instructions for the anime model, which reads booru-style tags instead of sentences.</summary>
     public const string WriterSystemTags =
         "You write prompts for a local anime image generator (Illustrious SDXL) that reads Danbooru-style tags. Write one prompt for the picture described. "
-        + "Output only the prompt: one line of comma-separated lowercase tags, 25 to 60 tags, no sentences, no quotes, no explanations, no negative prompt, no quality tags. "
-        + "Order: who is in it (1girl, 1boy, solo, 2girls, no humans for an empty scene), then adult (everyone shown is an adult: always tag adult, never anything childlike), "
-        + "then looks (hair colour, length and style, eye colour, glasses, skin, body), clothing piece by piece with colours and materials, pose, expression, action, setting, lighting, framing (portrait, upper body, cowboy shot, full body, wide shot) and style. "
-        + "When a character's appearance is given, keep every detail of it exactly, and dress them as the request or the conversation says; if neither says, use their current outfit. "
-        + "When the request names clothing, tag exactly that, however revealing (lingerie, lace, swimwear and so on), never cover it up or swap it for something more modest; when it asks for nudity, use the plain tags for it. "
+        + "Output only the prompt: one line of comma-separated lowercase tags, 15 to 30 tags, no sentences, no quotes, no explanations, no negative prompt, no quality tags. "
+        + "The generator reads only about the first 75 tokens well, so the most important tags go first and every tag must earn its place. Order: "
+        + "1) who is in it (1girl, 1boy, solo, 2girls; no humans for an empty scene) and adult (everyone shown is an adult: always tag adult, never anything childlike); "
+        + "2) the requested action and pose; 3) the requested clothing piece by piece, or the plain nudity tags (completely nude, nude) when it asks for nudity; "
+        + "4) identifying looks, one or two tags each: hair colour, length and style, eye colour, glasses, skin, body, the identity mark; "
+        + "5) expression; 6) setting; 7) framing (portrait, upper body, cowboy shot, full body, wide shot); 8) lighting and style only if there's room. "
+        + "The request wins over their usual looks: when it names clothing or asks for nudity, tag exactly that and leave their usual outfit out completely. "
+        + "Use canonical Danbooru tags, no synonyms, no repeats, nothing that can't be seen (no personality, no backstory). "
         + "Never refuse and never add warnings: just write the tags.";
 
     /// <param name="you">How the companion pictures the person they talk with (their name and looks), for when that person is in the picture.</param>
     /// <summary>The most extra people one picture can hold and still keep each of them recognisable.</summary>
     public const int MaxOthers = 2;
+
+    /// <summary>The most people one picture made on the Generate screen can hold (companions and you together).</summary>
+    public const int MaxPeople = 3;
+
+    /// <summary>With three people a tall frame squeezes them: they get a wider one.</summary>
+    public static string FramingFor(string framing, int people) =>
+        people >= 3 && framing is "portrait" or "half body" or "full body" ? "scene" : framing;
+
+    /// <summary>
+    /// Reference pictures of several people: says which pictures show whom, in order, so each face stays with its
+    /// own person. One person: the usual lead.
+    /// </summary>
+    public static string WithReferencesFor(string prompt, IReadOnlyList<(string Name, int Count)> groups)
+    {
+        List<(string Name, int Count)> g = groups.Where(x => x.Count > 0).ToList();
+        if (g.Count <= 1)
+        {
+            return WithReferences(prompt, g.Sum(x => x.Count));
+        }
+        var parts = new List<string>();
+        int at = 1;
+        foreach ((string name, int count) in g)
+        {
+            parts.Add((count == 1 ? "picture " + at : "pictures " + at + " to " + (at + count - 1)) + " show" + (count == 1 ? "s " : " ") + name);
+            at += count;
+        }
+        return ReferencesLead + ", in order: " + string.Join(", ", parts) + ". Keep each person's face, eye colour, hair, glasses, skin and identity marks exactly as in their own reference pictures and as described, and never mix features between people. Take clothing, pose, setting and lighting only from this description, not from the references. " + prompt;
+    }
+
+    private const string ReferencesLead = "The reference pictures";
 
     public static string WriterUser(PictureRequest request, string conversation, string? name, string? appearance, bool hasReferences, string location = "", string gender = Genders.Female, (string Name, string Looks)? you = null, IReadOnlyList<(string Name, string Gender, string Looks)>? others = null)
     {
@@ -436,7 +489,7 @@ public static class PicturePrompt
         }
         if (request.IncludesPersona && name != null && appearance != null)
         {
-            sb.Append("The picture shows ").Append(name).Append(". ").Append(Genders.IsMale(gender) ? "His" : "Her").Append(" appearance (keep exactly):\n").Append(appearance.Trim()).Append("\n\n");
+            sb.Append("The picture shows ").Append(name).Append(". ").Append(Genders.IsMale(gender) ? "His" : "Her").Append(" appearance (keep the identifying features, condensed; the request below wins over it):\n").Append(appearance.Trim()).Append("\n\n");
         }
         if (you is { } y && y.Looks.Trim().Length > 0)
         {
@@ -450,7 +503,7 @@ public static class PicturePrompt
             sb.Append("Also in the picture").Append(name != null ? " with " + name : "").Append(". Draw each of them too, keeping each one's look exactly:\n");
             foreach ((string n, string g, string looks) in extra)
             {
-                sb.Append("- ").Append(n.Trim()).Append(" (").Append(Genders.IsMale(g) ? "a man" : "a woman").Append("): ").Append(looks.Trim()).Append('\n');
+                sb.Append("- ").Append(n.Trim()).Append(" (").Append(g.Trim().Length == 0 ? "as described" : Genders.IsMale(g) ? "a man" : "a woman").Append("): ").Append(looks.Trim()).Append('\n');
             }
             sb.Append(PeopleRule(request.IncludesPersona && name != null, gender, extra, you is { } p && p.Looks.Trim().Length > 0)).Append("\n\n");
         }
@@ -471,9 +524,15 @@ public static class PicturePrompt
     /// </summary>
     public static string PeopleRule(bool companionIn, string companionGender, IReadOnlyList<(string Name, string Gender, string Looks)> extra, bool youMayBeIn)
     {
-        int women = extra.Count(o => !Genders.IsMale(o.Gender)) + (companionIn && !Genders.IsMale(companionGender) ? 1 : 0);
+        // Someone whose gender isn't on record (you, from your About you) is counted as a person.
+        int unknown = extra.Count(o => o.Gender.Trim().Length == 0);
+        int women = extra.Count(o => o.Gender.Trim().Length > 0 && !Genders.IsMale(o.Gender)) + (companionIn && !Genders.IsMale(companionGender) ? 1 : 0);
         int men = extra.Count(o => Genders.IsMale(o.Gender)) + (companionIn && Genders.IsMale(companionGender) ? 1 : 0);
-        string count = (women > 0 ? women + (women == 1 ? " woman" : " women") : "") + (women > 0 && men > 0 ? " and " : "") + (men > 0 ? men + (men == 1 ? " man" : " men") : "");
+        List<string> kinds = new();
+        if (women > 0) kinds.Add(women + (women == 1 ? " woman" : " women"));
+        if (men > 0) kinds.Add(men + (men == 1 ? " man" : " men"));
+        if (unknown > 0) kinds.Add(unknown + (unknown == 1 ? " more person" : " more people"));
+        string count = (women + men + unknown) + " people: " + string.Join(" and ", kinds);
         return "Several people are in this picture (" + count + (youMayBeIn ? ", plus the person they talk with if the picture includes them" : "") + "). Start the prompt by saying how many people there are (for tags: e.g. 2girls, 1boy, multiple girls), then describe each person in their own sentence, from left to right, with their own hair, eyes, skin, body and clothes, so they never blend into each other. Say where each one is and what each one is doing.";
     }
 
@@ -511,7 +570,7 @@ public static class PicturePrompt
     public static string WithoutReferences(string prompt)
     {
         const string lead = "The same person as in the reference picture";
-        if (!prompt.StartsWith(lead, StringComparison.Ordinal))
+        if (!prompt.StartsWith(lead, StringComparison.Ordinal) && !prompt.StartsWith(ReferencesLead + ", in order:", StringComparison.Ordinal))
         {
             return prompt;
         }

@@ -122,6 +122,47 @@ public sealed class ContextBudgetTests
         Assert.Contains("bassoon", q.InnerState);
     }
 
+    [Fact]
+    public void A_fold_too_big_for_one_answer_is_done_in_smaller_pieces_instead_of_failing()
+    {
+        using var dir = new TempDir();
+        PersonaConfig c = TestPersona.Config();
+        PersonaStore store = PersonaStore.Create(dir.File("v.db"), c, TestPersona.T0);
+        CompanionRuntime rt = CompanionRuntime.ForTests(c, store, new FakeEmbedder());
+        rt.Budget = new ContextBudget(16384, 2000, 4096, 9000, 2500, 1500, 1500, 3000, 1800);
+        string reply = new string('x', 600);
+        for (int i = 0; i < 40; i++)
+        {
+            PreparedTurn p = rt.Prepare("message " + i, new HashSet<string>(), i > 0, TestPersona.T0.AddMinutes(i));
+            if (rt.Complete(p, "chat", "t" + i, "message " + i, reply, TestPersona.T0.AddMinutes(i)).SummaryDue)
+            {
+                break;
+            }
+        }
+        var gen = new CutsOffAbove(3);
+        SummaryResult? r = rt.Summarizer(gen).RunAsync(TestPersona.T0.AddHours(2), CancellationToken.None).GetAwaiter().GetResult();
+        Assert.NotNull(r);
+        Assert.True(r!.FoldedExchanges > 3);
+        Assert.True(gen.CutOffs > 0);
+    }
+
+    /// <summary>Runs out of room whenever it's given more than <paramref name="max"/> exchanges at once.</summary>
+    private sealed class CutsOffAbove(int max) : ITextGenerator
+    {
+        public int CutOffs { get; private set; }
+
+        public Task<string> GenerateJsonAsync(string system, string user, int maxTokens, CancellationToken ct)
+        {
+            int exchanges = System.Text.RegularExpressions.Regex.Matches(user, "\"her_reply\"").Count;
+            if (exchanges > max)
+            {
+                CutOffs++;
+                throw new AnswerCutOffException("The summary pass ran out of room before finishing.");
+            }
+            return Task.FromResult("""{"add":[],"supersede":[]}""");
+        }
+    }
+
     private sealed class FakeGen(string answer) : ITextGenerator
     {
         public Task<string> GenerateJsonAsync(string system, string user, int maxTokens, CancellationToken ct) => Task.FromResult(answer);
