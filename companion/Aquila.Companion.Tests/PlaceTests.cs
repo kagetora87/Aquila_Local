@@ -126,6 +126,25 @@ public sealed class PlaceTests
     }
 
     [Fact]
+    public void Beds_stay_out_of_rooms_where_they_dont_belong_and_the_check_asks_for_a_redraw()
+    {
+        string scene = "A bright living room with a grey sofa, a rumpled bed in the corner, plants by the window";
+        string living = PlacePrompt.Unbedded(scene, "Mae's apartment, living room");
+        Assert.DoesNotContain("bed", living);
+        Assert.Contains("grey sofa", living);
+        Assert.Contains("rumpled bed", PlacePrompt.Unbedded(scene, "Mae's apartment, bedroom"));
+        var kitchen = new Place { Name = "Kayla's kitchen", Whose = "Kayla", HomeWas = "a modern luxury apartment", Scene = "white counters, a bed with silk sheets, copper pans" };
+        string words = PlacePrompt.Picture(kitchen, "anime illustration", false, false);
+        Assert.DoesNotContain("bed", words);
+        Assert.Contains("inside a modern luxury apartment", words);
+        Assert.DoesNotContain("Kayla", words);
+        Assert.True(PlacePrompt.NeedsRedraw("{\"people\": true, \"bed\": false}", "the park"));
+        Assert.True(PlacePrompt.NeedsRedraw("{\"people\": false, \"bed\": true}", "Kayla's kitchen"));
+        Assert.False(PlacePrompt.NeedsRedraw("{\"people\": false, \"bed\": true}", "the hotel room"));
+        Assert.False(PlacePrompt.NeedsRedraw("not json", "the park"));
+    }
+
+    [Fact]
     public void Home_is_checked_and_told_to_her()
     {
         var config = new PersonaConfig { Id = "vicki", Name = "Vicki", Home = new string('x', PersonaConfig.MaxHomeChars + 1) };

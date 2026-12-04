@@ -42,6 +42,9 @@ public sealed class Place
     /// <summary>For a place in someone's home: what their home was on record when it was drawn ("" otherwise).</summary>
     public string HomeWas { get; set; } = "";
 
+    /// <summary>The picture was looked at after drawing (nobody in it, no bed where none belongs). Older pictures are checked once.</summary>
+    public bool Checked { get; set; }
+
     /// <summary>You chose the picture yourself (from your PC); it's never redrawn on its own.</summary>
     public bool Yours { get; set; }
 }
@@ -313,7 +316,8 @@ public static class PlacePrompt
         "Answer only with JSON: {\"match\": \"the id of the same place, or empty\", \"name\": \"the place's name without time or light, under 10 words, like 'Mae's apartment, bedroom'\", " +
         "\"building\": \"the home, building or area it's part of, under 6 words, or empty\", \"whose\": \"whose place it is (a first name), or empty for a public place\", " +
         "\"scene\": \"only for a new place: what a picture of it shows, under 70 words: the space, furniture and objects, materials, colours, light and mood, true to what the story has said about it, " +
-        "describing only the place itself (architecture, furniture, objects, light, weather) and never anyone in it or what anyone is doing\", " +
+        "describing only the place itself (architecture, furniture, objects, light, weather) and never anyone in it or what anyone is doing; " +
+        "only the furniture that belongs in that kind of room or place, whatever happened there in the story: no bed unless it's a bedroom or a hotel room\", " +
         "\"city\": \"the real town or city it's in, with state or region and country, like 'Seattle, Washington, USA', from the story or where they live; empty if there's no way to tell\", " +
         "\"home_of\": \"a first name from Homes on record, or empty\", \"home_now\": \"what that person's home is like now, under 25 words, or empty\"}. " +
         "A home on record decides what that person's home looks like: a new picture of a room in their home must fit it. Fill home_of and home_now ONLY when the story clearly shows " +
@@ -406,21 +410,62 @@ public static class PlacePrompt
     /// </summary>
     public static string Picture(Place p, string art, bool tags, bool sameHomeShown)
     {
-        string scene = Unpeopled(p.Scene).Trim().TrimEnd('.');
+        string scene = Unbedded(Unpeopled(p.Scene), p.Name + " " + p.Building).Trim().TrimEnd('.');
+        string home = p.HomeWas.Trim().Length > 0 && p.Whose.Trim().Length > 0 ? "inside " + p.HomeWas.Trim().TrimEnd('.') + ", " : "";
         if (tags)
         {
             // "no humans" is a real tag the anime model learned, so it works there.
-            return "no humans, scenery, empty, background art, detailed environment, " + scene + ", " + (art.Trim().Length > 0 ? art.Trim() : "anime background");
+            return "no humans, scenery, empty, background art, detailed environment, " + home + scene + ", " + (art.Trim().Length > 0 ? art.Trim() : "anime background");
         }
         return (art.Trim().Length > 0 ? art.Trim().TrimEnd('.') + ". " : "") +
-            "Background art of a deserted, unoccupied place, quiet and still: " + scene + ". " +
-            (sameHomeShown ? "The reference pictures show other parts of the same place; keep its style, materials and colours. " : "") +
+            "Background art of a deserted, unoccupied place, quiet and still: " + home + scene + ". " +
             "Only the place itself, its furniture, objects, light and atmosphere, an empty environment painting.";
     }
 
     private static readonly Regex PeopleWords = new(
         @"\b(people|persons?|man|men|woman|women|girls?|boys?|guys?|lady|ladies|child(ren)?|kids?|couples?|crowds?|figures?|silhouettes?|someone|somebody|anyone|everyone|nobody|patrons?|customers?|guests|diners?|visitors?|tourists?|pedestrians?|passers?-?by|shoppers?|staff|waiters?|waitress(es)?|barista|bartenders?|locals|faces?|bodies|body|humans?|characters?|he|she|they|no one)\b",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex BedWords = new(
+        @"\b(beds?|bedding|bedspread|mattress(es)?|headboards?|duvets?|comforters?|bed ?sheets|sheets|nightstands?|bedside|futons?|four-poster|canopy bed|sleeping)\b",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex BedPlaces = new(@"\b(bed|bedroom|bedrooms|bedchamber|hotel|motel|inn|hostel|dorm|dormitory|suite|cabin|guest ?room|loft bed|studio)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>Whether a bed belongs in a place with this name (a bedroom, a hotel room…).</summary>
+    public static bool BedBelongs(string placeName) => BedPlaces.IsMatch(placeName ?? "");
+
+    /// <summary>The scene without beds and bedding, unless the place is somewhere a bed belongs.</summary>
+    public static string Unbedded(string scene, string placeName)
+    {
+        if (BedBelongs(placeName))
+        {
+            return scene ?? "";
+        }
+        List<string> kept = Regex.Split(scene ?? "", @"(?<=[,;.])\s+")
+            .Where(part => part.Trim().Length > 0 && !BedWords.IsMatch(part))
+            .Select(part => part.Trim())
+            .ToList();
+        string result = string.Join(" ", kept).Trim().TrimEnd(',', ';').Trim();
+        return result.Length > 0 ? result : "an empty room";
+    }
+
+    /// <summary>What to ask a model that can see, about a drawn place picture.</summary>
+    public static string CheckSystem() =>
+        "You check pictures for a story app's Places album, where every picture must show an empty place. Look closely at the picture. " +
+        "Answer only with JSON: {\"people\": true if any person, figure, silhouette, face, hand or other body part appears anywhere (even small, far away, in a mirror or window, or as a reflection), else false, " +
+        "\"bed\": true if a bed, mattress or futon is visible, else false}.";
+
+    /// <summary>True when the picture needs drawing again: someone is in it, or a bed is where none belongs.</summary>
+    public static bool NeedsRedraw(string answer, string placeName)
+    {
+        JsonElement? root = ModelJson.Object(answer);
+        if (root is not JsonElement r)
+        {
+            return false;
+        }
+        return ModelJson.Bool(r, "people") || (ModelJson.Bool(r, "bed") && !BedBelongs(placeName));
+    }
 
     private static readonly Regex BusyWords = new(@"\b(busy|bustling|crowded|packed|lively)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 

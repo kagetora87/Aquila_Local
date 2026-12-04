@@ -151,6 +151,10 @@ public partial class MainWindow
 			PlacePending.Visibility = Visibility.Visible;
 		}
 		PlaceSection.Visibility = Visibility.Visible;
+		if (!placeWorking && placeQueue.Count == 0 && CanSeePictures && DateTimeOffset.Now - placeSweepAt >= TimeSpan.FromMinutes(10))
+		{
+			_ = PumpPlacesAsync();
+		}
 	}
 
 	private void SayPlaceProblem(string problem)
@@ -261,6 +265,18 @@ public partial class MainWindow
 		{
 			placeWorking = false;
 		}
+		if (!placeWorking && placeQueue.Count == 0)
+		{
+			placeWorking = true;
+			try
+			{
+				await CheckOldPlacesAsync();
+			}
+			finally
+			{
+				placeWorking = false;
+			}
+		}
 	}
 
 	/// <summary>Finds the place in the album, or draws it. False if it couldn't be done now (try later).</summary>
@@ -334,32 +350,109 @@ public partial class MainWindow
 		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException || ex is PersonaConfigException)
 		{
 		}
-		List<string> references = new List<string>();
-		if (PictureModels.TakesReferences(model) && place.Building.Length > 0)
-		{
-			references = PlacesAlbum.All()
-				.Where((Place o) => o.Id != place.Id && o.Building.Equals(place.Building, StringComparison.OrdinalIgnoreCase) && o.Whose.Equals(place.Whose, StringComparison.OrdinalIgnoreCase))
-				.Select((Place o) => PlacesAlbum.PictureOf(o))
-				.Where((string f) => f.Length > 0)
-				.Take(2)
-				.ToList();
-		}
-		string prompt = PlacePrompt.Picture(place, art, PictureModels.UsesTags(model), references.Count > 0);
-		if (references.Count > 0)
-		{
-			prompt = PicturePrompt.WithReferences(prompt, references.Count);
-		}
+		// No reference pictures: the reference lead talks about a person's face (which drew people in), and the
+		// models copy what's in them (a bedroom's bed turned up in every other room of the same home).
+		string prompt = PlacePrompt.Picture(place, art, PictureModels.UsesTags(model), false);
 		Directory.CreateDirectory(PlacesAlbum.Folder);
-		string output = PlacesAlbum.NewPicturePath(place);
-		PictureStatus("Picturing " + place.Name + " for the Places album…");
 		try
 		{
-			string made = await DrawAsync(model, prompt, (1216, 832), references, "place", ct, output, lockIfLaptop: true);
-			PlacesAlbum.SetPicture(place, made, yours: false);
+			for (int attempt = 1; attempt <= PlaceDrawAttempts; attempt++)
+			{
+				PictureStatus("Picturing " + place.Name + " for the Places album" + (attempt > 1 ? " (try " + attempt + ")" : "") + "…");
+				string made = await DrawAsync(model, prompt, (1216, 832), Array.Empty<string>(), "place", ct, PlacesAlbum.NewPicturePath(place), lockIfLaptop: true);
+				PlacesAlbum.SetPicture(place, made, yours: false);
+				bool? bad = await PlacePictureIsWrongAsync(place, made, ct);
+				if (bad != true)
+				{
+					place.Checked = bad == false;
+					PlacesAlbum.Put(place);
+					return;
+				}
+			}
+			// Still not right after every try: keep the last one, and don't keep checking it.
+			place.Checked = true;
+			PlacesAlbum.Put(place);
 		}
 		finally
 		{
 			PictureStatus(null);
+		}
+	}
+
+	private const int PlaceDrawAttempts = 3;
+
+	/// <summary>Looks at a place picture: true if someone is in it (or a bed where none belongs), false if it's fine, null if it can't look now.</summary>
+	private async Task<bool?> PlacePictureIsWrongAsync(Place place, string path, CancellationToken ct)
+	{
+		if (!CanSeePictures || !engine.Ready)
+		{
+			return null;
+		}
+		await WhenNotBusyAsync(TimeSpan.FromMinutes(5), ct);
+		if (busy)
+		{
+			return null;
+		}
+		try
+		{
+			byte[] jpeg = await Task.Run(() => PictureForEyes(path), ct);
+			string answer = await AskInnerLifeAsync(PlacePrompt.CheckSystem(), "This should be an empty picture of: " + place.Name + ". What's in it?", ct, 80, 0.1, new List<string> { "data:image/jpeg;base64," + Convert.ToBase64String(jpeg) });
+			return PlacePrompt.NeedsRedraw(answer, place.Name + " " + place.Building);
+		}
+		catch (Exception ex) when (ex is IOException || ex is HttpRequestException || ex is InvalidOperationException || ex is NotSupportedException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is JsonException || ex is TaskCanceledException)
+		{
+			return null;
+		}
+	}
+
+	private DateTimeOffset placeSweepAt = DateTimeOffset.MinValue;
+
+	/// <summary>Pictures drawn before they were looked at get checked once, a few at a time between replies, and drawn again if someone's in them or a bed doesn't belong.</summary>
+	private async Task CheckOldPlacesAsync()
+	{
+		if (!CanSeePictures || !settings.Pictures.Enabled || DateTimeOffset.Now - placeSweepAt < TimeSpan.FromMinutes(10))
+		{
+			return;
+		}
+		placeSweepAt = DateTimeOffset.Now;
+		List<Place> todo;
+		try
+		{
+			todo = PlacesAlbum.All().Where((Place p) => !p.Checked && !p.Yours && PlacesAlbum.PictureOf(p).Length > 0).Take(4).ToList();
+		}
+		catch (PersonaConfigException)
+		{
+			return;
+		}
+		foreach (Place p in todo)
+		{
+			if (featuresClosing || placeQueue.Count > 0 || busy || !engine.Ready)
+			{
+				return;
+			}
+			bool? bad = await PlacePictureIsWrongAsync(p, PlacesAlbum.PictureOf(p), CancellationToken.None);
+			if (bad == null)
+			{
+				return;
+			}
+			try
+			{
+				if (bad == true)
+				{
+					await DrawPlaceAsync(p, CancellationToken.None);
+				}
+				else
+				{
+					p.Checked = true;
+					PlacesAlbum.Put(p);
+				}
+			}
+			catch (Exception ex) when (ex is IOException || ex is HttpRequestException || ex is InvalidOperationException || ex is PersonaConfigException || ex is UnauthorizedAccessException || ex is TaskCanceledException)
+			{
+				return;
+			}
+			ShowPlacePicture();
+			await Task.Yield();
 		}
 	}
 
@@ -680,7 +773,7 @@ public sealed class PlacesWindow : AquilaWindow
 			ToolTip = wordings.Count > 0 ? "The story has called it: " + string.Join("; ", wordings) : null
 		});
 		WrapPanel actions = new WrapPanel();
-		actions.Children.Add(Small("Rename / town", delegate { Rename(p); }));
+		actions.Children.Add(Small("Edit", delegate { Rename(p); }));
 		actions.Children.Add(Small("Draw again", async delegate { await Redraw(p); }));
 		actions.Children.Add(Small("Your picture…", delegate { UseYours(p); }));
 		actions.Children.Add(Small("Remove", delegate { Remove(p); }));
@@ -719,7 +812,7 @@ public sealed class PlacesWindow : AquilaWindow
 
 	private void Rename(Place p)
 	{
-		AquilaWindow dialog = new AquilaWindow { Title = "Aquila · Rename place", Width = 520, Height = 400, ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = this, CloseOnEscape = true };
+		AquilaWindow dialog = new AquilaWindow { Title = "Aquila · Rename place", Width = 560, Height = 600, ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = this, CloseOnEscape = true };
 		TextBox name = new TextBox { Text = p.Name, MaxLength = 90 };
 		Button save = Ui.Button("Save", "Btn.Primary", delegate { dialog.DialogResult = true; });
 		save.IsDefault = true;
@@ -729,11 +822,17 @@ public sealed class PlacesWindow : AquilaWindow
 		StackPanel fields = new StackPanel();
 		fields.Children.Add(Ui.Field("Name", name, "Only the name changes; the story's own wordings still lead here.", 0));
 		fields.Children.Add(Ui.Field("Town", town, "For the real weather and local time there. Empty: the town the companion lives in."));
+		TextBox scene = new TextBox { Text = p.Scene, MaxLength = PlacePrompt.MaxScene, AcceptsReturn = false, TextWrapping = TextWrapping.Wrap, Height = 90, VerticalContentAlignment = VerticalAlignment.Top, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+		fields.Children.Add(Ui.Field("What the picture shows", scene, "Change it (for example, take out something that doesn't belong), then press Draw again on the place."));
 		dialog.Content = Ui.DialogScaffold("Rename place", "", fields, null, cancel, save);
 		if (dialog.ShowDialog() == true && name.Text.Trim().Length > 0)
 		{
 			p.Name = name.Text.Trim();
 			p.City = town.Text.Trim();
+			if (scene.Text.Trim().Length > 0)
+			{
+				p.Scene = scene.Text.Trim();
+			}
 			Save(p);
 		}
 	}
