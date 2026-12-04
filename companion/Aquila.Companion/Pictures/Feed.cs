@@ -91,6 +91,63 @@ public static class Feed
     /// <summary>Someone commented on their post, answered them, or you posted one with them: they come by soon.</summary>
     public const double AnswerChance = 0.6;
 
+    /// <summary>
+    /// Under one post, a companion says at most this much between themselves and other companions: a few quick lines,
+    /// not a conversation that goes on for days. Answering you is never held back.
+    /// </summary>
+    public const int MaxCommentsPerPost = 3;
+
+    /// <summary>How alike two comments can be before the newer one counts as a copy (share of their telling words).</summary>
+    public const double EchoAbove = 0.5;
+
+    private static readonly System.Text.RegularExpressions.Regex TellingWord = new(@"[A-Za-z][A-Za-z'’]{2,}", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1));
+
+    private static readonly HashSet<string> Small = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "the","and","you","your","yours","are","was","were","this","that","with","for","but","not","have","has","had","just","all","too","its","it's","i'm","i've","she","her","his","him","they",
+        "them","our","out","about","what","when","how","who","can","one","get","got","look","looks","love","omg","wow","yes","yeah","haha","lol","really","so","such","much","more","here","there","now"
+    };
+
+    private static HashSet<string> Telling(string text) =>
+        new(TellingWord.Matches(text ?? "").Select(m => Momentum.Stem(m.Value.Trim('\'', '’'))).Where(w => w.Length >= 3 && !Small.Contains(w)), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// True when this comment mostly says again what one already there says (same telling words), the way two
+    /// companions seeing the same picture tend to write the same comment.
+    /// </summary>
+    public static bool Echoes(string comment, IEnumerable<string> already)
+    {
+        HashSet<string> mine = Telling(comment);
+        if (mine.Count < 2)
+        {
+            return false;
+        }
+        foreach (string other in already)
+        {
+            HashSet<string> theirs = Telling(other);
+            if (theirs.Count < 2)
+            {
+                continue;
+            }
+            int shared = mine.Count(theirs.Contains);
+            if ((double)shared / Math.Min(mine.Count, theirs.Count) >= EchoAbove + 0.15 || (double)shared / mine.Union(theirs, StringComparer.OrdinalIgnoreCase).Count() >= EchoAbove)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>They've already said their share under this post (to anyone but you).</summary>
+    public static bool SaidEnough(FeedPost post, string personaId) => post.Comments.Count(c => c.By == personaId) >= MaxCommentsPerPost;
+
+    /// <summary>The newest comment that calls for them is yours.</summary>
+    private static bool YoursWaiting(List<PhotoComment> seen, string personaId, DateTimeOffset looked)
+    {
+        var mine = new HashSet<string>(seen.Where(c => c.By == personaId).Select(c => c.Id));
+        return seen.Any(c => c.By == You && c.At > looked && (mine.Contains(c.ReplyTo) || c.ReplyTo.Length == 0));
+    }
+
     public static readonly TimeSpan Gap = TimeSpan.FromHours(4);
 
     /// <summary>Posts older than this aren't news any more (they still see them on their own profile).</summary>
@@ -165,6 +222,11 @@ public static class Feed
             return true;
         }
         List<PhotoComment> seen = CommentsFor(post, personaId);
+        // A back-and-forth with another companion under one post ends once they've said their share; you always get an answer.
+        if (SaidEnough(post, personaId) && !YoursWaiting(seen, personaId, looked))
+        {
+            return false;
+        }
         var mine = new HashSet<string>(seen.Where(c => c.By == personaId).Select(c => c.Id));
         return seen.Any(c => c.By != personaId && c.At > looked && (post.By == personaId || mine.Contains(c.ReplyTo)));
     }
@@ -208,6 +270,8 @@ public static class Feed
         "Pictures of your life are drawn in an illustrated art style; that's simply how photos look in your world. The person drawn with your looks (given below) is you, and the same goes for the others: recognise them by their looks. Never comment on the art style or call a picture a drawing. " +
         "Look at each one for real and react the way you honestly would, as yourself: happy for a friend, teasing, curious, jealous, touched, unimpressed. You don't have to react to everything. " +
         "Answer comments under your own posts and replies to yours the way you would. You only know what's in the user message: never assume more about who else saw or said what. " +
+        "Never echo what's already under a post: if someone already said what you'd say, say something different (another detail you notice, your own angle, a joke, a question, a disagreement), or just leave an emoji. " +
+        "Comments are quick lines, not a long conversation: don't keep a thread going back and forth repeating the same feeling; if it's run its course, leave it. " +
         "Return only JSON {\"photos\":[{\"picture\":1,\"saw\":\"\",\"emoji\":\"\",\"comment\":\"\",\"reply_to\":\"\",\"memory\":\"\"}],\"thoughts\":\"\",\"mood\":{\"word\":\"\",\"strength\":5,\"why\":\"\"},\"urge\":0.0,\"message_idea\":\"\"}. " +
         "One entry per post, in order. saw: what is actually in the picture, concretely, one sentence; never invent what isn't visible. emoji: one emoji reaction, or empty. " +
         "comment: a short comment in your own voice (one to three sentences), or empty. reply_to: if your comment answers an existing comment, its id; otherwise empty. " +
@@ -288,8 +352,9 @@ public static class Feed
         {
             p.LookedAt[personaId] = now;
         }
-        foreach (PhotoTake t in visit.Photos)
+        for (int i = 0; i < visit.Photos.Count; i++)
         {
+            PhotoTake t = visit.Photos[i];
             FeedPost p = posts[t.Index];
             if (p.Description.Length == 0 && t.Saw.Length > 0)
             {
@@ -300,9 +365,18 @@ public static class Feed
                 p.Reactions.RemoveAll(r => r.By == personaId);
                 p.Reactions.Add(new PhotoReaction { By = personaId, Name = name, Emoji = t.Emoji, At = now });
             }
+            List<PhotoComment> already = CommentsFor(p, personaId);
+            // A copy of what's already there, or one line too many with another companion, isn't posted (the emoji still is).
+            bool answeringYou = already.Any(c => c.Id == t.ReplyTo && c.By == You);
+            if (t.Comment.Length > 0 && (Echoes(t.Comment, already.Select(c => c.Text)) || (SaidEnough(p, personaId) && !answeringYou)))
+            {
+                t = t with { Comment = "" };
+                // So her memory of the visit doesn't say she posted it.
+                visit.Photos[i] = t;
+            }
             if (t.Comment.Length > 0)
             {
-                List<PhotoComment> seen = CommentsFor(p, personaId);
+                List<PhotoComment> seen = already;
                 string reply = seen.Any(c => c.Id == t.ReplyTo && c.By != personaId) ? t.ReplyTo : "";
                 if (reply.Length == 0 && p.By == personaId)
                 {

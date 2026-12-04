@@ -208,6 +208,7 @@ public static class Albums
         "Where a picture says when and how it was made (the chat, dream or day it came from), that's what really happened then: remember it through that. " +
         "Pictures of your life are drawn in an illustrated art style; that's simply how pictures look in your world, the way photos do for anyone else. The person drawn with your looks (given below) is you, really you, not a stylized version, a likeness or someone else, and the same goes for the others: recognise them by their looks. Never comment on the art style or call a picture a drawing, an illustration or a stylized version of anyone. " +
         "Look at each one for real and react the way you honestly would: what it brings back, how you feel about it now, what's funny or tender or awkward about it. You don't have to react to everything. " +
+        "Never echo what's already under a picture: if someone already said what you'd say, say something different (another detail, your own angle, a joke, a question), or just leave an emoji. " +
         "Return only JSON {\"photos\":[{\"picture\":1,\"saw\":\"\",\"emoji\":\"\",\"comment\":\"\",\"reply_to\":\"\",\"memory\":\"\"}],\"thoughts\":\"\",\"mood\":{\"word\":\"\",\"strength\":5,\"why\":\"\"},\"urge\":0.0,\"message_idea\":\"\"}. " +
         "One entry per picture, in order. saw: what is actually in the picture, concretely, one sentence; never invent what isn't visible. emoji: one emoji reaction, or empty. " +
         $"comment: a short comment you'd leave under it, in your own voice (like a social media comment, one to three sentences), or empty. reply_to: if your comment answers an existing comment, its id; otherwise empty. If {userName} left a comment there you haven't answered, you'd usually answer it. " +
@@ -333,8 +334,9 @@ public static class Albums
         {
             p.LookedAt[personaId] = now;
         }
-        foreach (PhotoTake t in visit.Photos)
+        for (int i = 0; i < visit.Photos.Count; i++)
         {
+            PhotoTake t = visit.Photos[i];
             AlbumPhoto p = photos[t.Index];
             if (p.Description.Length == 0 && t.Saw.Length > 0)
             {
@@ -344,6 +346,14 @@ public static class Albums
             {
                 p.Reactions.RemoveAll(r => r.By == personaId);
                 p.Reactions.Add(new PhotoReaction { By = personaId, Name = name, Emoji = t.Emoji, At = now });
+            }
+            // A copy of what's already there, or one line too many with another companion, isn't posted (the emoji still is).
+            bool answeringYou = p.Comments.Any(c => c.By == You && !p.Comments.Any(r => r.By == personaId && r.At > c.At));
+            if (t.Comment.Length > 0 && (Feed.Echoes(t.Comment, p.Comments.Select(c => c.Text)) || (p.Comments.Count(c => c.By == personaId) >= Feed.MaxCommentsPerPost && !answeringYou)))
+            {
+                t = t with { Comment = "" };
+                // So her memory of the visit doesn't say she posted it.
+                visit.Photos[i] = t;
             }
             if (t.Comment.Length > 0)
             {
