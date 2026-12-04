@@ -396,7 +396,7 @@ public partial class MainWindow
 		try
 		{
 			byte[] jpeg = await Task.Run(() => PictureForEyes(path), ct);
-			string answer = await AskInnerLifeAsync(PlacePrompt.CheckSystem(), "This should be an empty picture of: " + place.Name + ". What's in it?", ct, 80, 0.1, new List<string> { "data:image/jpeg;base64," + Convert.ToBase64String(jpeg) });
+			string answer = await AskInnerLifeAsync(StoryOf.None, PlacePrompt.CheckSystem(), "This should be an empty picture of: " + place.Name + ". What's in it?", ct, 80, 0.1, new List<string> { "data:image/jpeg;base64," + Convert.ToBase64String(jpeg) });
 			return PlacePrompt.NeedsRedraw(answer, place.Name + " " + place.Building);
 		}
 		catch (Exception ex) when (ex is IOException || ex is HttpRequestException || ex is InvalidOperationException || ex is NotSupportedException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is JsonException || ex is TaskCanceledException)
