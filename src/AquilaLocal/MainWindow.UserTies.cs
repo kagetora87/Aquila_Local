@@ -60,7 +60,7 @@ public partial class MainWindow
 					remembered = remembered[^14000..];
 				}
 				string user = "The companion: " + name + ". The user: " + userName + ".\n\n[Her personality sheet]\n" + runtime.Config.PersonalitySheet.Trim().Truncate(8000) + "\n\n[Her long-term memories, oldest first]\n" + remembered;
-				string answer = await AskInnerLifeAsync(UserTieSystem, user, ct, 200, 0.3);
+				string answer = await AskInnerLifeAsync(StoryOf.None, UserTieSystem, user, ct, 200, 0.3);
 				using JsonDocument doc = JsonDocument.Parse(answer);
 				JsonElement root = doc.RootElement;
 				int feels = root.TryGetProperty("feels", out JsonElement f) && f.TryGetDouble(out double v) ? (int)Math.Round(Math.Clamp(v, RelationshipBook.Min, RelationshipBook.Max)) : 0;

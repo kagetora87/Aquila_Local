@@ -73,7 +73,7 @@ public sealed class CompanionHost : IDisposable
 			JsonNode choice = node?["choices"]?.AsArray().FirstOrDefault() ?? throw new IOException(what + " returned no answer.");
 			if (choice["finish_reason"]?.GetValue<string>() != "stop")
 			{
-				throw new IOException(what + (what == "The summary pass" ? " ran out of room before finishing. The previous summary was kept." : " ran out of room before finishing. Nothing was saved."));
+				throw new AnswerCutOffException(what + (what == "The summary pass" ? " ran out of room before finishing. The previous summary was kept." : " ran out of room before finishing. Nothing was saved."));
 			}
 			return choice["message"]?["content"]?.GetValue<string>() ?? "";
 		}

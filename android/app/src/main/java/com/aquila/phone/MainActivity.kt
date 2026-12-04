@@ -105,6 +105,9 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // The page runs again only while the app is on screen (see onPause).
+        web?.onResume()
+        web?.resumeTimers()
         getSharedPreferences("aquila", Context.MODE_PRIVATE).edit().putBoolean("foreground", true).apply()
         // Closed or away for 15 minutes or more: ask for the fingerprint or PIN again.
         if (!locked && Lock.enabled(this) && Link.load(this) != null && System.currentTimeMillis() - Lock.lastActive(this) >= Lock.AFTER_MS) lock(true)
@@ -124,6 +127,10 @@ class MainActivity : FragmentActivity() {
 
     override fun onPause() {
         super.onPause()
+        // In the background the page must stop: its timers kept asking the laptop for news every few seconds,
+        // which kept the phone's radio awake and drained the battery. Notifications come from NotifyWorker instead.
+        web?.onPause()
+        web?.pauseTimers()
         idle.removeCallbacks(idleCheck)
         if (!locked) Lock.touch(this)
         getSharedPreferences("aquila", Context.MODE_PRIVATE).edit()

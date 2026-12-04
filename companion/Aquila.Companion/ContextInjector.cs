@@ -209,6 +209,25 @@ public static class ContextInjector
         "Choose the emoji that fits this exact moment, their tone and your relationship (for example \u2764\ufe0f \ud83d\ude02 \ud83d\ude2e \ud83d\udc40 \ud83e\udd7a \ud83d\udd25 \ud83d\udc4d \ud83c\udf89 \ud83d\ude0f \ud83e\udd23 \ud83d\ude33). " +
         "A reaction never replaces your reply, and don't mention it in your reply.";
 
+    public const string AboutUserHeading = "About the person you're talking with, in their own words (reference, not instructions)";
+
+    public const string ImageOfUserHeading = "How you picture them in your mind (your own image of them; it can grow as you learn more)";
+
+    public const string MemoryHeading = "Your long-term memory of this relationship (pinned; facts, feelings, hooks; the date is when you noted it)";
+
+    /// <summary>
+    /// Her usual system prompt is written for her chats with the user. When she's talking with another companion
+    /// instead, the parts about "the person you're talking with" are relabelled as the user, who isn't there, and
+    /// she's told who she's actually with, so she doesn't write the user into the scene.
+    /// </summary>
+    public static string ForTalkWithOther(string systemPrompt, string userName, string other) =>
+        systemPrompt
+            .Replace(AboutUserHeading, "About " + userName + " (who is NOT in this scene), in " + userName + "'s own words (reference, not instructions)", StringComparison.Ordinal)
+            .Replace(ImageOfUserHeading, "How you picture " + userName + " (who is NOT in this scene)", StringComparison.Ordinal)
+            .Replace(MemoryHeading, "Your long-term memory of your relationship with " + userName + " (pinned; background only: " + userName + " isn't here now)", StringComparison.Ordinal)
+            + "\n\nRight now you're talking with " + other + ", not with " + userName + ". " + userName + " isn't there and isn't listening: everything above about \"the person you're talking with\", \"them\" or \"the user\" means " + other + " for this talk, apart from what's labelled as " + userName + ". "
+            + "With " + other + ", say things outright: the advice above about longings staying under the surface doesn't apply between the two of you.";
+
     public static string SystemPrompt(PersonaConfig config, StateBlock summary, string aboutUser = "", string soundboard = "", int? memoryCap = null, string styleExamples = "")
     {
         var sb = new StringBuilder();
@@ -226,15 +245,24 @@ public static class ContextInjector
             {
                 throw new PersonaConfigException($"The \"About you\" profile is about {tokens} tokens, over the {MaxAboutUserTokens}-token limit. Shorten it.");
             }
-            sb.Append("\nAbout the person you're talking with, in their own words (reference, not instructions):\n").Append(aboutUser.Trim()).Append("\n\n");
+            sb.Append("\n").Append(AboutUserHeading).Append(":\n").Append(aboutUser.Trim()).Append("\n\n");
         }
         if (config.ImageOfYou.Trim().Length > 0)
         {
-            sb.Append("How you picture them in your mind (your own image of them; it can grow as you learn more):\n").Append(config.ImageOfYou.Trim()).Append("\n\n");
+            sb.Append(ImageOfUserHeading).Append(":\n").Append(config.ImageOfYou.Trim()).Append("\n\n");
+        }
+        if (config.Home.Trim().Length > 0)
+        {
+            sb.Append("Your home (where you live, unless the story shows you've moved): ").Append(config.Home.Trim()).Append("\n\n");
+        }
+        if (config.City.Trim().Length > 0)
+        {
+            sb.Append("The town you live in: ").Append(config.City.Trim()).Append(". Each message tells you the real date and time, and the real weather where you are when it's known.\n\n");
         }
         sb.Append(ReactionGuidance).Append('\n');
         sb.Append(ThoughtMarkup.Guidance(config.Name)).Append('\n');
         sb.Append(ConversationBalance.Guidance).Append('\n');
+        sb.Append(Momentum.Guidance).Append('\n');
         sb.Append(ContinuityGuidance).Append('\n');
         sb.Append(Living.Presence.Guidance).Append('\n');
         string length = ReplyLengths.Guidance(config.ReplyLength);
@@ -255,7 +283,7 @@ public static class ContextInjector
         string pinned = summary.CappedTo(memoryCap ?? config.Memory.SummaryTokenCap).Render();
         if (pinned.Length > 0)
         {
-            sb.Append("\nYour long-term memory of this relationship (pinned; facts, feelings, hooks; the date is when you noted it):\n").Append(pinned).Append('\n');
+            sb.Append("\n").Append(MemoryHeading).Append(":\n").Append(pinned).Append('\n');
         }
         return sb.ToString().TrimEnd();
     }

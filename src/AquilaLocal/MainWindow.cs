@@ -2092,7 +2092,7 @@ public partial class MainWindow : AquilaWindow
 	/// (the error, that it ran out of room, or the reply they didn't want) so it doesn't do the same again. In her
 	/// chats, the set-aside reply is withdrawn from her memory too (kept in the file, with the reason).
 	/// </summary>
-	private async Task TryAgainAsync(ChatSession session, Turn turn)
+	private async Task TryAgainAsync(ChatSession session, Turn turn, string? because = null)
 	{
 		if (busy || current != session)
 		{
@@ -2116,12 +2116,16 @@ public partial class MainWindow : AquilaWindow
 				+ ((turn.Answer.Trim().Length > 0) ? " It began: \"" + turn.Answer.Trim().Truncate(400) + "\"" : ""),
 			_ => "[They asked for this reply again. " + (session.IsCompanion ? "Your" : "The") + " previous try was: \"" + turn.Answer.Trim().Truncate(1200) + "\" Write a different reply that doesn't repeat it: other words, and a different direction if that one missed.]"
 		};
+		if (because != null)
+		{
+			note = because;
+		}
 		if (session.IsCompanion && session.PersonaId.Length > 0)
 		{
 			try
 			{
 				AquilaLocal.Companion.CompanionRuntime runtime = companion.Open(session.PersonaId);
-				runtime.Store.WithdrawExchange(turn.Id, "they asked her to try this reply again", DateTimeOffset.Now);
+				runtime.Store.WithdrawExchange(turn.Id, because != null ? "her reply showed her planning, so it was written again" : "they asked her to try this reply again", DateTimeOffset.Now);
 			}
 			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException || ex is AquilaLocal.Companion.PersonaConfigException || ex is AquilaLocal.Companion.DriveStateUnavailableException || ex is Microsoft.Data.Sqlite.SqliteException)
 			{
@@ -2432,7 +2436,8 @@ public partial class MainWindow : AquilaWindow
 					PersonaId = personaId,
 					PersonaName = personaName,
 					Title = (personaId.Length > 0) ? ("Chat with " + personaName) : "New conversation",
-					Location = LastLocation(personaId)
+					Location = LastLocation(personaId),
+					Town = LastTown(personaId)
 				};
 				chats.Insert(0, chatSession);
 			}
@@ -2954,6 +2959,7 @@ public partial class MainWindow : AquilaWindow
 		}
 		followBottom = true;
 		SetBusy(value: true);
+		bool leaked = false;
 		operation = new CancellationTokenSource();
 		Agent agent = new Agent(engine, memories, semantic, personalities);
 		agent.Companion = companion;
@@ -3022,6 +3028,7 @@ public partial class MainWindow : AquilaWindow
 			agent.MakeVideo = (string arguments, Turn videoTurn, CancellationToken videoCt) => MakeVideoForTurnAsync(session, videoTurn, arguments, videoCt);
 		}
 		agent.ApproveWeb = (string action) => Task.FromResult(AquilaDialog.Confirm(this, "Allow web lookup?", action + "\n\nThis search or address will be sent over the internet.", "Allow", "Don't allow"));
+		agent.WeatherLine = (ChatSession s) => base.Dispatcher.Invoke(() => WeatherLineFor(s));
 		agent.LocationChanged += delegate
 		{
 			base.Dispatcher.InvokeAsync(ShowLocation);
@@ -3076,6 +3083,17 @@ public partial class MainWindow : AquilaWindow
 		try
 		{
 			await agent.RunAsync(settings, session, turn, operation.Token);
+			// Her thinking ran out mid-plan and the plan came out as the reply: write it again (once), quietly.
+			leaked = session.IsCompanion && turn.Status == "complete" && !retryNote.StartsWith(AquilaLocal.Companion.ThinkingLeak.RedoNote, StringComparison.Ordinal) && AquilaLocal.Companion.ThinkingLeak.Looks(turn.Answer);
+			if (leaked)
+			{
+				turn.Activity.Add("The reply showed " + session.PersonaName + "'s planning instead of what she says, so it's being written again.");
+			}
+			if (IsSelf(session.PersonaId) && turn.Answer.Length > 0)
+			{
+				// Your construct is never romantic with you: any pet name, kiss or heart that slipped through comes out.
+				turn.Answer = Companion.Self.SelfGuard.Scrub(turn.Answer);
+			}
 			turn.AnsweredAt = DateTimeOffset.Now;
 			MarkRead();
 			RefreshChatRows();
@@ -3094,13 +3112,16 @@ public partial class MainWindow : AquilaWindow
 				{
 					UiSounds.Play(UiSound.Reply);
 				}
-				_ = SpeakThenPlaySoundsAsync(session, turn);
+				if (!leaked)
+				{
+					_ = SpeakThenPlaySoundsAsync(session, turn);
+				}
 			}
-			if (session.IsCompanion && turn.Status == "complete")
+			if (session.IsCompanion && turn.Status == "complete" && !leaked)
 			{
 				RecordMood(session, turn, toldAbout);
 			}
-			if (session.IsCompanion && turn.Status == "complete" && agent.CompanionRuntime != null && agent.CompanionTurn != null)
+			if (session.IsCompanion && turn.Status == "complete" && !leaked && agent.CompanionRuntime != null && agent.CompanionTurn != null)
 			{
 				await CompleteCompanionTurnAsync(session, turn, agent.CompanionRuntime, agent.CompanionTurn);
 			}
@@ -3156,6 +3177,11 @@ public partial class MainWindow : AquilaWindow
 			RefreshUsage();
 			ChatsList.Items.Refresh();
 			Composer.Focus();
+		}
+		if (leaked && current == session && session.Turns.LastOrDefault() == turn)
+		{
+			await TryAgainAsync(session, turn, AquilaLocal.Companion.ThinkingLeak.RedoNote);
+			return;
 		}
 		await SendQueuedSpokenAsync();
 		if (session.IsCompanion && session.PresentGuests.Count > 0)

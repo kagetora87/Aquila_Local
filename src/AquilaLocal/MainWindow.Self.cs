@@ -287,10 +287,36 @@ public partial class MainWindow
 		{
 			return;
 		}
+		StatusText.Text = SelfName() + " is writing your answer…";
+		(string? reply, string problem) = await AnswerForYouAsync(session, Composer.Text.Trim());
+		if (reply == null)
+		{
+			if (problem.Length > 0)
+			{
+				StatusText.Text = problem;
+			}
+			return;
+		}
+		if (current == session)
+		{
+			Composer.Text = reply;
+			Composer.Focus();
+			Composer.CaretPosition = Composer.Document.ContentEnd;
+			StatusText.Text = "Your answer is in the box: edit it, then press Send.";
+		}
+	}
+
+	/// <summary>What your Self Construct would say next in this chat (null with a reason when it couldn't). Used by the button and by the phone.</summary>
+	private async Task<(string? Reply, string Problem)> AnswerForYouAsync(ChatSession session, string typed)
+	{
+		if (answeringForYou)
+		{
+			return (null, SelfName() + " is already writing an answer.");
+		}
 		if (!engine.Ready)
 		{
 			Notice("Load the chat model first (it starts when a chat opens), then try again.");
-			return;
+			return (null, "The chat model isn't loaded on the laptop yet.");
 		}
 		answeringForYou = true;
 		ShowAnswerForMe();
@@ -309,33 +335,21 @@ public partial class MainWindow
 			}
 		}
 		string transcript = SelfPrompt.Transcript(LinesOf(session, null), SelfPrompt.AnswerTranscriptChars);
-		string typed = Composer.Text.Trim();
-		StatusText.Text = SelfName() + " is writing your answer…";
 		try
 		{
 			using CancellationTokenSource cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
-			string raw = await AskInnerLifeAsync(SelfPrompt.AnswerSystem(userName, herName, SelfSheet(), aboutMe, withHer), SelfPrompt.AnswerUser(userName, herName, transcript, typed), cts.Token, 700, 0.8);
+			string raw = await AskInnerLifeAsync(StoryOf.None, SelfPrompt.AnswerSystem(userName, herName, SelfSheet(), aboutMe, withHer), SelfPrompt.AnswerUser(userName, herName, transcript, typed), cts.Token, 700, 0.8);
 			string? reply = SelfPrompt.ParseReply(raw);
-			if (reply == null)
-			{
-				StatusText.Text = "Your Self Construct didn't come up with an answer. Try again.";
-				return;
-			}
-			if (current == session)
-			{
-				Composer.Text = reply;
-				Composer.Focus();
-				Composer.CaretPosition = Composer.Document.ContentEnd;
-				StatusText.Text = "Your answer is in the box: edit it, then press Send.";
-			}
+			return reply == null ? (null, "Your Self Construct didn't come up with an answer. Try again.") : (reply, "");
 		}
 		catch (OperationCanceledException)
 		{
-			StatusText.Text = "Answer for me took too long and stopped.";
+			return (null, "Answer for me took too long and stopped.");
 		}
 		catch (Exception ex) when (ex is IOException || ex is HttpRequestException || ex is InvalidOperationException || ex is JsonException)
 		{
 			Notice("Answer for me didn't work: " + ex.Message);
+			return (null, "Answer for me didn't work: " + ex.Message);
 		}
 		finally
 		{
@@ -450,7 +464,7 @@ public partial class MainWindow
 			for (int i = 0; i < parts.Count; i++)
 			{
 				ct.ThrowIfCancellationRequested();
-				string raw = await AskInnerLifeAsync(SelfPrompt.DigestSystem(userName), SelfPrompt.DigestUser(chat.PersonaName, DayWords(day), i + 1, parts.Count, parts[i]), ct, 2200, 0.6);
+				string raw = await AskInnerLifeAsync(StoryOf.None, SelfPrompt.DigestSystem(userName), SelfPrompt.DigestUser(chat.PersonaName, DayWords(day), i + 1, parts.Count, parts[i]), ct, 2200, 0.6);
 				string? text = SelfPrompt.ParseDigest(raw);
 				if (text != null)
 				{
@@ -471,7 +485,7 @@ public partial class MainWindow
 		List<(string Id, string Name)> names = CompanionNames();
 		List<(string About, string Text)> understood = known.Select((KeyValuePair<string, Companion.MemoryEntry> k) => (k.Key == SelfConstruct.Me ? SelfConstruct.Me : names.FirstOrDefault(((string Id, string Name) n) => n.Id == k.Key).Name ?? k.Key, k.Value.Text)).ToList();
 		ct.ThrowIfCancellationRequested();
-		string journalRaw = await AskInnerLifeAsync(SelfPrompt.JournalSystem(userName, SelfSheet()), SelfPrompt.JournalUser(userName, DayWords(day), digests, understood), ct, 4500, 0.75);
+		string journalRaw = await AskInnerLifeAsync(StoryOf.None, SelfPrompt.JournalSystem(userName, SelfSheet()), SelfPrompt.JournalUser(userName, DayWords(day), digests, understood), ct, 4500, 0.75);
 		SelfDay written = SelfPrompt.ParseJournal(journalRaw) ?? throw new InvalidOperationException("the journal entry came back unreadable.");
 		DateTimeOffset now = DateTimeOffset.Now;
 		SelfJournal.Reload();

@@ -159,6 +159,11 @@ public partial class MainWindow
 		{
 			LivingPolicy policy = settings.Living.Policy();
 			DateTimeOffset now = DateTimeOffset.Now;
+			// A chat that's gone quiet: what it ended on is noted first, so everything after starts from there.
+			if (await MaybeNoteEndingAsync(now))
+			{
+				return;
+			}
 			List<PersonaEntry> personas = LivingPersonas();
 			if (personas.Count == 0)
 			{
@@ -519,7 +524,7 @@ public partial class MainWindow
 			{
 				SetLivingStatus(name + " is drifting off…");
 				string kind = Genders.Words(DreamSeeds.KindLine(Random.Shared, history.Where((JournalEntry e) => e.Kind == ThoughtKinds.Dream).Select((JournalEntry e) => e.Text)), config.Gender);
-				seed = DreamSeeds.Parse(await AskInnerLifeAsync(DreamSeeds.Prompt(name, config.Gender), InnerLifePrompt.WriterUser(input with { DreamTheme = "" }) + kind, ct));
+				seed = DreamSeeds.Parse(await AskInnerLifeAsync(new StoryOf(personaId, name), DreamSeeds.Prompt(name, config.Gender), InnerLifePrompt.WriterUser(input with { DreamTheme = "" }) + kind, ct));
 				if (seed != null)
 				{
 					input = input with { DreamTheme = DreamSeeds.Line(Random.Shared, seed) };
@@ -534,7 +539,7 @@ public partial class MainWindow
 				SetLivingStatus(name + " is lying awake, thinking…");
 			}
 			string system = asleep ? InnerLifePrompt.DreamSystem(name, config.Gender) : InnerLifePrompt.WriterSystem(name, canLookUp, config.Gender);
-			InnerThought thought = InnerLifePrompt.Parse(await AskInnerLifeAsync(system, InnerLifePrompt.WriterUser(input), ct), name);
+			InnerThought thought = InnerLifePrompt.Parse(await AskInnerLifeAsync(new StoryOf(personaId, name), system, InnerLifePrompt.WriterUser(input), ct), name);
 			JournalEntry entry = new JournalEntry { PersonaId = personaId, At = now };
 			if (thought.LookUp.Length > 0 && canLookUp)
 			{
@@ -543,7 +548,7 @@ public partial class MainWindow
 				if (found.Length > 0)
 				{
 					SetLivingStatus(name + " is reading about “" + thought.LookUp + "”…");
-					InnerThought after = InnerLifePrompt.Parse(await AskInnerLifeAsync(InnerLifePrompt.WriterSystem(name, canLookUp: false, config.Gender), InnerLifePrompt.AfterLookUpUser(input, thought, found), ct), name);
+					InnerThought after = InnerLifePrompt.Parse(await AskInnerLifeAsync(new StoryOf(personaId, name), InnerLifePrompt.WriterSystem(name, canLookUp: false, config.Gender), InnerLifePrompt.AfterLookUpUser(input, thought, found), ct), name);
 					thought = after with { LookUp = thought.LookUp, MoodWord = after.MoodWord.Length > 0 ? after.MoodWord : thought.MoodWord, MoodStrength = after.MoodWord.Length > 0 ? after.MoodStrength : thought.MoodStrength, MoodWhy = after.MoodWord.Length > 0 ? after.MoodWhy : thought.MoodWhy };
 				}
 				else
@@ -712,9 +717,19 @@ public partial class MainWindow
 		return await DrawAsync(model, AquilaLocal.Companion.Pictures.PicturePrompt.WithReferences(prompt, references.Count), forVideo ? AquilaLocal.Companion.Pictures.VideoRequest.StillSize : request.Size(), references, name + " dream", ct);
 	}
 
-	/// <summary>One JSON answer from the chat model's second slot (the conversation's cache on slot 0 is untouched).</summary>
-	private async Task<string> AskInnerLifeAsync(string system, string user, CancellationToken ct, int maxTokens = 700, double temperature = 0.95, IReadOnlyList<string>? images = null)
+	/// <summary>
+	/// One JSON answer from the chat model's second slot (the conversation's cache on slot 0 is untouched). The one
+	/// door for everything that adds to a companion's story: with <paramref name="story"/> set, "what just happened"
+	/// is attached after the task, so the answer starts from the latest moments wherever they happened.
+	/// </summary>
+	private async Task<string> AskInnerLifeAsync(StoryOf story, string system, string user, CancellationToken ct, int maxTokens = 700, double temperature = 0.95, IReadOnlyList<string>? images = null)
 	{
+		if (!string.IsNullOrEmpty(story.PersonaId))
+		{
+			user = StoryNow.Attach(user, StoryBlock(story.PersonaId, story.Name));
+			// Everything they write keeps moving and in fresh words, not only their chat replies.
+			system = system.TrimEnd() + "\n\n" + Momentum.ForWriting(RecentWriting(story.PersonaId), new[] { story.Name, UserNameForCompanions() });
+		}
 		// Pictures (data URLs) go with the text for a model that can see.
 		JsonNode content = user;
 		if (images is { Count: > 0 })
@@ -745,6 +760,30 @@ public partial class MainWindow
 		using HttpResponseMessage response = await engine.PostAsync("v1/chat/completions", payload, stream: false, ct);
 		JsonNode? node = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
 		return node?["choices"]?.AsArray().FirstOrDefault()?["message"]?["content"]?.GetValue<string>() ?? throw new IOException("The chat model returned no thought.");
+	}
+
+	/// <summary>
+	/// The latest things she's written anywhere, oldest first: her chat replies and her journal (thoughts, dreams,
+	/// outings, readings, messages), so words she's worn out in one place are caught in all of them.
+	/// </summary>
+	private List<string> RecentWriting(string personaId)
+	{
+		List<(DateTimeOffset At, string Text)> all = new List<(DateTimeOffset, string)>();
+		try
+		{
+			all.AddRange(chats.Where((ChatSession c) => string.Equals(c.PersonaId, personaId, StringComparison.OrdinalIgnoreCase))
+				.SelectMany((ChatSession c) => c.Turns.Where((Turn t) => t.Status == "complete" && !t.ByGuest && t.Answer.Length > 0))
+				.OrderByDescending((Turn t) => t.AnsweredAt ?? t.Created).Take(Momentum.Window)
+				.Select((Turn t) => (t.AnsweredAt ?? t.Created, t.Answer)));
+			if (!IsSelf(personaId))
+			{
+				all.AddRange(Journal.Read(personaId).TakeLast(Momentum.Window).Select((JournalEntry e) => (e.At, (e.Text + " " + e.Message).Trim())));
+			}
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PersonaConfigException || ex is System.Text.Json.JsonException)
+		{
+		}
+		return all.Where(x => x.Text.Length > 0).OrderBy(x => x.At).TakeLast(Momentum.Window).Select(x => x.Text).ToList();
 	}
 
 	/// <summary>
@@ -815,7 +854,10 @@ public partial class MainWindow
 			messages.Add(new JsonObject { ["role"] = "assistant", ["content"] = t.Answer });
 		}
 		string moodLine = MoodMarkup.TurnLine(companion.Moods.Current(personaId), now, companion.Moods.Streak(personaId));
-		messages.Add(new JsonObject { ["role"] = "user", ["content"] = context.InnerState + "\n" + moodLine + "\n\n" + (cue ?? InnerLifePrompt.ReachOutCue(thought, now, sinceTheyWrote)) });
+		// If her latest scene was somewhere else (a guest in another companion's chat), she carries on from there.
+		string later = LaterSceneNote(personaId, name, chat);
+		string commitments = CommitmentsLine(personaId);
+		messages.Add(new JsonObject { ["role"] = "user", ["content"] = context.InnerState + "\n" + moodLine + (later.Length > 0 ? "\n" + later : "") + (commitments.Length > 0 ? "\n" + commitments : "") + "\n\n" + (cue ?? InnerLifePrompt.ReachOutCue(thought, now, sinceTheyWrote)) });
 		JsonObject payload = new JsonObject
 		{
 			["model"] = engine.Alias,
@@ -836,7 +878,7 @@ public partial class MainWindow
 
 		if (chat == null)
 		{
-			chat = new ChatSession { PersonaId = personaId, PersonaName = name, Title = "Chat with " + name, Location = LastLocation(personaId) };
+			chat = new ChatSession { PersonaId = personaId, PersonaName = name, Title = "Chat with " + name, Location = LastLocation(personaId), Town = LastTown(personaId) };
 			chats.Insert(0, chat);
 		}
 		Turn turn = new Turn

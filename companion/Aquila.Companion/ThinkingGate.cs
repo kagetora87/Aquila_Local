@@ -13,7 +13,7 @@ namespace AquilaLocal.Companion;
 public static class ThinkingGate
 {
     /// <summary>A little thinking, for ordinary messages.</summary>
-    public const int Short = 512;
+    public const int Short = 1280;
 
     /// <summary>At most this many words, with nothing that asks for more, counts as quick.</summary>
     public const int QuickWords = 12;

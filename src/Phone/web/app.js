@@ -55,8 +55,10 @@ function toast(text, bad = false) {
   toast.timer = setTimeout(() => { t.hidden = true; }, bad ? 5000 : 3000);
 }
 
+// Repeats only while the app is on screen: in the background nothing polls the laptop (that kept the phone's
+// radio awake and drained the battery). Coming back to the app reloads the screen anyway.
 function every(ms, fn) {
-  const id = setInterval(fn, ms);
+  const id = setInterval(() => { if (!document.hidden) fn(); }, ms);
   timers.push(id);
   return id;
 }
@@ -232,7 +234,7 @@ async function chatsView(token) {
       </a>`).join('') + '</div>';
   };
   await draw();
-  every(6000, () => draw().catch(() => {}));
+  every(15000, () => draw().catch(() => {}));
 }
 
 async function pickNewChat() {
@@ -260,6 +262,7 @@ async function chatView(token, id) {
   view.innerHTML = `<div id="msgs"><button class="btn more-btn" id="earlier" hidden>Earlier messages</button><div id="turns"></div></div>
     <div id="chip" class="chip" hidden></div>
     <div id="composer">
+      <button class="icon-btn" id="extras" aria-label="More" hidden><svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.6L12 15l-1.8-4.4L5.5 9l4.7-1.4z"/><path d="M18 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg></button>
       <button class="icon-btn" id="photo" aria-label="Add a photo"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="12" cy="12" r="3.5"/><path d="M8 5l1.5-2h5L16 5"/></svg></button>
       <input type="file" id="file" accept="image/*" hidden>
       <textarea id="text" rows="1" placeholder="Message"></textarea>
@@ -275,6 +278,9 @@ async function chatView(token, id) {
   let generating = false;
   let photo = null;
   let sending = false;
+  let lastId = null;
+  let wait = 0;
+  const data = new Map();
 
   const nearBottom = () => msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 120;
 
@@ -301,6 +307,12 @@ async function chatView(token, id) {
           ${pics ? '<div class="pics">' + pics + '</div>' : ''}
           ${t.generating ? '' : `<div class="stamp">${clock(t.repliedAt || t.at)}${t.status === 'stopped' ? ' · stopped' : ''}</div>`}
           ${t.userReaction ? `<span class="react">${esc(t.userReaction)}</span>` : ''}</div></div>`);
+      if (t._last && !t.generating && !t.byGuest) {
+        const row = h(`<div class="again-row"><button class="again" aria-label="Try this reply again">↻ Try again</button></div>`);
+        const again = row.querySelector('button');
+        again.onclick = () => retry(again);
+        her.appendChild(row);
+      }
       if (!t.generating && chat && chat.companion) {
         let timer = null;
         const bubble = her.querySelector('.bubble');
@@ -317,7 +329,17 @@ async function chatView(token, id) {
     return frag;
   }
 
+  function markLast(list) {
+    const newest = list.length ? list[list.length - 1] : null;
+    if (!newest) return;
+    const prev = lastId;
+    lastId = newest.id;
+    if (prev && prev !== lastId && data.has(prev)) place(data.get(prev));
+  }
+
   function place(t, before = null) {
+    t = { ...t, _last: t.id === lastId };
+    data.set(t.id, t);
     const sig = JSON.stringify(t);
     const old = known.get(t.id);
     if (old && old.sig === sig) return;
@@ -363,7 +385,10 @@ async function chatView(token, id) {
     header();
     turnsEl.innerHTML = '';
     known.clear();
+    data.clear();
+    markLast(chat.turns);
     chat.turns.forEach(t => place(t));
+    extras();
     first = chat.turns.length ? chat.turns[0].id : null;
     $('#earlier').hidden = !chat.more;
     setGenerating(chat.generating);
@@ -378,7 +403,19 @@ async function chatView(token, id) {
     const wasEmpty = known.size === 0;
     chat = { ...chat, ...r, turns: undefined };
     if (wasEmpty && r.turns.length) turnsEl.innerHTML = '';
+    // A reply that was tried again is gone from the laptop: drop it here too.
+    const ids = new Set(r.turns.map(t => t.id));
+    const oldest = r.turns.length ? r.turns[0].id : null;
+    let after = false;
+    for (const el of [...turnsEl.children]) {
+      const tid = el.dataset.id;
+      if (!tid) continue;
+      if (tid === oldest) after = true;
+      else if (after && !ids.has(tid)) { el.remove(); known.delete(tid); data.delete(tid); }
+    }
+    markLast(r.turns);
     r.turns.forEach(t => place(t));
+    extras();
     setGenerating(r.generating);
     header();
     if (stick) msgs.scrollTop = msgs.scrollHeight;
@@ -400,16 +437,79 @@ async function chatView(token, id) {
     text.style.height = Math.min(140, text.scrollHeight) + 'px';
   });
 
-  $('#photo').onclick = () => $('#file').click();
+  function setPhoto(p) {
+    photo = p;
+    $('#chip').hidden = false;
+    $('#chip').innerHTML = `<img src="${esc(p.data)}" alt=""><span>${esc(p.label || p.name || 'Photo')}</span><button class="icon-btn" id="unphoto" aria-label="Remove"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`;
+    $('#unphoto').onclick = () => { photo = null; $('#chip').hidden = true; };
+  }
+
+  $('#photo').onclick = () => {
+    sheet(`<div class="section">Add a picture</div><div class="list">
+      <button class="opt row" id="fromphone"><div class="mid"><div class="name">📱 From your phone</div><div class="sub">A photo or picture saved on this phone</div></div></button>
+      <button class="opt row" id="fromalbums"><div class="mid"><div class="name">🖼️ From Aquila’s albums</div><div class="sub">A picture already in Aquila on the laptop</div></div></button></div>`, sh => {
+      $('#fromphone', sh).onclick = () => { closeSheet(); $('#file').click(); };
+      $('#fromalbums', sh).onclick = () => pickFromAlbums(setPhoto);
+    });
+  };
+
+  function extras() {
+    const can = (chat && chat.can) || {};
+    $('#extras').hidden = !(can.pictureThis || can.answerForMe);
+  }
+
+  async function retry(btn) {
+    if (generating || sending) return;
+    btn.disabled = true;
+    btn.textContent = 'Trying again…';
+    try {
+      await api(`/api/chats/${id}/retry`, { method: 'POST' });
+      await poll();
+      msgs.scrollTop = msgs.scrollHeight;
+    } catch (e) { showError(e); btn.disabled = false; btn.textContent = '↻ Try again'; }
+  }
+
+  $('#extras').onclick = () => {
+    const can = (chat && chat.can) || {};
+    const self = can.selfName || 'Your Self Construct';
+    sheet(`<div class="list">
+      ${can.answerForMe ? `<button class="opt row" id="afm"><div class="mid"><div class="name">💬 ${esc(self)}: answer for me</div><div class="sub">Writes what you’d say into the box. Nothing is sent until you press Send.</div></div></button>` : ''}
+      ${can.pictureThis ? `<button class="opt row" id="pt"><div class="mid"><div class="name">🎨 Picture this moment</div><div class="sub">${esc(chat.name)} draws what’s happening now, then sees it and reacts</div></div></button>
+      <button class="opt row" id="ptme"><div class="mid"><div class="name">🤫 Picture it just for me</div><div class="sub">Drawn for you only; ${esc(chat.name)} doesn’t know</div></div></button>` : ''}</div>`, sh => {
+      const afm = $('#afm', sh);
+      if (afm) afm.onclick = async () => {
+        afm.disabled = true;
+        afm.querySelector('.sub').textContent = esc(self) + ' is writing your answer…';
+        try {
+          const r = await api(`/api/chats/${id}/answer-for-me`, { method: 'POST', body: { typed: text.value } });
+          closeSheet();
+          text.value = r.text;
+          text.dispatchEvent(new Event('input'));
+          text.focus();
+          toast('Your answer is in the box. Edit it, then press Send.');
+        } catch (e) { closeSheet(); showError(e); }
+      };
+      const go = async tell => {
+        closeSheet();
+        try {
+          await api(`/api/chats/${id}/picture`, { method: 'POST', body: { tell } });
+          toast(tell ? 'Drawing the moment… it appears under the latest reply.' : 'Drawing it just for you…');
+          wait = 99999;
+        } catch (e) { showError(e); }
+      };
+      const pt = $('#pt', sh);
+      if (pt) pt.onclick = () => go(true);
+      const ptme = $('#ptme', sh);
+      if (ptme) ptme.onclick = () => go(false);
+    });
+  };
   $('#file').onchange = async () => {
     const f = $('#file').files[0];
     $('#file').value = '';
     if (!f) return;
     try {
-      photo = await shrink(f);
-      $('#chip').hidden = false;
-      $('#chip').innerHTML = `<img src="${photo.data}" alt=""><span>${esc(f.name || 'Photo')}</span><button class="icon-btn" id="unphoto" aria-label="Remove"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`;
-      $('#unphoto').onclick = () => { photo = null; $('#chip').hidden = true; };
+      const shot = await shrink(f);
+      setPhoto({ ...shot, label: f.name || 'Photo' });
     } catch (e) { toast('That picture couldn’t be read.', true); }
   };
 
@@ -428,18 +528,18 @@ async function chatView(token, id) {
     const shot = photo;
     photo = null;
     $('#chip').hidden = true;
-    const pending = h(`<div class="msg me"><div class="bubble">${md(words)}${shot ? `<div class="pics"><img src="${shot.data}" alt=""></div>` : ''}<div class="stamp">sending…</div></div></div>`);
+    const pending = h(`<div class="msg me"><div class="bubble">${md(words)}${shot ? `<div class="pics"><img src="${esc(shot.data)}" alt=""></div>` : ''}<div class="stamp">sending…</div></div></div>`);
     turnsEl.appendChild(pending);
     msgs.scrollTop = msgs.scrollHeight;
     try {
-      await api(`/api/chats/${id}/send`, { method: 'POST', body: { text: words, image: shot ? shot.data : '', imageName: shot ? shot.name : '' } });
+      await api(`/api/chats/${id}/send`, { method: 'POST', body: { text: words, image: shot && !shot.link ? shot.data : '', imageName: shot ? shot.name || '' : '', file: shot && shot.link ? shot.link : '' } });
       pending.remove();
       await poll();
       msgs.scrollTop = msgs.scrollHeight;
     } catch (e) {
       pending.remove();
       text.value = keep;
-      if (shot) { photo = shot; }
+      if (shot) setPhoto(shot);
       showError(e);
     } finally {
       sending = false;
@@ -452,13 +552,36 @@ async function chatView(token, id) {
   });
 
   await load();
-  let wait = 0;
   every(1200, async () => {
     if (sending) return;
     wait += 1200;
-    if (!generating && wait < 4800) return;
+    if (!generating && wait < 8000) return;
     wait = 0;
     try { await poll(); } catch (e) { /* keep trying quietly */ }
+  });
+}
+
+/** A picture from Aquila's albums, for a message: albums first, then that album's pictures. */
+async function pickFromAlbums(done) {
+  sheet('<div class="section">Aquila’s albums</div><div class="muted" style="padding:4px 16px">Loading…</div>');
+  let list;
+  try { list = await api('/api/albums'); } catch (e) { closeSheet(); showError(e); return; }
+  if (!list.length) { sheet('<div class="section">Aquila’s albums</div><div class="empty">No albums yet. Make one on the laptop (My Media › Albums).</div>'); return; }
+  sheet('<div class="section">Pick an album</div><div class="grid">' + list.map(a => `
+    <button class="tile" data-a="${esc(a.id)}" style="padding:0;text-align:left">${a.cover ? `<img src="${esc(a.cover)}" alt="" loading="lazy">` : '<img src="/crest.png" alt="">'}
+      <div class="cap"><b>${esc(a.name)}</b><span class="muted">${esc(a.owner)} · ${a.count}</span></div></button>`).join('') + '</div>', sh => {
+    sh.querySelectorAll('[data-a]').forEach(b => b.onclick = async () => {
+      let a;
+      try { a = await api('/api/albums/' + b.dataset.a); } catch (e) { closeSheet(); showError(e); return; }
+      sheet(`<div class="section">${esc(a.name)} · tap a picture</div><div class="grid three">` + a.photos.map((p, i) => `
+        <button class="tile" data-i="${i}" style="padding:0"><img src="${esc(p.thumb || '/crest.png')}" alt="" loading="lazy"></button>`).join('') + '</div>', sh2 => {
+        sh2.querySelectorAll('[data-i]').forEach(t => t.onclick = () => {
+          const p = a.photos[+t.dataset.i];
+          closeSheet();
+          done({ link: p.full, data: p.thumb, name: (p.caption || a.name || 'picture').slice(0, 40), label: p.caption || ('From ' + a.name) });
+        });
+      });
+    });
   });
 }
 
@@ -504,12 +627,43 @@ async function peopleView(token) {
   every(15000, () => draw().catch(() => {}));
 }
 
+// A weather-app style card with a little drawn picture of the weather.
+const SKY = { clear: ['#3D8FE0', '#7EC2F5'], partly: ['#4A8FD6', '#9CC5EA'], fog: ['#7D8B99', '#AEB9C4'], drizzle: ['#4D6178', '#7C91A8'], rain: ['#4D6178', '#7C91A8'], snow: ['#7F9DBE', '#C3D5E8'], storm: ['#33394A', '#5B6478'], cloudy: ['#6C7D92', '#9EADBF'] };
+function weatherSvg(kind, day) {
+  const cloud = (dx, dy, s, dark) => `<g transform="translate(${dx} ${dy}) translate(32 32) scale(${s}) translate(-32 -32)" fill="url(#${dark ? 'cd' : 'cw'})"><circle cx="20" cy="34" r="10"/><circle cx="31" cy="27" r="13"/><circle cx="44" cy="33" r="10"/><rect x="16" y="32" width="32" height="12" rx="6"/></g>`;
+  const sun = (cx, cy, r) => [0, 1, 2, 3, 4, 5, 6, 7].map(i => { const a = i * Math.PI / 4; return `<line x1="${cx + Math.cos(a) * (r + 3.5)}" y1="${cy + Math.sin(a) * (r + 3.5)}" x2="${cx + Math.cos(a) * (r + 8.5)}" y2="${cy + Math.sin(a) * (r + 8.5)}" stroke="#FFC43D" stroke-width="3" stroke-linecap="round"/>`; }).join('') + `<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#sn)"/>`;
+  const moon = (cx, cy, r) => `<mask id="mm"><rect width="64" height="64" fill="#fff"/><circle cx="${cx + r * 0.55}" cy="${cy - r * 0.35}" r="${r * 0.85}" fill="#000"/></mask><circle cx="${cx}" cy="${cy}" r="${r}" fill="#F7E7A6" mask="url(#mm)"/>`;
+  let body = '';
+  if (kind === 'clear') body = day ? sun(32, 32, 13) : moon(32, 30, 15);
+  else if (kind === 'partly') body = (day ? sun(23, 22, 10) : moon(23, 21, 11)) + cloud(8, 8, 1, false);
+  else if (kind === 'fog') body = cloud(0, -4, 1, false) + [0, 1, 2].map(i => `<line x1="${14 + i * 3}" y1="${46 + i * 6}" x2="${50 - i * 3}" y2="${46 + i * 6}" stroke="#E3EAF0" stroke-width="3" stroke-linecap="round"/>`).join('');
+  else if (kind === 'drizzle') body = cloud(0, -6, 1, false) + [[22, 46], [32, 50], [42, 46], [27, 56], [37, 58]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.2" fill="#6EC6FF"/>`).join('');
+  else if (kind === 'rain') body = cloud(0, -6, 1, false) + [22, 32, 42].map(x => `<path transform="translate(${x} 46) rotate(18)" d="M0 0C1 3 4 6 4 9A4 4 0 1 1-4 9C-4 6-1 3 0 0Z" fill="url(#rd)"/>`).join('');
+  else if (kind === 'snow') body = cloud(0, -6, 1, false) + [[22, 47], [32, 52], [42, 47], [27, 58], [37, 59]].map(([x, y]) => [0, 1, 2].map(i => { const a = i * Math.PI / 3; return `<line x1="${x - Math.cos(a) * 3.5}" y1="${y - Math.sin(a) * 3.5}" x2="${x + Math.cos(a) * 3.5}" y2="${y + Math.sin(a) * 3.5}" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>`; }).join('')).join('');
+  else if (kind === 'storm') body = cloud(0, -6, 1, true) + `<polygon points="33,38 25,51 31,51 27,62 40,46 33,46 37,38" fill="url(#bt)" stroke="#E89A00" stroke-width=".8" stroke-linejoin="round"/>`;
+  else body = cloud(10, -8, 0.8, true) + cloud(-2, 4, 1, false);
+  return `<svg viewBox="0 0 64 64" width="72" height="72" aria-hidden="true"><defs>
+    <linearGradient id="cw" gradientUnits="userSpaceOnUse" x1="0" y1="14" x2="0" y2="44"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#DCE5EE"/></linearGradient>
+    <linearGradient id="cd" gradientUnits="userSpaceOnUse" x1="0" y1="14" x2="0" y2="44"><stop offset="0" stop-color="#B7C1CC"/><stop offset="1" stop-color="#7D8894"/></linearGradient>
+    <radialGradient id="sn" cx=".35" cy=".35" r=".75"><stop offset="0" stop-color="#FFF2A8"/><stop offset="1" stop-color="#FFB300"/></radialGradient>
+    <linearGradient id="rd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8FD8FF"/><stop offset="1" stop-color="#2F9BE8"/></linearGradient>
+    <linearGradient id="bt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE680"/><stop offset="1" stop-color="#FFB300"/></linearGradient>
+  </defs>${body}</svg>`;
+}
+function weatherCard(w) {
+  const sky = w.day ? (SKY[w.kind] || SKY.cloudy) : (w.kind === 'clear' || w.kind === 'partly' ? ['#1B2A4E', '#3A4C7E'] : w.kind === 'storm' ? ['#1E2229', '#3B4250'] : ['#252C3D', '#46506A']);
+  return `<div class="wx" style="background:linear-gradient(135deg, ${sky[0]}, ${sky[1]})">
+    <div class="wx-top"><div class="wx-left"><div class="wx-town">${esc(w.town)}${w.localTime ? ' · ' + esc(w.localTime) : ''}</div><div class="wx-temp">${esc(w.temp)}</div><div class="wx-words">${esc(w.words)}</div></div>
+    <div class="wx-right">${weatherSvg(w.kind, w.day)}<div class="wx-hl">H ${esc(w.high)} &nbsp; L ${esc(w.low)}</div></div></div>
+    <div class="wx-foot"><span>Feels ${esc(w.feels)} · Wind ${esc(w.wind)} · ${w.humidity}% humid</span><span>${esc(w.updated)}</span></div></div>`;
+}
+
 async function personView(token, id, tab) {
   setTab('people');
   const p = await api('/api/companions/' + id);
   if (token !== routeToken) return;
   setTop(p.name, p.mood ? 'Feeling ' + p.mood.word : '', null, true);
-  const tabs = p.self ? [['dreams', 'Journal'], ['chats', 'Chats']] : [['days', 'Days'], ['life', 'Life'], ['made', 'Made'], ['dreams', 'Dreams'], ['thoughts', 'Thoughts'], ['chats', 'Chats']];
+  const tabs = p.self ? [['dreams', 'Journal'], ['chats', 'Chats']] : [['timeline', 'Timeline'], ['others', 'With others'], ['days', 'Days'], ['life', 'Life'], ['made', 'Made'], ['dreams', 'Dreams'], ['thoughts', 'Thoughts'], ['chats', 'Chats']];
   tab = tab || tabs[0][0];
   const lastChat = p.chats.length ? p.chats[0].id : '';
   view.innerHTML = `
@@ -519,6 +673,8 @@ async function personView(token, id, tab) {
       ${p.mood ? `<div class="mood">${esc(p.mood.word)}${p.mood.why ? ' · ' + esc(p.mood.why) : ''}</div>` : ''}
       ${p.now ? `<div class="muted" style="margin-top:4px">${esc(p.now)}</div>` : ''}
       ${p.today ? `<div class="small" style="margin-top:8px">${esc(p.today)}</div>` : ''}
+      ${p.place ? `<div class="place">${p.place.picture ? `<img src="${esc(p.place.picture)}" alt="">` : ''}<div class="small muted">📍 ${esc(p.place.name)}</div></div>` : ''}
+      ${p.weather ? weatherCard(p.weather) : ''}
     </div>
     <div class="btn-row">
       ${lastChat ? `<a class="btn primary" style="text-align:center;text-decoration:none" href="#/chat/${lastChat}">Message</a>` : ''}
@@ -535,6 +691,43 @@ async function personPane(p, tab) {
   const pane = $('#pane');
   if (!pane) return;
   const he = p.name;
+  if (tab === 'timeline') {
+    pane.innerHTML = '<div class="empty">Loading…</div>';
+    const t = await api(`/api/companions/${p.id}/timeline`);
+    if (!$('#pane')) return;
+    if (!t.items.length) { pane.innerHTML = `<div class="empty">Nothing in the last few days yet. With Living mode on, ${esc(he)} goes out, thinks, dreams and talks with the others while you’re away.</div>`; return; }
+    let day = '';
+    pane.innerHTML = t.items.map(x => {
+      const d = (x.at || '').slice(0, 10);
+      const head = d !== day ? `<div class="section">${esc(dayName(d))}</div>` : '';
+      day = d;
+      return head + `<div class="entry">
+        <div class="head"><span>${esc(x.icon)} ${esc(x.title)}</span><span>${clock(x.at)}</span></div>
+        ${x.place ? `<div class="muted">📍 ${esc(x.place)}</div>` : ''}
+        ${x.text ? `<div class="body">${esc(x.text)}</div>` : ''}
+        ${x.picture ? media(x.picture) : ''}
+        ${x.postId ? `<a class="muted small" href="#/post/${esc(x.postId)}">Open the post ›</a>` : ''}
+      </div>`;
+    }).join('');
+    return;
+  }
+  if (tab === 'others') {
+    pane.innerHTML = '<div class="empty">Loading…</div>';
+    const o = await api(`/api/companions/${p.id}/others`);
+    if (!$('#pane')) return;
+    const people = o.people.length ? o.people.map(x => `
+      <div class="entry"><div style="display:flex;gap:10px;align-items:center">${pic(x.picture, 'av')}<div style="flex:1">
+        <b>${esc(x.name)}</b>${x.sameWorld ? '' : ' <span class="pill">another reality</span>'}
+        <div class="small">${esc(he)} → ${esc(x.name)}: ${esc(x.feels)} (${x.score > 0 ? '+' : ''}${x.score})${x.label ? ' · ' + esc(x.label) : ''}</div>
+        <div class="small muted">${esc(x.name)} → ${esc(he)}: ${esc(x.theyFeel)} (${x.theirScore > 0 ? '+' : ''}${x.theirScore})</div>
+      </div></div></div>`).join('') : `<div class="empty">${esc(he)} doesn’t know any of the others yet.</div>`;
+    const talks = o.days.length ? o.days.map(d => `<div class="section">${esc(dayName(d.day))}</div>` + d.talks.map(t => `
+      <details class="entry"><summary><b>${esc(t.how)} with ${esc(t.with)}</b> <span class="muted">· ${clock(t.at)}${t.place ? ' · 📍 ' + esc(t.place) : ''}</span></summary>
+        ${t.lines.map(l => l.said ? `<div style="margin-top:8px"><b>${esc(l.who)}</b> <span class="muted small">${clock(l.at)}</span><div class="body">${esc(l.text)}</div>${l.picture ? media(l.picture) : ''}</div>` : `<div class="muted small" style="margin-top:8px;font-style:italic">${esc(l.text)}</div>${l.picture ? media(l.picture) : ''}`).join('')}
+      </details>`).join('')).join('') : '<div class="empty">No talks with the others yet.</div>';
+    pane.innerHTML = '<div class="section">How they feel about each other</div>' + people + '<div class="section">Their talks</div>' + talks;
+    return;
+  }
   if (tab === 'days') {
     if (!p.days.length) { pane.innerHTML = `<div class="empty">No outings yet. ${esc(he)} goes after their own pursuits while you’re away (Living mode).</div>`; return; }
     pane.innerHTML = p.days.map(d => `<div class="section">${esc(dayName(d.day))}</div>` + d.outings.map(o => `
@@ -869,9 +1062,12 @@ async function moreView(token) {
     <div class="section">Settings</div>
     <div class="switch-row"><div><div>Living mode</div><div class="muted">They think, dream and live their own days while you’re away</div></div><label class="switch"><input type="checkbox" id="living" ${hello.living ? 'checked' : ''}><span></span></label></div>
     <div class="switch-row"><div><div>Show their private thoughts</div><div class="muted">The blue lines in chats</div></div><label class="switch"><input type="checkbox" id="thoughts" ${hello.showThoughts ? 'checked' : ''}><span></span></label></div>
+    <div class="btn-row"><a class="btn" href="#/settings" style="text-align:center;text-decoration:none">All settings ›</a></div>
     ${native && native.lockState ? '<div class="section">Lock</div><div id="lockbox"></div>' : ''}
+    <div class="section">Chat model</div>
+    <div id="modelbox"><div class="muted" style="padding:4px 16px">Looking…</div></div>
     <div class="section">Connection</div>
-    <div class="card small">Connected to <b>${esc(hello.name)}</b>${hello.modelReady ? '' : '<br><span style="color:var(--warn)">The chat model isn’t loaded on the laptop yet.</span>'}</div>
+    <div class="card small">Connected to <b>${esc(hello.name)}</b></div>
     ${native ? '<div class="btn-row"><button class="btn" id="repair">Pair with the laptop again</button></div>' : ''}`;
   const setStatus = async s => {
     try { hello = await api('/api/status', { method: 'POST', body: { status: s } }); moreView(routeToken); } catch (e) { showError(e); }
@@ -891,6 +1087,82 @@ async function moreView(token) {
   const rp = $('#repair');
   if (rp) rp.onclick = () => native.repair();
   drawLock();
+  drawModels(token);
+}
+
+// ---------------- Settings ----------------
+
+const BUDGETS = [[512, 'Short'], [1024, 'Medium'], [2048, 'Long'], [4096, 'Very long'], [8192, 'As long as it needs']];
+const LENGTHS = [[1024, 'Short'], [2048, 'Medium'], [4096, 'Long'], [8192, 'Very long']];
+
+async function settingsView(token) {
+  setTab('more');
+  setTop('Settings', 'Changes apply on the laptop right away', null, true);
+  const st = await api('/api/settings/all');
+  if (token !== routeToken) return;
+  const sw = (key, title, sub) => `<div class="switch-row"><div><div>${title}</div>${sub ? `<div class="muted">${sub}</div>` : ''}</div><label class="switch"><input type="checkbox" data-k="${key}" ${st[key] ? 'checked' : ''}><span></span></label></div>`;
+  const pick = (key, title, sub, options) => `<div class="field"><label>${title}</label><select data-n="${key}">${options.map(([v, n]) => `<option value="${v}" ${Number(st[key]) === v ? 'selected' : ''}>${esc(n)}</option>`).join('')}${options.some(([v]) => v === Number(st[key])) ? '' : `<option value="${st[key]}" selected>${st[key]}</option>`}</select>${sub ? `<div class="muted" style="margin-top:4px">${sub}</div>` : ''}</div>`;
+  const lengths = LENGTHS.filter(([v]) => v <= st.maxTokensLimit).map(([v, n]) => [v, n + ' (' + v.toLocaleString() + ' tokens)']);
+  view.innerHTML = `
+    <div class="section">Replies</div>
+    ${sw('thinking', 'Thinking', 'They think before replying. Slower, but more thoughtful.')}
+    ${sw('smartThinking', 'Think only when it helps', 'Quick messages get no thinking, ordinary ones a little, and real questions the full allowance.')}
+    ${pick('thinkingBudget', 'How long they may think', 'The full allowance, for replies that need it.', BUDGETS.map(([v, n]) => [v, n + ' (' + v.toLocaleString() + ' tokens)']))}
+    ${pick('maxTokens', 'Longest reply', '', lengths)}
+    <div class="field"><label>Creativity: <b id="tv">${Number(st.temperature).toFixed(2)}</b></label><input type="range" min="0.2" max="1.5" step="0.05" value="${st.temperature}" data-r="temperature" style="width:100%"><div class="muted">Lower is steadier, higher is more surprising.</div></div>
+    ${sw('replyEmoji', 'Emoji in replies', '')}
+    ${sw('readReceipts', 'Read receipts', 'They know when you’ve read their messages.')}
+    ${sw('showThoughts', 'Show their private thoughts on the phone', 'The blue lines in chats.')}
+    <div class="section">Living mode</div>
+    ${sw('living', 'Living mode', 'They think, dream and live their own days while you’re away.')}
+    ${sw('livingOwnDays', 'Their own days', 'Outings and pursuits of their own.')}
+    ${sw('livingMeetups', 'Time with each other', 'Companions who know each other call, text and meet up.')}
+    ${sw('livingMessageFirst', 'They can message you first', '')}
+    ${pick('livingMaxMessages', 'Messages from them per day, at most', '', [[0, 'None'], [1, '1'], [2, '2'], [3, '3'], [5, '5'], [8, '8']])}
+    ${sw('livingQuietHours', 'Quiet hours', 'No messages from them overnight.')}
+    ${sw('livingDreams', 'Draw their dreams', '')}
+    <div class="section">Pictures</div>
+    ${sw('pictures', 'Pictures', 'They can draw pictures, and you can picture a moment.')}
+    <div class="muted" style="padding:8px 16px 24px">Everything else (voice, avatar, models’ fine-tuning) is in Aquila’s settings on the laptop.</div>`;
+  const save = async body => {
+    try { const r = await api('/api/settings/all', { method: 'POST', body }); Object.assign(st, r); toast('Saved.'); }
+    catch (e) { showError(e); settingsView(routeToken); }
+  };
+  view.querySelectorAll('input[data-k]').forEach(i => i.onchange = () => save({ [i.dataset.k]: i.checked }));
+  view.querySelectorAll('select[data-n]').forEach(i => i.onchange = () => save({ [i.dataset.n]: Number(i.value) }));
+  const r = view.querySelector('input[data-r]');
+  r.oninput = () => { $('#tv').textContent = Number(r.value).toFixed(2); };
+  r.onchange = () => save({ temperature: Number(r.value) });
+}
+
+async function drawModels(token, watch = false) {
+  let m;
+  try { m = await api('/api/models'); } catch (e) { return; }
+  const box = $('#modelbox');
+  if (!box || token !== routeToken) return;
+  const state = m.loaded ? '<span style="color:var(--on)">● Loaded and ready</span>'
+    : m.busy ? '<span style="color:var(--warn)">● ' + esc(m.status || 'Busy…') + '</span>'
+    : '<span style="color:var(--text3)">● Not loaded</span>';
+  box.innerHTML = `<div class="card"><div><b>${esc(m.current || 'No model chosen')}</b></div><div class="muted">${state}</div></div>
+    <div class="field"><label>Model</label><select id="msel" ${m.busy ? 'disabled' : ''}>${m.models.map(x => `<option value="${esc(x.path)}" ${x.current ? 'selected' : ''}>${esc(x.name)}${x.gb ? ' (' + x.gb + ' GB)' : ''}</option>`).join('')}</select></div>
+    <div class="btn-row">${m.loaded ? '<button class="btn" id="munload">Unload</button>' : `<button class="btn primary" id="mload" ${m.busy || !m.current ? 'disabled' : ''}>Load</button>`}</div>
+    <div class="muted" style="padding:0 16px 8px">Loading takes about a minute. Only one model fits at a time, so choosing another unloads the current one.</div>`;
+  const sel = $('#msel');
+  if (sel) sel.onchange = async () => {
+    sel.disabled = true;
+    try { await api('/api/models/select', { method: 'POST', body: { path: sel.value } }); toast('Model chosen. Press Load to start it.'); } catch (e) { showError(e); }
+    drawModels(token);
+  };
+  const ld = $('#mload');
+  if (ld) ld.onclick = async () => {
+    ld.disabled = true;
+    try { await api('/api/models/load', { method: 'POST' }); } catch (e) { showError(e); }
+    drawModels(token, true);
+  };
+  const ul = $('#munload');
+  if (ul) ul.onclick = async () => { try { await api('/api/models/unload', { method: 'POST' }); } catch (e) { showError(e); } drawModels(token); };
+  // While it loads, look again every few seconds.
+  if ((watch || m.busy) && !m.loaded) setTimeout(() => { if (token === routeToken) drawModels(token); }, 3000);
 }
 
 function drawLock() {
@@ -935,6 +1207,7 @@ async function route() {
       case 'album': await albumView(token, parts[1]); break;
       case 'photo': await photoView(token, parts[1], parts[2]); break;
       case 'more': await moreView(token); break;
+      case 'settings': await settingsView(token); break;
       default: await chatsView(token);
     }
   } catch (e) {
@@ -945,7 +1218,7 @@ async function route() {
 
 window.addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshBadges(); });
-setInterval(refreshBadges, 30000);
+setInterval(() => { if (!document.hidden) refreshBadges(); }, 60000);
 // The Android app calls this when it comes back to the front.
 window.aquilaResume = () => { route(); };
 route();

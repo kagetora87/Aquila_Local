@@ -127,7 +127,7 @@ public partial class MainWindow
 	/// <summary>How she and the others in these posts look, so she recognises them.</summary>
 	private string FeedLooks(CompanionRuntime runtime, string name, string personaId, IEnumerable<FeedPost> posts)
 	{
-		System.Text.StringBuilder sb = new System.Text.StringBuilder("How the people in these pictures look:\n");
+		System.Text.StringBuilder sb = new System.Text.StringBuilder("How the people in these pictures look (anyone who fits none of these is someone else, a stranger, not you):\n");
 		string mine;
 		try
 		{
@@ -228,8 +228,8 @@ public partial class MainWindow
 			Func<string, string> nameOf = (string id) => names.TryGetValue(id, out string? n) ? n : "";
 			string system = Feed.Prompt(name, userName, gender);
 			string user = Feed.User(context, posts, personaId, nameOf, userName, now, (FeedPost p) => PictureBackstory(p.Path, personaId));
-			AlbumVisit visit = Albums.Parse(await AskInnerLifeAsync(system, user, ct, 1200, 0.9, images), posts.Count)
-				?? Albums.Parse(await AskInnerLifeAsync(system, user, ct, 1200, 0.75, images), posts.Count)
+			AlbumVisit visit = Albums.Parse(await AskInnerLifeAsync(new StoryOf(personaId, name), system, user, ct, 1200, 0.9, images), posts.Count)
+				?? Albums.Parse(await AskInnerLifeAsync(new StoryOf(personaId, name), system, user, ct, 1200, 0.75, images), posts.Count)
 				?? throw new InvalidDataException("the chat model's account of " + name + " scrolling the feed wasn't usable.");
 			ct.ThrowIfCancellationRequested();
 
@@ -410,8 +410,8 @@ public partial class MainWindow
 			string user = context + "\n\nThe picture: " + (story.Length > 0 ? story : "from your chat with " + userName + ".") + "\n\nReturn the JSON now.";
 			string system = Feed.ChatPostPrompt(name, userName, runtime.Config.Gender);
 			List<string> images = new List<string> { "data:image/jpeg;base64," + Convert.ToBase64String(jpeg) };
-			Feed.ChatPost decided = Feed.ParseChatPost(await AskInnerLifeAsync(system, user, ct, 500, 0.85, images))
-				?? Feed.ParseChatPost(await AskInnerLifeAsync(system, user, ct, 500, 0.7, images))
+			Feed.ChatPost decided = Feed.ParseChatPost(await AskInnerLifeAsync(new StoryOf(personaId, name), system, user, ct, 500, 0.85, images))
+				?? Feed.ParseChatPost(await AskInnerLifeAsync(new StoryOf(personaId, name), system, user, ct, 500, 0.7, images))
 				?? throw new InvalidDataException("the chat model's answer about posting the picture wasn't usable.");
 			ct.ThrowIfCancellationRequested();
 			MarkConsidered(path);

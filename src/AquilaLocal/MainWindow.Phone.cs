@@ -121,7 +121,10 @@ public partial class MainWindow
 
 	// ---------------- The server ----------------
 
-	private Task<T> OnUi<T>(Func<T> work) => base.Dispatcher.InvokeAsync(work).Task;
+	/// <summary>How long a phone request waits for the window before telling the phone it's busy (so a stuck window never leaves the phone spinning).</summary>
+	private static readonly TimeSpan PhoneWaitsFor = TimeSpan.FromSeconds(30);
+
+	private Task<T> OnUi<T>(Func<T> work) => base.Dispatcher.InvokeAsync(work).Task.WaitAsync(PhoneWaitsFor);
 
 	private Task<T> OnUiAsync<T>(Func<Task<T>> work) => base.Dispatcher.InvokeAsync(work).Task.Unwrap();
 
@@ -187,13 +190,25 @@ public partial class MainWindow
 				await Http.HttpResponseJsonExtensions.WriteAsJsonAsync(ctx.Response, new { error = "This phone isn't paired with Aquila (any more). Scan the code in Aquila › Settings › Your phone." });
 				return;
 			}
+			if (path != "/api/notify")
+			{
+				FreezeWatch.Note("Phone: " + ctx.Request.Method + " " + (path.StartsWith("/f/", StringComparison.Ordinal) ? "a picture" : path));
+			}
 			bool firstInAWhile = link.LastSeen == null || DateTimeOffset.Now - link.LastSeen > TimeSpan.FromMinutes(1);
 			link.MarkSeen(ctx.Connection.RemoteIpAddress);
 			if (firstInAWhile)
 			{
 				_ = base.Dispatcher.InvokeAsync(() => PhoneChanged?.Invoke());
 			}
-			await next();
+			try
+			{
+				await next();
+			}
+			catch (TimeoutException) when (!ctx.Response.HasStarted)
+			{
+				ctx.Response.StatusCode = 503;
+				await Http.HttpResponseJsonExtensions.WriteAsJsonAsync(ctx.Response, new { error = "Aquila on the laptop is busy and didn't answer in time. Try again in a moment; if it keeps happening, the laptop's Aquila window may be frozen." });
+			}
 		});
 
 		// The app itself (built into Aquila, so it's always the version that matches this laptop).
@@ -206,7 +221,7 @@ public partial class MainWindow
 
 		app.MapGet("/api/hello", () => OnUi(() => Ok(PhoneHello())));
 		app.MapGet("/api/companions", () => OnUi(() => Ok(PhoneCompanions())));
-		app.MapGet("/api/companions/{id}", (string id) => OnUi(() => PhoneCompanion(id)));
+		app.MapGet("/api/companions/{id}", (string id) => PhoneCompanionAsync(id));
 		app.MapGet("/api/companions/{id}/journal", (string id, string? kind) => OnUi(() => PhoneJournal(id, kind ?? "")));
 		app.MapGet("/api/chats", () => OnUi(() => Ok(PhoneChats())));
 		app.MapGet("/api/chats/{id}", (string id, int? last, string? before, int? read) => OnUi(() => PhoneChat(id, last ?? 40, before ?? "", read == 1)));
@@ -214,7 +229,7 @@ public partial class MainWindow
 		app.MapPost("/api/chats/{id}/send", async (string id, Http.HttpContext ctx) =>
 		{
 			JsonElement body = await Body(ctx);
-			return await PhoneSendAsync(id, Str(body, "text"), Str(body, "image"), Str(body, "imageName"));
+			return await PhoneSendAsync(id, Str(body, "text"), Str(body, "image"), Str(body, "imageName"), Str(body, "file"));
 		});
 		app.MapPost("/api/chats/new", async (Http.HttpContext ctx) =>
 		{
@@ -265,6 +280,8 @@ public partial class MainWindow
 		});
 		app.MapGet("/api/notify", (long? since) => OnUi(() => Ok(PhoneNotify(since ?? 0))));
 		MapPhoneFeed(app);
+		MapPhoneModels(app);
+		MapPhoneMore(app);
 	}
 
 	// ---------------- Files ----------------
@@ -619,6 +636,7 @@ public partial class MainWindow
 			reply = Parts(t.Answer, reply: true),
 			status = t.Status,
 			generating,
+			byGuest = t.ByGuest,
 			repliedAt = t.RepliedAt ?? t.AnsweredAt,
 			pictures = t.Pictures.Select((string p) => PhoneMedia(p)).Where((object? m) => m != null).ToList(),
 			reaction = t.Reaction,
@@ -673,6 +691,7 @@ public partial class MainWindow
 			guests = s.PresentGuests.Select((ChatGuest g) => g.Name).ToList(),
 			busy,
 			generating = busy && liveSession == s,
+			can = PhoneChatCan(s),
 			more = start > 0,
 			turns
 		});
@@ -729,10 +748,16 @@ public partial class MainWindow
 	/// Your message from the phone goes through the laptop's own message box: the chat opens on the laptop, your words go
 	/// in, and it's sent exactly as if you'd typed it there. Whatever you'd left half-typed on the laptop is put back after.
 	/// </summary>
-	private async Task<Http.IResult> PhoneSendAsync(string id, string text, string image, string imageName)
+	private async Task<Http.IResult> PhoneSendAsync(string id, string text, string image, string imageName, string file = "")
 	{
 		text = (text ?? "").Trim();
-		if (text.Length == 0 && image.Length == 0)
+		// A picture already on the laptop (from an album or My Media), named by the signed link the phone was given.
+		string onLaptop = file.Length > 0 ? PathOfLink(file) ?? "" : "";
+		if (file.Length > 0 && onLaptop.Length == 0)
+		{
+			return Problem("That picture isn't on the laptop any more.", 404);
+		}
+		if (text.Length == 0 && image.Length == 0 && onLaptop.Length == 0)
 		{
 			return Problem("There's nothing to send.");
 		}
@@ -740,8 +765,8 @@ public partial class MainWindow
 		{
 			return Problem("That message is too long.");
 		}
-		string picturePath = "";
-		if (image.Length > 0)
+		string picturePath = onLaptop;
+		if (picturePath.Length == 0 && image.Length > 0)
 		{
 			try
 			{
@@ -946,111 +971,152 @@ public partial class MainWindow
 
 	// ---------------- A companion's life ----------------
 
-	private Http.IResult PhoneCompanion(string id)
+	private sealed record PhoneLifeParts(string Today, object? Life, List<object> Days, List<object> Works);
+
+	/// <summary>A companion's page for the phone. Her diary and works are read from disk away from the window, so opening her never stalls Aquila.</summary>
+	private async Task<Http.IResult> PhoneCompanionAsync(string id)
 	{
-		PersonaEntry? entry;
-		try
+		(PersonaEntry? entry, string error, LifeStore? lifeStore, WorkStore? workStore, DailyStateStore? todayStore) = await OnUi(StoresFor);
+		if (error.Length > 0)
 		{
-			entry = companion.Registry.Load().Personas.FirstOrDefault((PersonaEntry p) => p.Id == id);
-		}
-		catch (PersonaConfigException ex)
-		{
-			return Problem(ex.Message);
+			return Problem(error);
 		}
 		if (entry == null)
 		{
 			return Problem("That companion isn't on the laptop.", 404);
 		}
+		PhoneLifeParts parts = lifeStore == null ? new PhoneLifeParts("", null, new List<object>(), new List<object>()) : await Task.Run(() => PhoneLifeOf(id, lifeStore, workStore!, todayStore!));
+		return await OnUi(() => PhoneCompanion(id, entry, parts));
+
+		(PersonaEntry?, string, LifeStore?, WorkStore?, DailyStateStore?) StoresFor()
+		{
+			try
+			{
+				PersonaEntry? e = companion.Registry.Load().Personas.FirstOrDefault((PersonaEntry p) => p.Id == id);
+				if (e == null || e.Self)
+				{
+					return (e, "", null, null, null);
+				}
+				return (e, "", Life, WorkShelf, Today);
+			}
+			catch (PersonaConfigException ex)
+			{
+				return (null, ex.Message, null, null, null);
+			}
+		}
+	}
+
+	private PhoneLifeParts PhoneLifeOf(string id, LifeStore Life, WorkStore WorkShelf, DailyStateStore Today)
+	{
 		DateTimeOffset now = DateTimeOffset.Now;
 		string today = "";
 		object? life = null;
 		List<object> days = new List<object>();
 		List<object> works = new List<object>();
-		if (!entry.Self)
+		try
 		{
-			try
+			today = Today.Load(id, now)?.Line(now) ?? "";
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException)
+		{
+		}
+		try
+		{
+			LifeBook book = Life.Load(id);
+			life = new
 			{
-				today = Today.Load(id, now)?.Line(now) ?? "";
-			}
-			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException)
-			{
-			}
-			try
-			{
-				LifeBook book = Life.Load(id);
-				life = new
+				pursuits = book.Pursuits.OrderBy((Pursuit p) => p.Status == OwnDays.Active ? 0 : 1).ThenByDescending((Pursuit p) => p.LastAt).Take(12).Select((Pursuit p) => new
 				{
-					pursuits = book.Pursuits.OrderBy((Pursuit p) => p.Status == OwnDays.Active ? 0 : 1).ThenByDescending((Pursuit p) => p.LastAt).Take(12).Select((Pursuit p) => new
-					{
-						title = p.Title,
-						want = p.Want,
-						progress = p.Progress,
-						status = p.Status,
-						notes = p.Notes.TakeLast(3).ToList()
-					}).ToList(),
-					interests = book.ActiveInterests.Select((Interest i) => new { name = i.Name, why = i.Why }).ToList(),
-					people = book.People.OrderByDescending((LifePerson p) => p.LastSeen).Take(20).Select((LifePerson p) => new { name = p.Name, who = p.Who, feeling = p.Feeling, times = p.Times }).ToList(),
-					places = book.Places.OrderByDescending((LifePlace p) => p.LastVisit).Take(20).Select((LifePlace p) => new { name = p.Name, what = p.What, visits = p.Visits }).ToList()
-				};
-				foreach (string day in Life.Days(id).OrderByDescending((string d) => d).Take(7))
+					title = p.Title,
+					want = p.Want,
+					progress = p.Progress,
+					status = p.Status,
+					notes = p.Notes.TakeLast(3).ToList()
+				}).ToList(),
+				interests = book.ActiveInterests.Select((Interest i) => new { name = i.Name, why = i.Why }).ToList(),
+				people = book.People.OrderByDescending((LifePerson p) => p.LastSeen).Take(20).Select((LifePerson p) => new { name = p.Name, who = p.Who, feeling = p.Feeling, times = p.Times }).ToList(),
+				places = book.Places.OrderByDescending((LifePlace p) => p.LastVisit).Take(20).Select((LifePlace p) => new { name = p.Name, what = p.What, visits = p.Visits }).ToList()
+			};
+			foreach (string day in Life.Days(id).OrderByDescending((string d) => d).Take(7))
+			{
+				List<Outing> outings = Life.Read(id, day);
+				if (outings.Count == 0)
 				{
-					List<Outing> outings = Life.Read(id, day);
-					if (outings.Count == 0)
-					{
-						continue;
-					}
-					days.Add(new
-					{
-						day,
-						outings = outings.OrderByDescending((Outing o) => o.At).Select((Outing o) => new
-						{
-							at = o.At,
-							title = o.PursuitTitle,
-							intent = o.Intent,
-							place = o.Place,
-							outcome = o.Outcome,
-							night = o.Night,
-							summary = o.Summary,
-							scene = o.Scene,
-							consequences = o.Consequences,
-							mood = o.MoodWord,
-							picture = PhoneMedia(o.Picture)
-						}).ToList()
-					});
+					continue;
 				}
-			}
-			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException || ex is PersonaConfigException)
-			{
-			}
-			try
-			{
-				foreach (Work w in WorkShelf.All(id).OrderByDescending((Work w) => w.LastAt))
+				days.Add(new
 				{
-					works.Add(new
+					day,
+					outings = outings.OrderByDescending((Outing o) => o.At).Select((Outing o) => new
 					{
-						title = w.Title,
-						kind = w.Kind,
-						pieces = w.Current.OrderByDescending((WorkPiece p) => p.At).Select((WorkPiece p) => new { heading = p.Heading, text = p.Text, at = p.At, note = p.Note }).ToList()
-					});
-				}
-			}
-			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException || ex is PersonaConfigException)
-			{
+						at = o.At,
+						title = o.PursuitTitle,
+						intent = o.Intent,
+						place = o.Place,
+						outcome = o.Outcome,
+						night = o.Night,
+						summary = o.Summary,
+						scene = o.Scene,
+						consequences = o.Consequences,
+						mood = o.MoodWord,
+						picture = PhoneMedia(o.Picture)
+					}).ToList()
+				});
 			}
 		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException || ex is PersonaConfigException)
+		{
+		}
+		try
+		{
+			foreach (Work w in WorkShelf.All(id).OrderByDescending((Work w) => w.LastAt))
+			{
+				works.Add(new
+				{
+					title = w.Title,
+					kind = w.Kind,
+					pieces = w.Current.OrderByDescending((WorkPiece p) => p.At).Select((WorkPiece p) => new { heading = p.Heading, text = p.Text, at = p.At, note = p.Note }).ToList()
+				});
+			}
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException || ex is PersonaConfigException)
+		{
+		}
+		return new PhoneLifeParts(today, life, days, works);
+	}
+
+	private static T Step<T>(string what, Func<T> work)
+	{
+		FreezeWatch.Note("Phone page: " + what);
+		return work();
+	}
+
+	private Http.IResult PhoneCompanion(string id, PersonaEntry entry, PhoneLifeParts parts)
+	{
+		// Each step is noted, so if one ever stalls the window the freeze log names it.
+		string name = Step("name", () => entry.Self ? SelfName() : entry.Name);
+		string? picture = Step("picture", () => PictureOf(id, 480));
+		bool live = Step("live", () => IsLive(id));
+		object? mood = entry.Self ? null : Step("mood", () => MoodOf(id));
+		string now = entry.Self ? "" : Step("doing", () => DoingNow(id));
+		object? place = entry.Self ? null : Step("place", () => PhonePlace(id, null));
+		object? weather = entry.Self ? null : Step("weather", () => PhoneWeather(id));
+		FreezeWatch.Note("Phone page: chats");
 		return Ok(new
 		{
 			id,
-			name = entry.Self ? SelfName() : entry.Name,
+			name,
 			self = entry.Self,
-			picture = PictureOf(id, 480),
-			live = IsLive(id),
-			mood = entry.Self ? null : MoodOf(id),
-			now = entry.Self ? "" : DoingNow(id),
-			today,
-			life,
-			days,
-			works,
+			picture,
+			live,
+			mood,
+			now,
+			place,
+			weather,
+			today = parts.Today,
+			life = parts.Life,
+			days = parts.Days,
+			works = parts.Works,
 			chats = chats.Where((ChatSession c) => c.PersonaId == id && !c.Archived && c.Turns.Count > 0).OrderByDescending((ChatSession c) => c.Updated).Take(30).Select((ChatSession c) => new { id = c.Id, title = c.Title, updated = c.Updated, unread = c.Unread }).ToList()
 		});
 	}

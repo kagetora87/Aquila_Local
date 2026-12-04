@@ -88,7 +88,7 @@ public partial class MainWindow
 			+ (Whereabouts.Get(personaId)?.Line(now) is string where && where.Length > 0 ? where + "\n" : "")
 			+ (SinceFor(personaId, last.Value.At, now) is string since && since.Length > 0 ? since + " " + NowFor(personaId, now) + "\n" : "")
 			+ "\n[The last lines]\n" + lines;
-		string answer = await AskInnerLifeAsync(LastSceneSystem, user, ct, 250, 0.4);
+		string answer = await AskInnerLifeAsync(StoryOf.None, LastSceneSystem, user, ct, 250, 0.4);
 		using JsonDocument doc = JsonDocument.Parse(answer);
 		JsonElement root = doc.RootElement;
 		bool canLeave = !root.TryGetProperty("can_leave", out JsonElement c) || c.ValueKind != JsonValueKind.False;

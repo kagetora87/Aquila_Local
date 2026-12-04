@@ -23,6 +23,7 @@ public partial class MainWindow
 		string key = persona ? AvatarPersonaFor(current!) : "";
 		ShowAvatarStatus();
 		ShowMood();
+		ShowPlacePicture();
 		RefreshJournalButton();
 		if (daydreamOf.Length > 0 && daydreamOf != key)
 		{

@@ -29,6 +29,22 @@ public static class MoodMarkup
 
     private static readonly Regex Tag = new(@"<mood\b([^<>]*)>([^<>]{0,60})</mood\s*>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    /// <summary>
+    /// A tag the model botched (seen: <c>&lt;mood why="…"&gt;&lt;/devoted&lt;/mood&gt;</c>): still a mood tag, so it's read and
+    /// hidden, never left in her words where its why and reading would leak into the story.
+    /// </summary>
+    private static readonly Regex Loose = new(@"<mood\b([^<>]*)>([^\n]{0,80}?)</mood\s*>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>Leftovers of a botched tag: an opening tag with nothing closing it, or a stray closing tag.</summary>
+    private static readonly Regex Stray = new(@"<mood\b[^<>]*(=\s*[""“][^<>]*|/)>|</mood\s*>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>Proper tags, or the botched ones when there are no proper ones.</summary>
+    private static MatchCollection Tags(string reply)
+    {
+        MatchCollection all = Tag.Matches(reply ?? "");
+        return all.Count > 0 ? all : Loose.Matches(reply ?? "");
+    }
+
     /// <summary>A tag she hasn't finished writing yet, at the end of a reply that's still streaming.</summary>
     private static readonly Regex Partial = new(@"<(m(o(o(d(\b[^<>]*(>[^<>]{0,60}(<(/(m(o(o(d\s*)?)?)?)?)?)?)?)?)?)?)?)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
@@ -70,13 +86,13 @@ public static class MoodMarkup
     /// <summary>The last mood tag in a reply, or null when she didn't write one.</summary>
     public static MoodState? Read(string reply, DateTimeOffset at, string source = MoodSources.Chat)
     {
-        MatchCollection all = Tag.Matches(reply ?? "");
+        MatchCollection all = Tags(reply ?? "");
         if (all.Count == 0)
         {
             return null;
         }
         Match m = all[^1];
-        string word = Word(m.Groups[2].Value);
+        string word = Word(m.Groups[2].Value.Replace("<", " ").Replace("/", " ").Replace(">", " "));
         if (word.Length == 0)
         {
             return null;
@@ -104,7 +120,7 @@ public static class MoodMarkup
     /// </summary>
     public static (List<string> About, string Reading) Extra(string reply)
     {
-        MatchCollection all = Tag.Matches(reply ?? "");
+        MatchCollection all = Tags(reply ?? "");
         var about = new List<string>();
         string reading = "";
         if (all.Count == 0)
@@ -134,12 +150,14 @@ public static class MoodMarkup
         {
             return text ?? "";
         }
-        string s = Tag.Replace(text, "");
+        string s = Loose.Replace(Tag.Replace(text, ""), "");
         // A reaction written as markup (some models do that instead of calling the tool) is hidden the same way.
         s = ReactMarkup.Strip(s);
         // Her avatar cue is hidden the same way.
         s = GestureCues.Strip(s);
         s = Partial.Replace(s.TrimEnd(), "");
+        // Leftovers of a botched tag, after the one still being written at the end is handled above.
+        s = Stray.Replace(s, "");
         return s.TrimEnd();
     }
 
