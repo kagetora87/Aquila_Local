@@ -364,6 +364,7 @@ internal sealed partial class Jobs(string root, HelperConfig config, Gpu gpu, En
             info.Environment["LLAMA_API_KEY"] = key;
             log.Write("Loading the chores model (" + Path.GetFileName(model) + ")…");
             Process proc = Process.Start(info) ?? throw new IOException("The engine didn't start.");
+            ChildProcesses.Tie(proc);
             var tail = new Queue<string>();
             void Keep(string? line)
             {
@@ -603,6 +604,7 @@ internal sealed partial class Jobs(string root, HelperConfig config, Gpu gpu, En
         try
         {
             proc.Start();
+            ChildProcesses.Tie(proc);
         }
         catch (System.ComponentModel.Win32Exception ex)
         {
@@ -698,6 +700,7 @@ internal sealed partial class Jobs(string root, HelperConfig config, Gpu gpu, En
         }
         info.Environment["LLAMA_CACHE"] = Path.Combine(root, "pool-cache");
         Process proc = Process.Start(info) ?? throw new IOException("The pool server didn't start.");
+        ChildProcesses.Tie(proc);
         // Keep the last lines it printed, so a crash during a pooled load says why in the helper's log.
         var said = new Queue<string>();
         void Keep(string? line)

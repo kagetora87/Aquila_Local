@@ -50,6 +50,15 @@ Console.WriteLine("  Leave this window open (you can minimise it).");
 Console.WriteLine("  ------------------------------------------------------------");
 Console.WriteLine();
 log.Write("Started. Folder " + root);
+if (PortFree(port))
+{
+    // Not a second copy of the helper: end anything an earlier helper left running from this folder.
+    int leftovers = ChildProcesses.EndLeftovers(root);
+    if (leftovers > 0)
+    {
+        log.Write($"Ended {leftovers} program(s) an earlier helper left running (they were holding graphics memory).");
+    }
+}
 
 engines.StartDownload();
 
@@ -118,6 +127,21 @@ finally
 {
     stopping.Cancel();
     jobs.StopAll();
+}
+
+static bool PortFree(int port)
+{
+    try
+    {
+        var l = new System.Net.Sockets.TcpListener(IPAddress.Any, port);
+        l.Start();
+        l.Stop();
+        return true;
+    }
+    catch (System.Net.Sockets.SocketException)
+    {
+        return false;
+    }
 }
 
 namespace AquilaHelper

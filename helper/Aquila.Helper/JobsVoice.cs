@@ -218,6 +218,7 @@ internal sealed partial class Jobs
         log.Write("Loading her voice…");
         var p = new Process { StartInfo = info };
         p.Start();
+        ChildProcesses.Tie(p);
         string logPath = Path.Combine(root, "voice.log");
         _ = Task.Run(async () =>
         {
