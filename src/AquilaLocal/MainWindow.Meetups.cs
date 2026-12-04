@@ -275,12 +275,12 @@ public partial class MainWindow
 			string userName = UserNameForCompanions();
 			// A talk that already used up its lines (from before this rule) just ends, quietly: it ran on far too long
 			// to be gone over again for what to keep.
-			bool overLong = m.Lines >= MeetupRules.MaxLines(m.Mode);
+			bool overLong = m.Lines >= MeetupRules.Allowed(m);
 			ended = overLong;
 			for (int said = 0; !ended && said < MeetupRules.MaxLinesPerSitting; said++)
 			{
 				string speaker = m.Next.Length > 0 ? m.Next : m.A;
-				bool wrapUp = MeetupRules.WrapUp(m.Mode, m.Lines);
+				bool wrapUp = MeetupRules.WrapUp(m);
 				SetLivingStatus(m.NameOf(speaker) + " is " + (m.Mode == MeetupModes.Text ? "texting " : "talking with ") + m.NameOf(m.Other(speaker)) + "…");
 				string line = await MeetupSpeakAsync(m, speaker, m.Lines == 0 ? why : "", m.Lines == 0, wrapUp, ct);
 				DateTimeOffset at = DateTimeOffset.Now;
@@ -289,8 +289,8 @@ public partial class MainWindow
 				m.LastAt = at;
 				m.Next = m.Other(speaker);
 				Meetups.Save();
-				// The whole talk has a set length: when it's used up, this is the last line.
-				bool lastLine = m.Lines >= MeetupRules.MaxLines(m.Mode);
+				// Out of runway (the story stopped moving, or the safety net): this is the last line.
+				bool lastLine = m.Lines >= MeetupRules.Allowed(m);
 				if (m.Lines % MeetupRules.NarratorEvery == 0 || m.Lines == 2 || Goodbye(line) || lastLine || said == MeetupRules.MaxLinesPerSitting - 1)
 				{
 					SetLivingStatus("Following " + pair + "…");
@@ -306,6 +306,12 @@ public partial class MainWindow
 						else
 						{
 							m.Circles = 0;
+						}
+						// Still going somewhere: more room ahead, however long the scene gets.
+						if (read.Moving && !read.Circling && !read.Over)
+						{
+							MeetupRules.Moving(m);
+							lastLine = m.Lines >= MeetupRules.Allowed(m);
 						}
 						if (read.UserHere && !read.Over)
 						{
@@ -420,7 +426,7 @@ public partial class MainWindow
 			+ (youLately.Length > 0 ? "\n[Your latest moments before this talk, for what you know and where you left off (they're over; " + userName + " isn't with you now)]\n" + youLately + "\n[End]" : "")
 			+ "\n[Private to you, " + name + ". " + other + " doesn't see this.]\n[Now: " + now.ToLocalTime().ToString("dddd d MMMM yyyy, h:mm tt", CultureInfo.InvariantCulture) + "]\n"
 			+ prepared.InnerState + (prepared.RecalledText.Length > 0 ? "\n\n" + prepared.RecalledText : "") + "\nThere are no tools here: just talk.\n[End private]";
-		string cue = MeetupPrompt.Cue(name, other, m.Mode, opening, m.Lines, userName) + (wrapUp ? " It's about time to wrap up: start saying goodbye." : "");
+		string cue = MeetupPrompt.Cue(name, other, m.Mode, opening, userName) + (wrapUp ? " It's about time to wrap up: start saying goodbye." : "");
 		// Words both of them keep reaching for in this talk, and a push when it's been going in circles.
 		string worn = Momentum.WornCue(lines.Where((MeetupLine l) => l.Kind == "said").Select((MeetupLine l) => l.Text).ToList(), new[] { name, other, userName });
 		if (worn.Length > 0)
@@ -431,8 +437,7 @@ public partial class MainWindow
 		{
 			cue = push + "\n" + cue;
 		}
-		// Short turns: long ones are where the circling and the pages of hinting come from.
-		int replyLimit = 450;
+		int replyLimit = 600;
 		int budgetChars = Math.Max(3000, (contextLimit - replyLimit) * 3 - (prepared.SystemPrompt.Length + privatePart.Length + cue.Length) - 2000);
 		List<string> rendered = lines.Select((MeetupLine l) => l.Kind == "said" ? (l.SpeakerId == speakerId ? name + " (you): " + MoodMarkup.Strip(l.Text) : l.SpeakerName + ": " + ThoughtMarkup.StripThoughts(MoodMarkup.Strip(l.Text)).Trim()) : "(" + l.Text + ")").ToList();
 		int first = rendered.Count;

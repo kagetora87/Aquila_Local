@@ -9,29 +9,35 @@ public class MeetupPointTests
     [Fact]
     public void EveryTurnAsksForStraightTalkAndKeepsTheUserOut()
     {
-        string cue = MeetupPrompt.Cue("Kayla", "Tanya", MeetupModes.InPerson, opening: false, linesSoFar: 2, userName: "Ru");
+        string cue = MeetupPrompt.Cue("Kayla", "Tanya", MeetupModes.InPerson, opening: false, userName: "Ru");
         Assert.Contains(MeetupPrompt.Straight, cue);
+        Assert.Contains("as long as it keeps going somewhere", cue);
         Assert.Contains("Ru isn't here", cue);
         Assert.Contains("no warming up", MeetupPrompt.Cue("Kayla", "Tanya", MeetupModes.InPerson, opening: true));
         Assert.Contains("Ru is NOT here", MeetupPrompt.Brief("Kayla", "Tanya", "Ru", MeetupModes.InPerson, "the bar", "", "", "", "", true));
     }
 
     [Fact]
-    public void PastHalfwayTheyMakeItHappen()
+    public void AScene_ThatKeepsMoving_KeepsGoing_AndOneThatStalls_RunsOut()
     {
-        Assert.DoesNotContain("past halfway", MeetupPrompt.Cue("Kayla", "Tanya", MeetupModes.InPerson, false, 4, "Ru"));
-        Assert.Contains("past halfway", MeetupPrompt.Cue("Kayla", "Tanya", MeetupModes.InPerson, false, MeetupRules.MaxLines(MeetupModes.InPerson) / 2, "Ru"));
-    }
-
-    [Fact]
-    public void TalksHaveASetLengthWithWrapUpAtTheEnd()
-    {
-        Assert.Equal(28, MeetupRules.MaxLines(MeetupModes.InPerson));
-        Assert.Equal(16, MeetupRules.MaxLines(MeetupModes.Call));
-        Assert.Equal(16, MeetupRules.MaxLines(MeetupModes.Text));
-        Assert.False(MeetupRules.WrapUp(MeetupModes.Call, 12));
-        Assert.True(MeetupRules.WrapUp(MeetupModes.Call, 13));
-        Assert.True(MeetupRules.LinesPerTogetherSitting < MeetupRules.MaxLines(MeetupModes.InPerson));
+        var m = new Meetup { Mode = MeetupModes.InPerson };
+        Assert.Equal(24, MeetupRules.Allowed(m));
+        m.Lines = 20;
+        Assert.False(MeetupRules.WrapUp(m));
+        m.Lines = 21;
+        Assert.True(MeetupRules.WrapUp(m));
+        // Each time the narrator sees it moving, there are more lines ahead.
+        for (int lines = 24; lines <= 120; lines += 4)
+        {
+            m.Lines = lines;
+            MeetupRules.Moving(m);
+            Assert.True(MeetupRules.Allowed(m) >= lines + MeetupRules.Runway);
+        }
+        // Still a safety net.
+        m.Lines = 149;
+        MeetupRules.Moving(m);
+        Assert.Equal(MeetupRules.Ceiling(MeetupModes.InPerson), MeetupRules.Allowed(m));
+        Assert.Equal(14, MeetupRules.Allowed(new Meetup { Mode = MeetupModes.Call }));
     }
 
     [Fact]
@@ -50,6 +56,8 @@ public class MeetupPointTests
         string system = MeetupPrompt.NarratorSystem("Kayla", "Tanya", "Ru");
         Assert.Contains("hinting", system);
         Assert.Contains("user_here", system);
+        Assert.Contains("\"moving\"", system);
+        Assert.True(MeetupPrompt.ParseRead("{\"state\":\"talking\",\"moving\":true}", DateTimeOffset.Now)!.Moving);
         Assert.Contains("Ru is NOT with them", system);
         MeetupRead? read = MeetupPrompt.ParseRead("{\"state\":\"talking\",\"user_here\":true}", DateTimeOffset.Now);
         Assert.True(read!.UserHere);
