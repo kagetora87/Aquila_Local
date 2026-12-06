@@ -851,7 +851,7 @@ public partial class MainWindow
 		foreach (Turn t in chat?.Turns.Where((Turn t) => t.Status == "complete").TakeLast(8) ?? Enumerable.Empty<Turn>())
 		{
 			messages.Add(new JsonObject { ["role"] = "user", ["content"] = t.Unprompted ? t.Context : t.User });
-			messages.Add(new JsonObject { ["role"] = "assistant", ["content"] = t.Answer });
+			messages.Add(new JsonObject { ["role"] = "assistant", ["content"] = AquilaLocal.Companion.Garble.ForHistory(t.Answer, t.User) });
 		}
 		string moodLine = MoodMarkup.TurnLine(companion.Moods.Current(personaId), now, companion.Moods.Streak(personaId));
 		// If her latest scene was somewhere else (a guest in another companion's chat), she carries on from there.

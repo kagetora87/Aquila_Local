@@ -742,6 +742,12 @@ public partial class MainWindow
 				replyViews.Remove(turn.Id);
 				return false;
 			}
+			if (AquilaLocal.Companion.Garble.Looks(reply))
+			{
+				// Came out slurred partway: keep the clean part, so the room (and the next reply) doesn't build on it.
+				NoteGarble(guest.Name + " (guest in " + session.PersonaName + "'s chat): cut to clean part. " + reply.Replace("\r", " ").Replace("\n", " ").Truncate(1500));
+				reply = AquilaLocal.Companion.Garble.CleanPart(reply);
+			}
 			if (reply.Length == 0)
 			{
 				throw new IOException(guest.Name + " didn't say anything (the model returned an empty reply).");
