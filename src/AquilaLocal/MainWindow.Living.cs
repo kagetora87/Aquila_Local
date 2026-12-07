@@ -203,6 +203,11 @@ public partial class MainWindow
 			{
 				return;
 			}
+			// A memory tidy-up that's long overdue (the laptop was off at night) runs by day while you're away.
+			if (away && !night && !LivingBusy && engine.Ready && await OverdueTidyAsync(personas, now))
+			{
+				return;
+			}
 			PersonaEntry next = personas.OrderBy((PersonaEntry p) => LivingSchedule.NextThought(LastThoughtOf(p.Id), livingStarted, policy, JitterOf(p.Id), night)).First();
 			DateTimeOffset due = LivingSchedule.NextThought(LastThoughtOf(next.Id), livingStarted, policy, JitterOf(next.Id), night);
 			// A dream that stayed with her comes first: once she's awake and allowed to, she tells you about it.

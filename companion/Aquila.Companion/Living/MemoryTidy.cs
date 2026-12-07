@@ -51,6 +51,46 @@ public static class MemoryTidy
 {
     public static readonly TimeSpan Every = TimeSpan.FromHours(20);
 
+    /// <summary>
+    /// A tidy-up this late can't wait for night: with the laptop off overnight it never came (Dec 2026: none for
+    /// three days while memories piled up), so once overdue it runs by day too, while you're away.
+    /// </summary>
+    public static readonly TimeSpan Overdue = TimeSpan.FromHours(40);
+
+    /// <summary>The most memory text looked at in one go (about 7k tokens), so a tidy-up fits beside a loaded chat.</summary>
+    public const int MaxPieceChars = 20_000;
+
+    /// <summary>
+    /// Her memories in pieces of at most <paramref name="maxChars"/>, a layer at a time (repeats are almost always in
+    /// the same layer), each piece in stored order. The seed memories go along (they are never changed).
+    /// </summary>
+    public static List<List<MemoryEntry>> Pieces(IReadOnlyList<MemoryEntry> active, int maxChars)
+    {
+        var pieces = new List<List<MemoryEntry>>();
+        foreach (IGrouping<string, MemoryEntry> layer in active.GroupBy(e => e.Layer))
+        {
+            var piece = new List<MemoryEntry>();
+            int used = 0;
+            foreach (MemoryEntry e in layer)
+            {
+                int size = e.Text.Length + 40;
+                if (piece.Count > 0 && used + size > maxChars)
+                {
+                    pieces.Add(piece);
+                    piece = new List<MemoryEntry>();
+                    used = 0;
+                }
+                piece.Add(e);
+                used += size;
+            }
+            if (piece.Count > 0)
+            {
+                pieces.Add(piece);
+            }
+        }
+        return pieces;
+    }
+
     /// <summary>Below this many memories there's nothing worth tidying.</summary>
     public const int MinMemories = 30;
 
@@ -245,6 +285,13 @@ public sealed class TidyStore(string livingRoot)
     {
         DateTimeOffset? last = LastTidied(personaId);
         return activeMemories >= MemoryTidy.MinMemories && (last == null || now - last.Value >= MemoryTidy.Every);
+    }
+
+    /// <summary>Due, and late enough that it should run by day (while you're away) instead of waiting for night.</summary>
+    public bool Overdue(string personaId, int activeMemories, DateTimeOffset now)
+    {
+        DateTimeOffset? last = LastTidied(personaId);
+        return activeMemories >= MemoryTidy.MinMemories && (last == null || now - last.Value >= MemoryTidy.Overdue);
     }
 
     /// <summary>Oldest first.</summary>

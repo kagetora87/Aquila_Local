@@ -625,7 +625,10 @@ public sealed partial class PersonaStore
         using SqliteTransaction tx = c.BeginTransaction();
         foreach ((long id, string text, string reason) in corrections)
         {
-            written.Add(SupersedeIn(c, tx, id, text, MemoryAuthors.Persona, reason, at));
+            if (StillOpen(c, tx, id))
+            {
+                written.Add(SupersedeIn(c, tx, id, text, MemoryAuthors.Persona, reason, at));
+            }
         }
         foreach ((string layer, string text) in additions)
         {
@@ -770,6 +773,10 @@ public sealed partial class PersonaStore
         int added = 0, superseded = 0, folded = 0;
         foreach ((long id, string text, string reason) in corrections)
         {
+            if (!StillOpen(c, tx, id))
+            {
+                continue;
+            }
             written.Add(SupersedeIn(c, tx, id, text, MemoryAuthors.Persona, reason, at));
             superseded++;
         }
@@ -788,6 +795,16 @@ public sealed partial class PersonaStore
         tx.Commit();
         return written;
     }
+
+    /// <summary>
+    /// True when the entry exists and nothing has corrected it yet. A note-taking pass, a summary pass and the
+    /// nightly tidy can all be working from the same snapshot of her memory (a pass takes minutes); when another
+    /// one already corrected an entry, a second correction of the old one is skipped, so the rest of the pass
+    /// (its new memories, the folding) still goes in instead of the whole pass failing.
+    /// </summary>
+    private bool StillOpen(SqliteConnection c, SqliteTransaction tx, long entryId) =>
+        Scalar<long>(c, tx, "SELECT COUNT(*) FROM memory_entries WHERE persona_id=$p AND id=$i", ("$p", PersonaId), ("$i", entryId)) > 0
+        && Scalar<long>(c, tx, "SELECT COUNT(*) FROM memory_entries WHERE persona_id=$p AND supersedes=$i", ("$p", PersonaId), ("$i", entryId)) == 0;
 
     private long SupersedeIn(SqliteConnection c, SqliteTransaction tx, long entryId, string newText, string author, string reason, DateTimeOffset at)
     {
