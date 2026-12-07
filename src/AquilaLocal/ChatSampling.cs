@@ -27,8 +27,27 @@ public static class ChatSampling
 			payload["dry_base"] = inference.DryBase;
 			payload["dry_allowed_length"] = inference.DryAllowedLength;
 			payload["dry_penalty_last_n"] = 4096;
+			payload["samplers"] = SensibleFirst();
 		}
 	}
+
+	/// <summary>
+	/// The order the engine applies its samplers in, with "only words that make sense here" first.
+	/// The engine's own order applies the anti-repetition penalties first and the min_p cut after them, so when a
+	/// penalty pushed the natural next word down, min_p was measured against whatever was left on top: a stray
+	/// symbol, a word glued on without its space, a word from another language. Over a long chat that turned replies
+	/// into slurred text (Mae, Dec 2026). With min_p (and top_k/top_p) first, the penalties only choose among words
+	/// that were sensible to begin with, so they can still steer away from a repeat but never into gibberish.
+	/// </summary>
+	public static JsonArray SensibleFirst() => new JsonArray("top_k", "top_p", "min_p", "penalties", "dry", "xtc", "temperature");
+
+	/// <summary>
+	/// How far back her anti-repetition looks, in tokens: about the last dozen exchanges. Looking over the whole
+	/// 64k chat (persona, memories and all) blocked almost every common three-word phrase she had ever used, which
+	/// is what pushed long chats toward garbled wording. Pet phrases from further back are handled by the worn-words
+	/// note in her prompt (Momentum), which names them instead of blocking them.
+	/// </summary>
+	public const int CompanionRepeatWindow = 6144;
 
 	/// <summary>
 	/// A companion's own anti-repetition, on top of the chat settings: DRY over the whole conversation (so a pet phrase
@@ -55,8 +74,8 @@ public static class ChatSampling
 			// matching, so the penalty only falls on repeated wording. Without these it pushed the model into
 			// "</saction>", dropped full stops and odd spellings to avoid repeating its own markup.
 			payload["dry_sequence_breakers"] = new JsonArray("\n", ":", "\"", "*", "<", ">", "/", ".", ",", "!", "?", "…");
-			// The whole conversation: the server takes a token count here, not -1.
-			payload["dry_penalty_last_n"] = System.Math.Max(4096, contextTokens);
+			// The recent conversation (the server takes a token count here, not -1).
+			payload["dry_penalty_last_n"] = System.Math.Min(CompanionRepeatWindow, System.Math.Max(1024, contextTokens));
 			payload["repeat_penalty"] = 1.0;
 		}
 		else
@@ -70,5 +89,25 @@ public static class ChatSampling
 			payload["xtc_probability"] = 0.5;
 			payload["xtc_threshold"] = 0.1;
 		}
+		payload["samplers"] = SensibleFirst();
+	}
+
+	/// <summary>
+	/// Settings for writing a reply again after one came out garbled: no repetition penalties or XTC at all, a
+	/// slightly calmer temperature, and the sensible-words-first order. Plain, clear wording matters more here than
+	/// variety.
+	/// </summary>
+	public static void Gentle(JsonObject payload)
+	{
+		foreach (string key in new[] { "dry_multiplier", "dry_base", "dry_allowed_length", "dry_penalty_last_n", "dry_sequence_breakers", "presence_penalty", "frequency_penalty", "xtc_probability", "xtc_threshold", "repeat_last_n" })
+		{
+			payload.Remove(key);
+		}
+		payload["repeat_penalty"] = 1.0;
+		double temperature = (double?)payload["temperature"] ?? 0.8;
+		payload["temperature"] = System.Math.Min(temperature, 0.8);
+		double minP = (double?)payload["min_p"] ?? 0.0;
+		payload["min_p"] = System.Math.Max(minP, 0.08);
+		payload["samplers"] = SensibleFirst();
 	}
 }

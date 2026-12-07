@@ -203,6 +203,11 @@ public partial class MainWindow
 			{
 				return;
 			}
+			// A memory tidy-up that's long overdue (the laptop was off at night) runs by day while you're away.
+			if (away && !night && !LivingBusy && engine.Ready && await OverdueTidyAsync(personas, now))
+			{
+				return;
+			}
 			PersonaEntry next = personas.OrderBy((PersonaEntry p) => LivingSchedule.NextThought(LastThoughtOf(p.Id), livingStarted, policy, JitterOf(p.Id), night)).First();
 			DateTimeOffset due = LivingSchedule.NextThought(LastThoughtOf(next.Id), livingStarted, policy, JitterOf(next.Id), night);
 			// A dream that stayed with her comes first: once she's awake and allowed to, she tells you about it.
@@ -851,7 +856,7 @@ public partial class MainWindow
 		foreach (Turn t in chat?.Turns.Where((Turn t) => t.Status == "complete").TakeLast(8) ?? Enumerable.Empty<Turn>())
 		{
 			messages.Add(new JsonObject { ["role"] = "user", ["content"] = t.Unprompted ? t.Context : t.User });
-			messages.Add(new JsonObject { ["role"] = "assistant", ["content"] = t.Answer });
+			messages.Add(new JsonObject { ["role"] = "assistant", ["content"] = AquilaLocal.Companion.Garble.ForHistory(t.Answer, t.User) });
 		}
 		string moodLine = MoodMarkup.TurnLine(companion.Moods.Current(personaId), now, companion.Moods.Streak(personaId));
 		// If her latest scene was somewhere else (a guest in another companion's chat), she carries on from there.

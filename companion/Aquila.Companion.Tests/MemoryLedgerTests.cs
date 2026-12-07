@@ -81,6 +81,25 @@ public sealed class MemoryLedgerTests
     }
 
     [Fact]
+    public void A_pass_that_corrects_an_entry_another_pass_already_corrected_still_goes_in()
+    {
+        using var dir = new TempDir();
+        PersonaStore store = Make(dir);
+        long id = store.ActiveMemory()[0].Id;
+        // The notes pass got there first; the summary pass was working from the older snapshot.
+        store.ApplyNotesPass(Array.Empty<(string, string)>(), new[] { (id, "newer", "changed") }, 0, TestPersona.T0.AddMinutes(1));
+
+        List<long> written = store.ApplySummaryPass(new[] { (MemoryLayers.Facts, "a brand new fact") }, new[] { (id, "stale fix", "changed too") }, Array.Empty<long>(), TestPersona.T0.AddMinutes(2));
+        store.ApplyNotesPass(new[] { (MemoryLayers.Hooks, "a new hook") }, new[] { (id, "stale again", "again") }, 0, TestPersona.T0.AddMinutes(3));
+
+        Assert.Single(written);
+        Assert.Contains("a brand new fact", store.ReadSummary().Facts);
+        Assert.Contains("newer", store.ReadSummary().Facts);
+        Assert.DoesNotContain("stale fix", store.ReadSummary().Facts);
+        Assert.Contains("a new hook", store.ReadSummary().Hooks);
+    }
+
+    [Fact]
     public void Remembering_the_same_turn_twice_changes_nothing()
     {
         using var dir = new TempDir();

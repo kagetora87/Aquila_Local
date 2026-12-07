@@ -441,7 +441,9 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 			JsonObject said = Attachments.UserMessage(item, withContext: !persona || item.Unprompted);
 			messages.Add(WithCarry(said, carried, session));
 			carried.Clear();
-			messages.Add(Message("assistant", persona ? WithMood(item) : item.Answer));
+			// A reply that went garbled partway is re-read only up to where it went wrong, so the model doesn't
+			// copy its own slurred wording into the next reply (what's saved and shown is unchanged).
+			messages.Add(Message("assistant", persona ? WithMood(item, AquilaLocal.Companion.Garble.ForHistory(item.Answer, item.User)) : item.Answer));
 		}
 		messages.Add(persona ? WithInnerState(WithCarry(Attachments.UserMessage(turn), carried, session), turn.InnerState) : Attachments.UserMessage(turn));
 		int oldPairs = recent.Count;
@@ -535,6 +537,10 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 			if (persona && Companion != null)
 			{
 				ChatSampling.ApplyCompanion(jsonObject, Companion.Open(session.PersonaId).Config.Repetition, engine.SupportsDry, contextLimit);
+			}
+			if (GentleSampling)
+			{
+				ChatSampling.Gentle(jsonObject);
 			}
 			if (tools != null)
 			{
@@ -901,6 +907,9 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 	/// <summary>Set when a reply is tried again: what went wrong last time, so it isn't repeated. Shown with this message only.</summary>
 	public string RetryNote { get; set; } = "";
 
+	/// <summary>Write this reply with no repetition penalties (her last try came out garbled).</summary>
+	public bool GentleSampling { get; set; }
+
 	/// <summary>Companion chats with "Think only when it helps": this reply's thinking budget (null = the engine's own).</summary>
 	private int? ThinkingBudgetForTurn;
 
@@ -1053,14 +1062,15 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 	}
 
 	/// <summary>Her earlier reply as she wrote it, mood tag included, so she keeps the habit and the replayed history never changes.</summary>
-	private static string WithMood(Turn turn)
+	private static string WithMood(Turn turn, string? answer = null)
 	{
+		answer ??= turn.Answer;
 		if (turn.Mood.Length == 0)
 		{
-			return turn.Answer;
+			return answer;
 		}
 		string why = turn.MoodWhy.Replace("\"", "'");
-		return turn.Answer + "\n<mood strength=\"" + turn.MoodStrength.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + "\" why=\"" + why + "\">" + turn.Mood + "</mood>";
+		return answer + "\n<mood strength=\"" + turn.MoodStrength.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + "\" why=\"" + why + "\">" + turn.Mood + "</mood>";
 	}
 
 	/// <summary>Your name as the companions know it (from About you), for labelling group chats.</summary>

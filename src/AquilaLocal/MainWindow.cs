@@ -2092,6 +2092,20 @@ public partial class MainWindow : AquilaWindow
 	/// (the error, that it ran out of room, or the reply they didn't want) so it doesn't do the same again. In her
 	/// chats, the set-aside reply is withdrawn from her memory too (kept in the file, with the reason).
 	/// </summary>
+	/// <summary>Keeps a note of each garbled reply in Data\logs\garble.log, so how often it happens (and with which settings) can be checked.</summary>
+	private void NoteGarble(string line)
+	{
+		try
+		{
+			string folder = Path.Combine(store.Root, "logs");
+			Directory.CreateDirectory(folder);
+			File.AppendAllText(Path.Combine(folder, "garble.log"), DateTimeOffset.Now.ToString("u") + " " + line + Environment.NewLine);
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+		{
+		}
+	}
+
 	private async Task TryAgainAsync(ChatSession session, Turn turn, string? because = null)
 	{
 		if (busy || current != session)
@@ -2125,7 +2139,7 @@ public partial class MainWindow : AquilaWindow
 			try
 			{
 				AquilaLocal.Companion.CompanionRuntime runtime = companion.Open(session.PersonaId);
-				runtime.Store.WithdrawExchange(turn.Id, because != null ? "her reply showed her planning, so it was written again" : "they asked her to try this reply again", DateTimeOffset.Now);
+				runtime.Store.WithdrawExchange(turn.Id, because == null ? "they asked her to try this reply again" : because.StartsWith(AquilaLocal.Companion.Garble.RedoNote, StringComparison.Ordinal) ? "her reply came out garbled, so it was written again" : "her reply showed her planning, so it was written again", DateTimeOffset.Now);
 			}
 			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException || ex is AquilaLocal.Companion.PersonaConfigException || ex is AquilaLocal.Companion.DriveStateUnavailableException || ex is Microsoft.Data.Sqlite.SqliteException)
 			{
@@ -2960,11 +2974,13 @@ public partial class MainWindow : AquilaWindow
 		followBottom = true;
 		SetBusy(value: true);
 		bool leaked = false;
+		bool garbled = false;
 		operation = new CancellationTokenSource();
 		Agent agent = new Agent(engine, memories, semantic, personalities);
 		agent.Companion = companion;
 		agent.GesturePrompt = GesturePromptFor;
 		agent.RetryNote = retryNote;
+		agent.GentleSampling = retryNote.StartsWith(AquilaLocal.Companion.Garble.RedoNote, StringComparison.Ordinal);
 		agent.AllowWeb = !quiet;
 		string? toldAbout = null;
 		if (session.IsCompanion && session.PersonaId.Length > 0)
@@ -3089,6 +3105,15 @@ public partial class MainWindow : AquilaWindow
 			{
 				turn.Activity.Add("The reply showed " + session.PersonaName + "'s planning instead of what she says, so it's being written again.");
 			}
+			// Her reply came out slurred (words run together, stray symbols, other alphabets): write it again (once),
+			// quietly, with gentle settings. A redo that is still garbled is kept, and only its clean part is re-read later.
+			if (!leaked && session.IsCompanion && turn.Status == "complete" && retryNote.Length == 0 && AquilaLocal.Companion.Garble.Looks(turn.Answer, turn.User))
+			{
+				leaked = true;
+				garbled = true;
+				turn.Activity.Add(session.PersonaName + "'s reply came out garbled, so it's being written again with gentler settings.");
+				NoteGarble(session.PersonaName + " (chat): redone. " + turn.Answer.Length + " chars, clean for " + AquilaLocal.Companion.Garble.CleanLength(turn.Answer, turn.User) + ": " + turn.Answer.Replace("\r", " ").Replace("\n", " ").Truncate(1500));
+			}
 			if (IsSelf(session.PersonaId) && turn.Answer.Length > 0)
 			{
 				// Your construct is never romantic with you: any pet name, kiss or heart that slipped through comes out.
@@ -3180,7 +3205,7 @@ public partial class MainWindow : AquilaWindow
 		}
 		if (leaked && current == session && session.Turns.LastOrDefault() == turn)
 		{
-			await TryAgainAsync(session, turn, AquilaLocal.Companion.ThinkingLeak.RedoNote);
+			await TryAgainAsync(session, turn, garbled ? AquilaLocal.Companion.Garble.RedoNote : AquilaLocal.Companion.ThinkingLeak.RedoNote);
 			return;
 		}
 		await SendQueuedSpokenAsync();

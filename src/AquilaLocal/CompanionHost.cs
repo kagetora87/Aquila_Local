@@ -515,17 +515,26 @@ public sealed class CompanionHost : IDisposable
 	public static Summarizer SummarizerFor(CompanionRuntime runtime, Engine engine, int contextTokens)
 	{
 		// The pass runs beside her loaded chat in the shared cache, so with a budget it stays inside the room set aside
-		// for background jobs: her whole memory list goes with it, and the exchanges get what's left.
+		// for background jobs: about half of it for the memories most related to the messages being noted, the rest for
+		// the messages (her whole memory list used to go with every pass, ~30k tokens with 600 memories, which
+		// overflowed the cache and slowed her chat to a crawl). A few passes at a time; the rest waits for next time.
 		int maxSource = Math.Clamp((contextTokens - 6000) * 3, 4000, Summarizer.DefaultMaxSourceChars);
+		int maxMemory = int.MaxValue;
+		int maxBatches = int.MaxValue;
 		if (runtime.Budget is ContextBudget budget)
 		{
-			int memoryChars = runtime.Store.ActiveMemory().Sum(e => e.Text.Length + 40);
-			maxSource = Math.Clamp(budget.SideJobs * 4 - memoryChars - 8000, 4000, maxSource);
+			// Real tokens to characters (about 3 each), less the answer (4096 tokens) and the instructions.
+			int room = Math.Max(16000, (budget.SideJobs - Summarizer.MaxAnswerTokens - 800) * 3);
+			maxMemory = room / 2;
+			maxSource = Math.Clamp(room - maxMemory, 6000, maxSource);
+			maxBatches = 4;
 		}
 		return new Summarizer(runtime.Config, runtime.Store, new EngineGenerator(engine, chore: true))
 		{
 			Budget = runtime.Budget,
-			MaxSourceChars = maxSource
+			MaxSourceChars = maxSource,
+			MaxMemoryChars = maxMemory,
+			MaxBatchesPerRun = maxBatches
 		};
 	}
 

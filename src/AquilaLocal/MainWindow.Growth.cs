@@ -172,6 +172,34 @@ public partial class MainWindow
 
 	private TidyStore Tidies => new TidyStore(companion.LivingRoot);
 
+	/// <summary>Runs one long-overdue memory tidy-up (the one waiting longest). True if it ran.</summary>
+	private async Task<bool> OverdueTidyAsync(List<PersonaEntry> personas, DateTimeOffset now)
+	{
+		TidyStore tidies = Tidies;
+		foreach (PersonaEntry p in personas.OrderBy((PersonaEntry x) => tidies.LastTidied(x.Id) ?? DateTimeOffset.MinValue))
+		{
+			if (sleepRetryAfter.TryGetValue(p.Id, out DateTimeOffset retry) && now < retry)
+			{
+				continue;
+			}
+			bool overdue;
+			try
+			{
+				overdue = tidies.Overdue(p.Id, companion.Open(p.Id).Store.ActiveMemory().Count, now);
+			}
+			catch (PersonaConfigException)
+			{
+				continue;
+			}
+			if (overdue)
+			{
+				await SleepAsync(p.Id, p.Name, () => TidyAsync(p.Id, p.Name, now));
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private bool TidyDue(string personaId, DateTimeOffset now)
 	{
 		try
@@ -192,10 +220,19 @@ public partial class MainWindow
 		PersonaConfig config = runtime.Config;
 		List<AquilaLocal.Companion.MemoryEntry> active = runtime.Store.ActiveMemory();
 		SetLivingStatus(name + " is asleep, tidying " + Genders.Possessive(config.Gender) + " memories…");
-		int room = Math.Clamp(active.Count * 40, 900, 4000);
-		string answer = await AskInnerLifeAsync(StoryOf.None, MemoryTidy.Prompt(name, config.Gender), MemoryTidy.User(active), ct, maxTokens: room, temperature: 0.3);
-		TidyPlan plan = MemoryTidy.Parse(answer, active);
-		List<TidyChange> changes = plan.IsEmpty ? new List<TidyChange>() : MemoryTidy.Apply(runtime.Store, plan, now);
+		// A layer at a time, in pieces that fit beside her loaded chat: with 600 memories the whole list in one
+		// go was ~25k tokens on the second slot, enough to push her chat out of the shared cache.
+		List<TidyChange> changes = new List<TidyChange>();
+		foreach (List<AquilaLocal.Companion.MemoryEntry> piece in MemoryTidy.Pieces(active, MemoryTidy.MaxPieceChars))
+		{
+			int room = Math.Clamp(piece.Count * 40, 900, 4000);
+			string answer = await AskInnerLifeAsync(StoryOf.None, MemoryTidy.Prompt(name, config.Gender), MemoryTidy.User(piece), ct, maxTokens: room, temperature: 0.3);
+			TidyPlan plan = MemoryTidy.Parse(answer, piece);
+			if (!plan.IsEmpty)
+			{
+				changes.AddRange(MemoryTidy.Apply(runtime.Store, plan, now));
+			}
+		}
 		Tidies.Record(personaId, changes, now);
 		if (changes.Count == 0)
 		{

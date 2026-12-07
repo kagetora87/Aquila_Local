@@ -464,11 +464,23 @@ public partial class MainWindow
 		};
 		ChatSampling.Apply(request, settings, engine.SupportsDry);
 		ChatSampling.ApplyCompanion(request, runtime.Config.Repetition, engine.SupportsDry, contextLimit);
-		using HttpResponseMessage response = await engine.PostAsync("v1/chat/completions", request, stream: false, ct);
-		JsonNode? node = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
-		string content = node?["choices"]?.AsArray().FirstOrDefault()?["message"]?["content"]?.GetValue<string>() ?? "";
-		MoodState? mood = MoodMarkup.Read(content, now);
+		string content = await MeetupContentAsync(request, ct);
 		string reply = AquilaLocal.Companion.Scenes.ScenePrompt.CleanReply(content, name);
+		if (AquilaLocal.Companion.Garble.Looks(reply))
+		{
+			// Came out slurred: one more try with gentle settings; if that's garbled too, only its clean part is kept.
+			NoteGarble(name + " (talk with " + other + "): redone. " + reply.Replace("\r", " ").Replace("\n", " ").Truncate(1500));
+			ChatSampling.Gentle(request);
+			string again = await MeetupContentAsync(request, ct);
+			string againReply = AquilaLocal.Companion.Scenes.ScenePrompt.CleanReply(again, name);
+			if (againReply.Length > 0)
+			{
+				content = again;
+				reply = againReply;
+			}
+			reply = AquilaLocal.Companion.Garble.CleanPart(reply);
+		}
+		MoodState? mood = MoodMarkup.Read(content, now);
 		if (reply.Length == 0)
 		{
 			throw new IOException(name + " didn't say anything (the model returned an empty reply).");
@@ -487,6 +499,13 @@ public partial class MainWindow
 		string context = "[Talking with " + other + ", " + MeetupModes.Words(m.Mode) + (m.Place.Length > 0 ? " at " + m.Place : "") + "; " + userName + " wasn't there]\n" + (heard.Length > 0 ? other + ": " + heard : "(you got in touch)");
 		await Task.Run(() => runtime.Complete(prepared, "meetup:" + Meetup.PairKey(m.A, m.B), m.Id + ":" + m.Lines, context, reply, DateTimeOffset.Now), ct);
 		return reply;
+	}
+
+	private async Task<string> MeetupContentAsync(JsonObject request, CancellationToken ct)
+	{
+		using HttpResponseMessage response = await engine.PostAsync("v1/chat/completions", request, stream: false, ct);
+		JsonNode? node = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
+		return node?["choices"]?.AsArray().FirstOrDefault()?["message"]?["content"]?.GetValue<string>() ?? "";
 	}
 
 	/// <summary>Her last moments with whoever she last talked to (you, or another companion), oldest first, with times.</summary>
@@ -510,7 +529,7 @@ public partial class MainWindow
 				}
 				if (t.Answer.Trim().Length > 0)
 				{
-					moments.Add(new AquilaLocal.Companion.Living.StoryMoment(t.AnsweredAt ?? t.Created, with, (t.ByGuest ? t.SpeakerName : chat.PersonaName.Length > 0 ? chat.PersonaName : name) + ": " + Squeeze(ThoughtMarkup.StripThoughts(t.Answer), 500)));
+					moments.Add(new AquilaLocal.Companion.Living.StoryMoment(t.AnsweredAt ?? t.Created, with, (t.ByGuest ? t.SpeakerName : chat.PersonaName.Length > 0 ? chat.PersonaName : name) + ": " + Squeeze(ThoughtMarkup.StripThoughts(AquilaLocal.Companion.Garble.ForHistory(t.Answer, t.User)), 500)));
 				}
 			}
 		}
@@ -742,7 +761,7 @@ public partial class MainWindow
 			string name = m.NameOf(id);
 			string other = m.NameOf(m.Other(id));
 			CompanionRuntime runtime = companion.Open(id);
-			string last = string.Join("\n", chat.Turns.Where((Turn t) => t.Status == "complete").TakeLast(3).Select((Turn t) => (t.Unprompted ? "" : userName + ": " + Squeeze(ThoughtMarkup.StripThoughts(t.User), 300) + "\n") + name + ": " + Squeeze(ThoughtMarkup.StripThoughts(t.Answer), 300)));
+			string last = string.Join("\n", chat.Turns.Where((Turn t) => t.Status == "complete").TakeLast(3).Select((Turn t) => (t.Unprompted ? "" : userName + ": " + Squeeze(ThoughtMarkup.StripThoughts(t.User), 300) + "\n") + name + ": " + Squeeze(ThoughtMarkup.StripThoughts(AquilaLocal.Companion.Garble.ForHistory(t.Answer, t.User)), 300)));
 			string user = "[Who " + name + " is]\n" + runtime.Config.PersonalitySheet + "\n\n[The person " + name + " chats with: " + userName + "]\n[Going out: with " + other + (m.Place.Length > 0 ? " to " + m.Place : "") + (m.Doing.Length > 0 ? ", " + m.Doing : "") + (m.Until is DateTimeOffset u ? ", until about " + u.ToLocalTime().ToString("h:mm tt", CultureInfo.InvariantCulture) : "") + "]\n" + (last.Length > 0 ? "[Their last messages]\n" + last + "\n[End]" : "");
 			(string kind, string message) = MeetupPrompt.ParseAway(await AskInnerLifeAsync(new StoryOf(id, name), MeetupPrompt.AwaySystem(name, runtime.Config.Gender), user, ct, 300, 0.8));
 			if (message.Length == 0)
