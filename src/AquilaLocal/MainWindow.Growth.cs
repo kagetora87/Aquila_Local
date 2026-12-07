@@ -176,7 +176,7 @@ public partial class MainWindow
 	private async Task<bool> OverdueTidyAsync(List<PersonaEntry> personas, DateTimeOffset now)
 	{
 		TidyStore tidies = Tidies;
-		foreach (PersonaEntry p in personas.OrderBy((PersonaEntry p) => tidies.LastTidied(p.Id) ?? DateTimeOffset.MinValue))
+		foreach (PersonaEntry p in personas.OrderBy((PersonaEntry x) => tidies.LastTidied(x.Id) ?? DateTimeOffset.MinValue))
 		{
 			if (sleepRetryAfter.TryGetValue(p.Id, out DateTimeOffset retry) && now < retry)
 			{
