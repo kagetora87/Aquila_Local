@@ -90,8 +90,38 @@ public partial class MainWindow
 		List<PersonaEntry> all = (companion?.Registry?.Load()?.Personas ?? new List<PersonaEntry>()).Where((PersonaEntry p) => p != null && companion!.IsSetUp(p.Id)).ToList();
 		List<string> chosen = settings?.Living?.PersonaIds ?? new List<string>();
 		// Companions in a paused reality are frozen in time, unless you let that reality keep living.
-		all = all.Where((PersonaEntry p) => IsAlive(p.Id)).ToList();
+		all = all.Where((PersonaEntry p) => IsAlive(p.Id) && WrittenAsAdult(p)).ToList();
 		return chosen.Count == 0 ? all : all.Where((PersonaEntry p) => chosen.Contains(p.Id)).ToList();
+	}
+
+	/// <summary>Companions already told about (so the notice shows once a session).</summary>
+	private readonly HashSet<string> youngSheetTold = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+	/// <summary>
+	/// Whether their personality sheet keeps them an adult. One that calls them under 18 (whatever the age box says)
+	/// doesn't live on their own, meet the others or write anything while you're away until it's fixed.
+	/// </summary>
+	private bool WrittenAsAdult(PersonaEntry p)
+	{
+		string? found;
+		try
+		{
+			found = PersonaConfig.MinorAgeIn(companion!.Registry.LoadConfig(p.Id).PersonalitySheet);
+		}
+		catch (Exception ex) when (ex is PersonaConfigException || ex is IOException || ex is UnauthorizedAccessException)
+		{
+			return true;
+		}
+		if (found == null)
+		{
+			youngSheetTold.Remove(p.Id);
+			return true;
+		}
+		if (youngSheetTold.Add(p.Id))
+		{
+			Notice(p.Name + "'s personality sheet says \u201C" + found + "\u201D. Companions are always adults, so " + p.Name + " is on hold (no life of their own, no talks with the others) until you change it to 18 or older in their settings.");
+		}
+		return false;
 	}
 
 	private DateTimeOffset? LastThoughtOf(string personaId)
@@ -141,6 +171,15 @@ public partial class MainWindow
 		{
 			using CancellationTokenSource tiesCts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
 			await FillMissingUserTiesAsync(tiesCts.Token);
+		}
+		catch (OperationCanceledException)
+		{
+		}
+		// A companion you made from someone already in another one's story takes over that part of the story.
+		try
+		{
+			using CancellationTokenSource bridgeCts = new CancellationTokenSource(TimeSpan.FromMinutes(4));
+			await MaybeBridgeStoriesAsync(bridgeCts.Token);
 		}
 		catch (OperationCanceledException)
 		{
@@ -392,12 +431,30 @@ public partial class MainWindow
 		chats.Where((ChatSession c) => c.PersonaId == personaId && !c.IsCall && c.Turns.Count > 0).OrderByDescending((ChatSession c) => c.Updated).FirstOrDefault();
 
 	/// <summary>Why she can't message you now (the same rules as any message she sends first), or null.</summary>
+	/// <summary>
+	/// Whether they may message you first. Not a companion who doesn't know you (Relationships on their card says
+	/// you're strangers) and whom you've never written to: a stranger doesn't text you out of nowhere. Once you've
+	/// written to them yourself, they may answer and follow up like anyone.
+	/// </summary>
+	private bool MayReachOut(string personaId)
+	{
+		if (companion == null || !companion.StrangerToYouCheck(personaId))
+		{
+			return true;
+		}
+		return chats.Any((ChatSession c) => c.PersonaId == personaId && c.Turns.Any((Turn t) => !t.Unprompted && t.User.Trim().Length > 0));
+	}
+
 	private string? WhyNotTell(string personaId, DateTimeOffset now, LivingPolicy policy)
 	{
 		if (!IsLive(personaId))
 		{
 			// Her reality is living on while you're in another one: what she'd tell you waits until you're back there.
 			return "her reality isn't the one you're in";
+		}
+		if (!MayReachOut(personaId))
+		{
+			return "they don't know you";
 		}
 		bool waiting = LatestChatWith(personaId)?.Turns.LastOrDefault()?.Unprompted == true;
 		List<DateTimeOffset> earlier = Journal.Read(personaId).Where((JournalEntry e) => e.MessagedYou).Select((JournalEntry e) => e.At).ToList();
@@ -417,6 +474,11 @@ public partial class MainWindow
 		DateTimeOffset now = DateTimeOffset.Now;
 		try
 		{
+			if (!MayReachOut(personaId))
+			{
+				companion.ToTell.Clear(personaId);
+				return;
+			}
 			SetLivingStatus(name + " is writing to you about " + (waiting.Kind == ThoughtKinds.Dream ? "her dream" : "something on her mind") + "…");
 			CompanionRuntime runtime = companion.Open(personaId);
 			TimeSpan since = now - runtime.Store.LastInteraction;
@@ -513,12 +575,12 @@ public partial class MainWindow
 				LastLocation(personaId),
 				now,
 				now - lastTalk,
-				companion.LoadAboutYou().Render(),
+				companion.AboutYouFor(personaId),
 				canLookUp,
 				asleep,
 				moodText,
 				config.Gender,
-				config.ImageOfYou.Trim().Length > 0 ? config.ImageOfYou : companion.LoadAboutYou().Appearance,
+				companion.YourLooksFor(personaId, config.ImageOfYou),
 				asleep ? DreamThemes.Pick(Random.Shared, top, config.Drives.FirstOrDefault((DriveSpec d) => d.Name == top)?.Description ?? "") : "",
 				asleep ? RecentDreamsOfAll(now) : null,
 				WornWordsOfAll(now));
@@ -608,7 +670,7 @@ public partial class MainWindow
 				}
 			}
 
-			if (settings.Living.MessageFirst && IsLive(personaId))
+			if (settings.Living.MessageFirst && IsLive(personaId) && MayReachOut(personaId))
 			{
 				ChatSession? chat = chats.Where((ChatSession c) => c.PersonaId == personaId && !c.IsCall && c.Turns.Count > 0).OrderByDescending((ChatSession c) => c.Updated).FirstOrDefault();
 				bool waiting = chat?.Turns.LastOrDefault()?.Unprompted == true;
@@ -837,7 +899,7 @@ public partial class MainWindow
 	/// <param name="cue">What prompts her (by default: the thought she can't keep to herself).</param>
 	private async Task<(ChatSession Chat, Turn Turn)> MessageFirstAsync(CompanionRuntime runtime, string personaId, string name, ChatSession? chat, InnerThought thought, TimeSpan sinceTheyWrote, CancellationToken ct, string? cue = null, string? turnContext = null)
 	{
-		runtime.AboutUser = companion.LoadAboutYou().Render();
+		runtime.AboutUser = companion.AboutYouFor(personaId);
 		runtime.Gestures = GesturePromptFor(personaId);
 		try
 		{

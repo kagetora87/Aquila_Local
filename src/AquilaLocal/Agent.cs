@@ -100,7 +100,7 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 			// Her share-out of the window the engine really has: a bigger window (a bigger context setting, or the
 			// shared model across PCs) gives her more memory and more of the conversation word for word.
 			runtime.Budget = AquilaLocal.Companion.ContextBudget.For(contextLimit, replyLimit);
-			runtime.AboutUser = Companion.LoadAboutYou().Render();
+			runtime.AboutUser = Companion.AboutYouFor(session.PersonaId);
 			runtime.Gestures = GesturePrompt?.Invoke(session.PersonaId) ?? "";
 			try
 			{

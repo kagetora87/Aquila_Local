@@ -63,6 +63,20 @@ public sealed class RelationshipBook
 
     public int ScoreOf(string from, string to) => Find(from, to)?.Score ?? 0;
 
+    private static readonly System.Text.RegularExpressions.Regex StrangerWords = new(
+        @"\b(strangers?|never met|not met|haven'?t met|have not met|don'?t know|doesn'?t know|do not know|does not know|not acquainted|unacquainted)\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>Whether a relationship label says the two don't know each other ("strangers", "doesn't know me").</summary>
+    public static bool IsStrangerLabel(string? label) => StrangerWords.IsMatch(label ?? "");
+
+    /// <summary>
+    /// Whether this companion doesn't know you, as written under Relationships on their card (a label like
+    /// "strangers" on either side). Such a companion never reaches out to you and isn't told about you.
+    /// </summary>
+    public bool StrangerToUser(string personaId) =>
+        IsStrangerLabel(Find(personaId, UserId)?.Label) || IsStrangerLabel(Find(UserId, personaId)?.Label);
+
     public bool Known(string a, string b) => Find(a, b) != null || Find(b, a) != null;
 
     /// <summary>Sets how <paramref name="from"/> feels about <paramref name="to"/>; the label is written on both directions.</summary>

@@ -209,6 +209,10 @@ public partial class MainWindow
 		{
 			// Counted as kept first, so a problem can't make her send it twice.
 			FollowUpStore.MarkAsked(personaId, new[] { f.Id }, now);
+			if (!MayReachOut(personaId))
+			{
+				return;
+			}
 			CompanionRuntime runtime = companion.Open(personaId);
 			InnerThought thought = new InnerThought(ThoughtKinds.Thought, "I said I'd " + f.About + ".", "", 1.0, "");
 			(ChatSession into, Turn turn) = await MessageFirstAsync(runtime, personaId, name, chat, thought, now - runtime.Store.LastInteraction, cts.Token, FollowUps.KeepCue(f, now));
@@ -289,6 +293,10 @@ public partial class MainWindow
 		DateTimeOffset now = DateTimeOffset.Now;
 		try
 		{
+			if (!MayReachOut(personaId))
+			{
+				return;
+			}
 			SetLivingStatus(name + " is writing to ask how " + f.About + " went…");
 			CompanionRuntime runtime = companion.Open(personaId);
 			TimeSpan since = now - runtime.Store.LastInteraction;

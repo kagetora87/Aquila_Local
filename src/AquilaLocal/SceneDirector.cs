@@ -69,7 +69,7 @@ public sealed class SceneDirector
 		int contextLimit = Math.Min(settings.Context, engine.SlotContext ?? settings.Context);
 		int replyLimit = Math.Clamp(contextLimit / 8, 256, 1024);
 		CompanionRuntime runtime = host.Open(personaId);
-		runtime.AboutUser = host.LoadAboutYou().Render();
+		runtime.AboutUser = host.AboutYouFor(personaId);
 		try
 		{
 			runtime.Soundboard = host.SoundboardPrompt(settings.SoundboardEnabled);

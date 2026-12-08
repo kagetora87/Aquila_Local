@@ -834,7 +834,7 @@ public partial class MainWindow
 		RefreshCreate();
 		try
 		{
-			string drawn = await DrawAsync(model, draft.PortraitPrompt(draftPortraitExtra), (896, 1152), Array.Empty<string>(), "portrait " + draft.Name.Trim(), ct);
+			string drawn = await DrawAsync(model, PictureModels.UsesTags(model) ? draft.PortraitTags(draftPortraitExtra) : draft.PortraitPrompt(draftPortraitExtra), (896, 1152), Array.Empty<string>(), "portrait " + draft.Name.Trim(), ct);
 			draftPortrait = drawn;
 			ShowCreateStatus("Like it? Bring " + Genders.Object(draft.Gender) + " to life, or add details and regenerate.");
 		}

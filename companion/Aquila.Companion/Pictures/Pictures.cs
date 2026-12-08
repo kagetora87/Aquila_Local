@@ -275,8 +275,8 @@ public static class PictureCommand
             {
                 "-m", files.Diffusion,
                 "--vae", files.Vae,
-                "-p", AnimeQuality + job.Prompt,
-                "-n", AnimeNegative(avoid),
+                "-p", AnimeQuality + AnimeSubject.Fit(job.Prompt).Prompt,
+                "-n", AnimeNegative(avoid) + AnimeSubject.Fit(job.Prompt).Avoid,
                 "-W", job.Width.ToString(CultureInfo.InvariantCulture),
                 "-H", job.Height.ToString(CultureInfo.InvariantCulture),
                 "--seed", job.Seed.ToString(CultureInfo.InvariantCulture),
@@ -412,6 +412,80 @@ public sealed record PictureRequest(string Description, bool IncludesPersona, st
 }
 
 /// <summary>
+/// The anime model (Illustrious) leans hard towards drawing a girl: a man in a sentence ("portrait of a man") or
+/// even "1boy" alone often still comes out as a woman. When the picture is of men only, it gets the tags that
+/// model needs for a man (1boy, male focus, solo) at the front and the girl tags in what to avoid. Pictures with a
+/// woman in them are left exactly as written.
+/// </summary>
+public static class AnimeSubject
+{
+    private static readonly Regex GirlTags = new(@"\b(\d\+?\s?girls?|multiple girls|female focus)\b", RegexOptions.IgnoreCase);
+    private static readonly Regex BoyTags = new(@"\b(\d\+?\s?boys?|multiple boys|male focus)\b", RegexOptions.IgnoreCase);
+    private static readonly Regex ManWords = new(@"\b(man|men|male|guy|guys|boy|gentleman|husband|boyfriend|he|him|his|himself)\b", RegexOptions.IgnoreCase);
+    private static readonly Regex WomanWords = new(@"\b(woman|women|female|girl|girls|lady|ladies|wife|girlfriend|she|her|hers|herself)\b", RegexOptions.IgnoreCase);
+
+    /// <summary>Added to what to avoid for a picture of men only.</summary>
+    public const string NotAGirl = "1girl, 2girls, multiple girls, female focus, breasts";
+
+    /// <summary>Whether the picture shows only men.</summary>
+    public static bool MenOnly(string prompt)
+    {
+        string p = prompt ?? "";
+        if (GirlTags.IsMatch(p))
+        {
+            return false;
+        }
+        if (BoyTags.IsMatch(p))
+        {
+            // "1boy" with a woman described in words is a couple, not a man alone.
+            return !WomanWords.IsMatch(p);
+        }
+        return ManWords.IsMatch(p) && !WomanWords.IsMatch(p);
+    }
+
+    // "no woman" or "without a man" in a prompt: these models can't read "no", so the word only pulls the picture
+    // towards what was meant to stay out. Such words move to the avoid list instead. ("no humans", "no bra" and the
+    // like are real tags and stay.)
+    private static readonly Regex NotPerson = new(@"\b(?:no|not|without|never)\s+(?:a\s+|an\s+|any\s+)?(woman|women|female|girls?|1girl|lady|ladies|man|men|male|boys?|1boy)\b\s*,?", RegexOptions.IgnoreCase);
+
+    /// <summary>The prompt with a man's tags in front when it's of men only, and what to add to the avoid list (", ..." or "").</summary>
+    public static (string Prompt, string Avoid) Fit(string prompt)
+    {
+        string p = (prompt ?? "").Trim();
+        var avoid = new List<string>();
+        foreach (Match m in NotPerson.Matches(p))
+        {
+            string w = m.Groups[1].Value.ToLowerInvariant();
+            avoid.Add(w is "woman" or "women" or "female" or "girl" or "girls" or "1girl" or "lady" or "ladies" ? "1girl, female focus" : "1boy, male focus");
+        }
+        if (avoid.Count > 0)
+        {
+            p = Regex.Replace(NotPerson.Replace(p, ""), @"\s*,\s*(,\s*)+", ", ").Trim().Trim(',').Trim();
+            p = Regex.Replace(p, @"\s{2,}", " ");
+        }
+        string extra = avoid.Count > 0 ? ", " + string.Join(", ", avoid.Distinct()) : "";
+        if (!MenOnly(p))
+        {
+            return (p, extra);
+        }
+        var lead = new List<string>();
+        if (!Regex.IsMatch(p, @"\b(\d\+?\s?boys?|multiple boys)\b", RegexOptions.IgnoreCase))
+        {
+            lead.Add("1boy");
+        }
+        if (!Regex.IsMatch(p, @"\bmale focus\b", RegexOptions.IgnoreCase))
+        {
+            lead.Add("male focus");
+        }
+        if (!Regex.IsMatch(p, @"\b(solo|\d\+?\s?boys|multiple boys)\b", RegexOptions.IgnoreCase))
+        {
+            lead.Add("solo");
+        }
+        return ((lead.Count > 0 ? string.Join(", ", lead) + ", " : "") + p, ", " + NotAGirl);
+    }
+}
+
+/// <summary>
 /// Turning a picture request into an image prompt. The chat model itself writes it (no second model), from the
 /// request, the recent conversation and, when she's in it, her appearance card.
 /// </summary>
@@ -434,7 +508,7 @@ public static class PicturePrompt
         "You write prompts for a local anime image generator (Illustrious SDXL) that reads Danbooru-style tags. Write one prompt for the picture described. "
         + "Output only the prompt: one line of comma-separated lowercase tags, 15 to 30 tags, no sentences, no quotes, no explanations, no negative prompt, no quality tags. "
         + "The generator reads only about the first 75 tokens well, so the most important tags go first and every tag must earn its place. Order: "
-        + "1) who is in it (1girl, 1boy, solo, 2girls; no humans for an empty scene) and adult (everyone shown is an adult: always tag adult, never anything childlike); "
+        + "1) who is in it (1girl, 1boy, solo, 2girls; no humans for an empty scene; a man alone is always 1boy, male focus, solo, and never gets girl tags) and adult (everyone shown is an adult: always tag adult, never anything childlike); "
         + "2) the requested action and pose; 3) the requested clothing piece by piece, or the plain nudity tags (completely nude, nude) when it asks for nudity; "
         + "4) identifying looks, one or two tags each: hair colour, length and style, eye colour, glasses, skin, body, the identity mark; "
         + "5) expression; 6) setting; 7) framing (portrait, upper body, cowboy shot, full body, wide shot); 8) lighting and style only if there's room. "

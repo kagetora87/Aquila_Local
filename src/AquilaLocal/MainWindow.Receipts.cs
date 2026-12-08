@@ -263,7 +263,7 @@ public partial class MainWindow
 				last.FollowUpSettled = true;
 			}
 			// You may have started typing or sent something while she was deciding.
-			if (decision.Send && !ct.IsCancellationRequested && current == chat && chat.Turns.LastOrDefault() == last && Composer.IsEmpty && !LivingBusy)
+			if (decision.Send && !ct.IsCancellationRequested && MayReachOut(chat.PersonaId) && current == chat && chat.Turns.LastOrDefault() == last && Composer.IsEmpty && !LivingBusy)
 			{
 				TimeSpan onRead = now - last.ReadAt.Value;
 				InnerThought nudge = new InnerThought("follow-up", decision.Why, "", 1.0, "");

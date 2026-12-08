@@ -158,6 +158,11 @@ public partial class MainWindow
 		{
 			return;
 		}
+		if (PersonaConfig.MinorAgeIn(change.After) != null)
+		{
+			// Companions are always adults: a change that makes them younger than 18 is never written.
+			return;
+		}
 		fresh.PersonalitySheet = change.After;
 		fresh.Save(path);
 		companion.Forget(personaId);

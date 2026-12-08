@@ -190,6 +190,22 @@ public partial class MainWindow
 					return null;
 				}
 			}
+			// Something new to go after has to fit who they are (their background, work, personality), not come from nowhere.
+			if (plan.NewPursuit != null && !await FitsWhoTheyAreAsync(personaId, name, config.PersonalitySheet, book, "pursuit", plan.NewPursuit.Title, plan.NewPursuit.Want, ct))
+			{
+				string misfit = plan.NewPursuit.Title;
+				plan = OwnDays.ParsePlan(await AskInnerLifeAsync(new StoryOf(personaId, name), OwnDays.PlanPrompt(name, night, canLookUp, gender), context + "\n\nYour last idea, \u201C" + misfit + "\u201D, isn't really you: nothing in your life points that way. Pick one of your own pursuits, or something new that grows out of who you already are." + "\nReturn the JSON now.", ct, 500, 0.9), book, now)
+					?? throw new InvalidDataException("the chat model's plan for " + name + "'s day wasn't usable.");
+				if (OwnDays.PlanAimsAt(plan, plan.NewPursuit ?? book.Find(plan.PursuitId), absent) != null)
+				{
+					SetLivingStatus(name + " stayed in today.");
+					return null;
+				}
+				if (plan.NewPursuit != null && !await FitsWhoTheyAreAsync(personaId, name, config.PersonalitySheet, book, "pursuit", plan.NewPursuit.Title, plan.NewPursuit.Want, ct))
+				{
+					plan = plan with { NewPursuit = null, PursuitId = "" };
+				}
+			}
 			Outing outing = new Outing
 			{
 				PersonaId = personaId,
@@ -226,6 +242,14 @@ public partial class MainWindow
 			OutingResult result = OwnDays.ParseResult(await AskInnerLifeAsync(new StoryOf(personaId, name), livePrompt, liveUser, ct, 1400, 0.95), now)
 				?? OwnDays.ParseResult(await AskInnerLifeAsync(new StoryOf(personaId, name), livePrompt, liveUser, ct, 1400, 0.8), now)
 				?? throw new InvalidDataException("the chat model's account of " + name + "'s outing wasn't usable.");
+			if (result.NewInterest.Length > 1 && !await FitsWhoTheyAreAsync(personaId, name, config.PersonalitySheet, book, "interest", result.NewInterest, result.NewInterestWhy, ct))
+			{
+				result = result with { NewInterest = "", NewInterestWhy = "" };
+			}
+			if (result.NextPursuit != null && !await FitsWhoTheyAreAsync(personaId, name, config.PersonalitySheet, book, "pursuit", result.NextPursuit.Title, result.NextPursuit.Want, ct))
+			{
+				result = result with { NextPursuit = null };
+			}
 			outing.Scene = result.Scene;
 			outing.Summary = result.Summary;
 			outing.MoodWord = result.MoodWord;

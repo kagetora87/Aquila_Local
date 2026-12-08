@@ -899,6 +899,14 @@ public partial class MainWindow
 					}
 				}
 			}
+			if (book != null && result.Interest.Length > 1 && !await FitsWhoTheyAreAsync(personaId, name, runtime.Config.PersonalitySheet, book, "interest", result.Interest, result.InterestWhy, ct))
+			{
+				result = result with { Interest = "", InterestWhy = "" };
+			}
+			if (book != null && result.NewPursuit != null && !await FitsWhoTheyAreAsync(personaId, name, runtime.Config.PersonalitySheet, book, "pursuit", result.NewPursuit.Title, result.NewPursuit.Want, ct))
+			{
+				result = result with { NewPursuit = null };
+			}
 			ct.ThrowIfCancellationRequested();
 
 			// From here on it's real. The drop is read again in case you changed it meanwhile.

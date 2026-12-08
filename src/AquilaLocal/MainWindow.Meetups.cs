@@ -102,7 +102,12 @@ public partial class MainWindow
 		{
 			return false;
 		}
-		(string a, string b) = PickWeighted(pairs, ((string A, string B) p) => MeetupRules.Warmth(Relationships, p.A, p.B));
+		Dictionary<string, string> stories = ids.ToDictionary((string id) => id, (string id) => StoryTextFor(id, now), StringComparer.OrdinalIgnoreCase);
+		Dictionary<string, string> names = personas.ToDictionary((PersonaEntry p) => p.Id, (PersonaEntry p) => p.Name, StringComparer.OrdinalIgnoreCase);
+		(string a, string b) = PickWeighted(pairs, ((string A, string B) p) => MeetupRules.PairWeight(
+			MeetupRules.Warmth(Relationships, p.A, p.B),
+			MeetupRules.InStory(names[p.A], stories[p.A], names[p.B], stories[p.B]),
+			Meetups.LastBetween(p.A, p.B) == null));
 		// The more sociable today reaches out.
 		DailyState? da = Today.Load(a, now);
 		DailyState? db = Today.Load(b, now);
@@ -237,6 +242,23 @@ public partial class MainWindow
 			Whereabouts.Set(w);
 		}
 		await SittingAsync(started, "You arranged this" + (plan.What.Length > 0 ? ": " + plan.What : "") + ". You've just met up" + (plan.Place.Length > 0 ? " at " + plan.Place : "") + "; pick up from the plan you made, don't arrange it again.");
+	}
+
+	/// <summary>What a companion has going on right now, as text to look for other companions' names in.</summary>
+	private string StoryTextFor(string personaId, DateTimeOffset now)
+	{
+		List<string> parts = new List<string>();
+		try
+		{
+			parts.Add(CommitmentsLine(personaId));
+			LifeBook book = Life.Load(personaId);
+			parts.AddRange(book.ActivePursuits.Select((Pursuit p) => p.Title + " " + p.Want));
+			parts.AddRange(Journal.Read(personaId).Where((JournalEntry e) => now - e.At < TimeSpan.FromHours(24)).TakeLast(6).Select((JournalEntry e) => e.Text));
+		}
+		catch (Exception ex) when (ex is IOException || ex is PersonaConfigException || ex is UnauthorizedAccessException || ex is JsonException)
+		{
+		}
+		return string.Join("\n", parts);
 	}
 
 	private static T PickWeighted<T>(IReadOnlyList<T> items, Func<T, double> weight)
@@ -386,7 +408,7 @@ public partial class MainWindow
 		string other = m.NameOf(otherId);
 		string userName = UserNameForCompanions();
 		CompanionRuntime runtime = companion.Open(speakerId);
-		runtime.AboutUser = companion.LoadAboutYou().Render();
+		runtime.AboutUser = companion.AboutYouFor(speakerId);
 		runtime.Gestures = "";
 		runtime.Soundboard = "";
 		List<MeetupLine> lines = TalkLog.Last(m.Id, 60);

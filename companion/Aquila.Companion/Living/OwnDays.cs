@@ -361,6 +361,16 @@ public static class OwnDays
     /// The user is never there for what they do in their own time. Said in every prompt that writes about it, so no
     /// scene, piece of work or note claims "we" did something the user never did.
     /// </summary>
+    /// <summary>
+    /// New interests and pursuits stay true to who they are: their background, work, personality and what they
+    /// actually ran into. A small side-step is fine; a calling from nowhere isn't (an office worker suddenly
+    /// wanting a career nothing in his life points to).
+    /// </summary>
+    public const string Grounded =
+        "Anything new {s} takes up grows out of who {s} already is: {p} background, work, personality, current interests and what {s} really ran into. " +
+        "A small, believable side-step is fine (something near what {s} already does or loves, or a curiosity this very moment sparked). " +
+        "A whole new career, calling, profession or identity that nothing in {p} life points to is not, unless {p} personality sheet already leans that way; and a passing fact or a stranger's story is not enough to want to become something. ";
+
     public const string WithoutUser =
         "The user is not with {o} and wasn't there: {s} does this without them. Never write the user into it (not as company, not as \"we\" or \"us\", not as someone {s} met), " +
         "and never claim {s} and the user did something together unless it really happened in their chats. {S} may think of them, miss them or want to tell them about it later. ";
@@ -402,7 +412,7 @@ public static class OwnDays
         (night
             ? "It's the middle of the night and {s} has woken up and can't get back to sleep. {S} gets up and does something real: usually at home or close by, unless going out at night is who {s} is. "
             : "Pick from {p} pursuits (the things {s} actually wants right now), or start a new one if something is pulling at {o}. ") +
-        WithoutUser +
+        WithoutUser + Grounded +
         "Let {p} strongest drive, {p} personality, {p} interests, how {s} is today, what's been happening lately and what came up in talks (with the user or others) decide, the way they would for a real person; don't just pick the safest or most flattering thing. " +
         "A pursuit belongs to {p} own life: never one whose aim is the user or another companion (wanting them, reaching them, being with them); what {s} wants with them is for {p} chats with them, not an outing. Never go to where the user is. " +
         "Be concrete: a real kind of place and a specific thing to do there. Whatever {s} wants, including intimate or sexual things, is {hers} to go after honestly. " +
@@ -576,12 +586,12 @@ public static class OwnDays
         $"You write what really happens to {name} next, as a short scene from {{p}} own point of view (first person, past tense, about 120 to 280 words; shorter at night). " +
         "It's a real event in {p} life with consequences, not a daydream: concrete places, people, sights, what {s} said and did, and how it felt. " +
         "How it goes is already decided: " + Outcomes.Direction(outcome) + " " +
-        (surprise ? "Something {s} didn't plan for also happens: a person, a discovery, an invitation, an opportunity or a problem that could change what {s} cares about. " : "") +
+        (surprise ? "Something {s} didn't plan for also happens: a person, a discovery, an invitation, an opportunity or a problem, the kind that really turns up in {p} world and could matter to someone like {o}. " : "") +
         "Stay true to who {s} is; don't sanitise {o}. " + WithoutUser + "Never invent things about the user or the other companions. " +
         "Return only JSON {\"scene\":\"\",\"summary\":\"\",\"progress\":0,\"drive_met\":false,\"mood\":{\"word\":\"\",\"strength\":5,\"why\":\"\"},\"people\":[{\"name\":\"\",\"who\":\"\",\"feeling\":0}],\"place\":{\"name\":\"\",\"what\":\"\"},\"new_interest\":{\"name\":\"\",\"why\":\"\"},\"fading_interest\":\"\",\"pursuit_status\":\"going\",\"next_pursuit\":{\"title\":\"\",\"want\":\"\",\"drive\":\"\"},\"urge\":0.0,\"message_idea\":\"\",\"picture_moment\":\"\",\"post\":\"\"}. " +
         "summary: one sentence in the first person. progress: how much closer this got {o} to the pursuit (-1 to 3). drive_met: true if it really satisfied the drive the pursuit feeds. " +
         "mood: how {s} feels after, one word, 1 to 10, and why. people: anyone {s} met or saw (name, who they are to {o} in a few words, how {s} feels about them from -5 to 5); empty if nobody. place: the place's name and what it is. " +
-        "new_interest: only if something here genuinely caught {p} interest and {s}'d want more of it (a few words, and why); otherwise empty. fading_interest: one of {p} interests that's lost its pull, or empty. " +
+        Grounded + "new_interest: only if something here genuinely caught {p} interest and {s}'d want more of it, and it fits who {s} is (a few words, and why, saying what in {p} life it connects to); otherwise empty. fading_interest: one of {p} interests that's lost its pull, or empty. " +
         "pursuit_status: \"going\", \"done\" (only if it's truly achieved) or \"dropped\" (only if {s}'s honestly given up). next_pursuit: only if this made {o} want to go after something new; otherwise empty. " +
         "urge (0 to 1): how much {s} wants to tell the user about it right now (big news or something funny is high; an ordinary outing is low). message_idea: what {s}'d tell them, a few words, or empty. " +
         "picture_moment: the single most vivid moment, as a picture would show it, one sentence. " +

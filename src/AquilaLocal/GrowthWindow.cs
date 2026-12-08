@@ -226,6 +226,12 @@ public sealed class GrowthWindow : AquilaWindow
 				Build();
 				return false;
 			}
+			if (PersonaConfig.MinorAgeIn(sheet) is string young)
+			{
+				Say(name + "'s earlier wording says \u201C" + young + "\u201D, so it wasn't brought back. Companions are always adults.", bad: true);
+				Build();
+				return false;
+			}
 			config.PersonalitySheet = sheet;
 			config.Save(path);
 			host.Forget(personaId);
