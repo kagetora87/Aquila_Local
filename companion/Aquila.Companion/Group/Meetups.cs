@@ -426,6 +426,33 @@ public static class MeetupRules
     }
 
     /// <summary>Weight for picking who reaches out: the more they like each other, the likelier.</summary>
+    /// <summary>
+    /// Whether one is part of the other's story right now: their name comes up in what the other has going on
+    /// (plans, how recent scenes ended, pursuits, recent thoughts). Whole-word match on either side.
+    /// </summary>
+    public static bool InStory(string aName, string aStory, string bName, string bStory) =>
+        Names(bName, aStory) || Names(aName, bStory);
+
+    private static bool Names(string name, string text)
+    {
+        string n = (name ?? "").Trim();
+        return n.Length > 1 && System.Text.RegularExpressions.Regex.IsMatch(text ?? "", @"\b" + System.Text.RegularExpressions.Regex.Escape(n) + @"\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    }
+
+    /// <summary>How much more likely a pair in each other's story is picked.</summary>
+    public const double StoryPull = 4.0;
+
+    /// <summary>How much more likely a pair that knows each other but has never talked is picked (so someone new gets to know people).</summary>
+    public const double NeverTalked = 2.5;
+
+    /// <summary>
+    /// How likely this pair is picked to talk: warmer pairs more, and much more when one is part of the other's
+    /// story right now or they've never talked yet. Otherwise an old warm pair took nearly every talk and a new
+    /// companion, whose relationships you'd just set, never got one.
+    /// </summary>
+    public static double PairWeight(double warmth, bool inStory, bool neverTalked) =>
+        warmth * (inStory ? StoryPull : 1.0) * (neverTalked ? NeverTalked : 1.0);
+
     public static double Warmth(RelationshipBook book, string a, string b) => 1.0 + Math.Max(0, book.ScoreOf(a, b) + book.ScoreOf(b, a)) / 4.0;
 }
 

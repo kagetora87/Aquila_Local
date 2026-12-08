@@ -163,6 +163,11 @@ public sealed class BalanceWindow : AquilaWindow
 				Say(W(name + "'s personality changed while this was being written, so it wasn't touched. Press Suggest again."), bad: true);
 				return;
 			}
+			if (PersonaConfig.MinorAgeIn(after) is string young)
+			{
+				Say(name + "'s new wording says \u201C" + young + "\u201D, so it wasn't saved. Companions are always adults.", bad: true);
+				return;
+			}
 			config.PersonalitySheet = after;
 			config.Save(path);
 			host.Forget(personaId);

@@ -416,7 +416,7 @@ public static class Playground
             "mood: how you feel after, one word, 1 to 10, and why. " +
             (self
                 ? "new_interest, pursuit, pursuit_help and new_pursuit: always empty. "
-                : "new_interest: only if it truly opened something you'd want more of (a few words, and why); otherwise empty. pursuit: the id of one of your pursuits this really helps, or empty; pursuit_help: how, one sentence. " +
+                : "Anything new you take up has to fit who you already are (your background, work, personality, interests); a career or calling nothing in your life points to is not an interest. new_interest: only if it truly opened something you'd want more of (a few words, and why); otherwise empty. pursuit: the id of one of your pursuits this really helps, or empty; pursuit_help: how, one sentence. " +
                   "new_pursuit: only if it makes you want to go after something new of your own; otherwise empty. ") +
             $"{userName} isn't with you while you read: never write as if you did something together that didn't really happen in your chats. " +
             $"leave_for_user: only if it made you want to make or write something for {userName} (a reply, an essay, an idea, a poem, a list of questions, a plan): the real thing itself in text (up to about 400 words), a title, one or two words for what it is, and a short note to go with it; otherwise all empty. " +
@@ -443,7 +443,7 @@ public static class Playground
             "takeaway: only if these are the last ones (or you're stopping): what you take from them all, one to three sentences; otherwise empty. mood: how you feel after, one word, 1 to 10, and why. " +
             (self
                 ? "new_interest, pursuit, pursuit_help and new_pursuit: always empty. "
-                : "new_interest: only if they truly opened something you'd want more of; otherwise empty. pursuit: the id of one of your pursuits they really help, or empty; pursuit_help: how, one sentence. new_pursuit: only if they make you want to go after something new; otherwise empty. ") +
+                : "Anything new you take up has to fit who you already are (your background, work, personality, interests); a career or calling nothing in your life points to is not an interest. new_interest: only if they truly opened something you'd want more of; otherwise empty. pursuit: the id of one of your pursuits they really help, or empty; pursuit_help: how, one sentence. new_pursuit: only if they make you want to go after something new; otherwise empty. ") +
             $"{userName} isn't with you while you look: never write as if you did something together that didn't really happen in your chats. " +
             $"leave_for_user: only if they made you want to make or write something for {userName} (a reply, a story about one, a poem, an idea): the real thing itself in text (up to about 400 words), a title, one or two words for what it is, and a short note; otherwise all empty. " +
             $"urge (0 to 1): how much you want to message {userName} about them right now. message_idea: what you'd say, a few words, or empty. " +

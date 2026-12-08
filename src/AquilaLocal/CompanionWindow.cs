@@ -750,6 +750,7 @@ public sealed class CompanionWindow : AquilaWindow
 			try
 			{
 				PersonaConfig edited = host.Registry.LoadConfig(personaId);
+				PersonaConfig.RequireAdultText(edited.Name, sheet.Text);
 				edited.PersonalitySheet = sheet.Text.Trim();
 				edited.Drift.Text = drift.Text.Trim();
 				edited.Drift.Unlocked = unlocked.IsChecked == true;

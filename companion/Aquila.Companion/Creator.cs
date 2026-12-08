@@ -342,6 +342,7 @@ public sealed class CompanionDraft
                 if (Age < PersonaConfig.MinAge || Age > PersonaConfig.MaxAge) missing.Add($"Age must be {PersonaConfig.MinAge} or older (companions are always adults).");
                 if (Personality.Trim().Length < MinPersonalityChars) missing.Add("Describe their personality in a sentence or two at least.");
                 if (Personality.Length > MaxPersonalityChars) missing.Add($"Keep the personality under {MaxPersonalityChars} characters.");
+                if (PersonaConfig.MinorAgeIn(Personality + "\n" + Occupation + "\n" + Looks + "\n" + Tagline) is string young) missing.Add($"The description says \u201C{young}\u201D. Companions are always adults: make it 18 or older.");
                 if (EyeColour.Trim().Length == 0) missing.Add("Choose an eye colour.");
                 if (Feature.Trim().Length == 0) missing.Add("Give them one distinctive feature that's always visible (like a beauty mark or a small scar).");
                 if (Tagline.Length > PersonaConfig.MaxTaglineChars) missing.Add($"Keep the card description under {PersonaConfig.MaxTaglineChars} characters.");
@@ -425,6 +426,36 @@ public sealed class CompanionDraft
         string looks = Pictures.SeedCaption.For(Name.Trim().Length > 0 ? Name.Trim() : "A new companion", Appearance(), withOutfit: true);
         string more = Regex.Replace(extra ?? "", @"\s+", " ").Trim();
         string prompt = $"Portrait of an adult {Word}, upper body from the waist up, looking at the camera with a gentle natural expression. {looks}. {(more.Length > 0 ? more.TrimEnd('.') + ". " : "")}Background: {BackgroundText}. Style: {ArtStyleText}, soft flattering light, detailed.";
+        return prompt.Length > Pictures.PicturePrompt.MaxPromptChars ? prompt[..Pictures.PicturePrompt.MaxPromptChars] : prompt;
+    }
+
+    /// <summary>
+    /// The portrait for the anime engine, which reads short tags, not sentences: who (a man gets 1boy and male
+    /// focus, or that model draws a girl), the outfit, then their looks, the shot, the backdrop and the style.
+    /// </summary>
+    public string PortraitTags(string extra = "")
+    {
+        static string T(string x) => Regex.Replace((x ?? "").Trim().TrimEnd('.'), @"\s+", " ").Trim().Trim(',').Trim();
+        static string NoArticle(string x) => Regex.Replace(T(x), @"^(an?|the)\s+", "", RegexOptions.IgnoreCase);
+        bool male = Genders.IsMale(Gender);
+        string ethnicity = Option(CreatorKinds.Ethnicity)?.Text ?? "";
+        string background = Regex.Replace(Background ?? "", @"\s+", " ").Trim();
+        var tags = new List<string>
+        {
+            male ? "1boy, male focus, solo, adult, mature male" : "1girl, solo, adult, mature female",
+            NoArticle(Outfit.Trim().Length > 0 ? Outfit : DefaultOutfit),
+            T(HairColour).ToLowerInvariant() + " " + NoArticle(HairText),
+            T(EyeColour).ToLowerInvariant() + " eyes",
+            ethnicity.Length > 0 ? T(ethnicity) : "",
+            NoArticle(male ? Option(CreatorKinds.Body)?.Text ?? "" : BodyText),
+            NoArticle(Feature),
+            T(Looks),
+            T(extra),
+            "upper body, looking at viewer, light smile",
+            background.Length == 0 || background == CreatorOptions.Backgrounds[0].Label ? "simple background" : NoArticle(BackgroundText),
+            "soft lighting, blurred background, clean lineart, soft cel shading"
+        };
+        string prompt = string.Join(", ", tags.Where(t => t.Trim().Length > 0));
         return prompt.Length > Pictures.PicturePrompt.MaxPromptChars ? prompt[..Pictures.PicturePrompt.MaxPromptChars] : prompt;
     }
 

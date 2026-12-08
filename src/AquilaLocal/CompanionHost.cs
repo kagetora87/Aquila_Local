@@ -461,6 +461,43 @@ public sealed class CompanionHost : IDisposable
 		}
 	}
 
+	/// <summary>What a companion who doesn't know you is told about you instead of your profile.</summary>
+	public const string StrangerToYou = "You don't know the person you'd be talking with here: you've never met, and you know nothing about them (not their name beyond what they tell you, their job, their past, their looks or their life) except what they've told you themselves in your chats. Never act as if you knew them.";
+
+	/// <summary>
+	/// Your profile as this companion knows it: all of it, or, when Relationships on their card says you're
+	/// strangers, nothing beyond that they don't know you.
+	/// </summary>
+	public string AboutYouFor(string personaId)
+	{
+		if (StrangerToYouCheck(personaId))
+		{
+			return StrangerToYou;
+		}
+		return LoadAboutYou().Render();
+	}
+
+	/// <summary>Your looks as this companion pictures them: empty for a companion who doesn't know you.</summary>
+	public string YourLooksFor(string personaId, string imageOfYou) =>
+		StrangerToYouCheck(personaId) ? "" : imageOfYou.Trim().Length > 0 ? imageOfYou : LoadAboutYou().Appearance;
+
+	/// <summary>Whether Relationships on their card says they don't know you.</summary>
+	public bool StrangerToYouCheck(string personaId)
+	{
+		if (string.IsNullOrEmpty(personaId))
+		{
+			return false;
+		}
+		try
+		{
+			return new AquilaLocal.Companion.Group.RelationshipBook(Path.Combine(Registry.Root, "relationships.json")).StrangerToUser(personaId);
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Text.Json.JsonException || ex is PersonaConfigException)
+		{
+			return false;
+		}
+	}
+
 	public void SaveAboutYou(AboutYou about)
 	{
 		Directory.CreateDirectory(Registry.Root);

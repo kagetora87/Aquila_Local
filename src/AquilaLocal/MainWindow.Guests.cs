@@ -609,7 +609,7 @@ public partial class MainWindow
 			bool thinking = settings.Thinking;
 			int thinkLimit = thinking ? 2600 : 0;
 			CompanionRuntime runtime = companion.Open(guest.PersonaId);
-			runtime.AboutUser = companion.LoadAboutYou().Render();
+			runtime.AboutUser = companion.AboutYouFor(guest.PersonaId);
 			string gesturePrompt = GesturePromptFor(guest.PersonaId);
 			runtime.Gestures = gesturePrompt;
 			try

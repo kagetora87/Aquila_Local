@@ -352,6 +352,51 @@ public sealed class PersonaConfig
         File.Move(tmp, path, overwrite: true);
     }
 
+    private static readonly string[] YoungWords = { "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen" };
+
+    // Only an age that says what they are now ("a 17-year-old", "you are seventeen years old"), never a memory
+    // ("when she was ten years old"), which a backstory may well hold.
+    private static readonly System.Text.RegularExpressions.Regex AgeNumber = new(@"\b(?:a|an|is|are|am|you're|he's|she's|i'm)\s+(\d{1,2})\s*-?\s*years?\s*-?\s*old\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    private static readonly System.Text.RegularExpressions.Regex AgeWord = new(@"\b(?:a|an|is|are|am|you're|he's|she's|i'm)\s+(" + string.Join("|", YoungWords) + @")\s*-?\s*years?\s*-?\s*old\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    private static readonly System.Text.RegularExpressions.Regex Schoolkid = new(@"\b(underage|under-age|high[- ]schooler|high school student|still in high school|middle[- ]schooler|middle school student|junior high student)\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// The words in a personality sheet (or any persona text) that make them younger than 18 ("a seventeen-year-old",
+    /// "aged 16", "a high school student"), or null. Companions are always adults, whatever the age box says.
+    /// </summary>
+    public static string? MinorAgeIn(string? text)
+    {
+        string t = text ?? "";
+        foreach (System.Text.RegularExpressions.Match m in AgeNumber.Matches(t))
+        {
+            if (int.TryParse(m.Groups[1].Value, out int age) && age >= 1 && age < MinAge)
+            {
+                return m.Value.Trim();
+            }
+        }
+        System.Text.RegularExpressions.Match w = AgeWord.Match(t);
+        if (w.Success)
+        {
+            return w.Value.Trim();
+        }
+        System.Text.RegularExpressions.Match k = Schoolkid.Match(t);
+        return k.Success ? k.Value.Trim() : null;
+    }
+
+    /// <summary>Throws when persona text makes them under 18.</summary>
+    public static void RequireAdultText(string name, string? text)
+    {
+        if (MinorAgeIn(text) is string found)
+        {
+            throw new PersonaConfigException($"{name}'s description says \u201C{found}\u201D. Companions are always adults: change it to 18 or older.");
+        }
+    }
+
     /// <summary>Structural errors that make the config unusable. Throws on the first one.</summary>
     public void ValidateShape()
     {
