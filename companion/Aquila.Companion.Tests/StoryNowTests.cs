@@ -61,4 +61,15 @@ public sealed class StoryNowTests
         Assert.Empty(again.StandingFor("tanya", Now.AddDays(4)));
         Assert.Contains("isn't coming home tonight", Endings.Prompt("Ru"));
     }
+
+    [Fact]
+    public void Endings_she_wasnt_there_for_are_left_out()
+    {
+        using var dir = new TempDir();
+        var endings = new Endings(dir.File("standing.json"));
+        endings.Apply(new EndingRead(new[] { "Ru and Tanya stayed in bed all evening." }, Array.Empty<string>()), "tanyaChat", new[] { "tanya", "kayla" }, Now, Now);
+        Assert.Single(endings.StandingFor("kayla", Now));
+        Assert.Empty(endings.StandingFor("kayla", Now, n => n.ChatId != "tanyaChat"));
+        Assert.Single(endings.StandingFor("tanya", Now, n => true));
+    }
 }

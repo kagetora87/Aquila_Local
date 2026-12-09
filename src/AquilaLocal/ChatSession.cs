@@ -11,6 +11,9 @@ public class ChatSession
 	/// <summary>Where the story is right now in this chat ("her apartment, living room"). Set by you or by her; empty until someone sets it.</summary>
 	public string Location { get; set; } = "";
 
+	/// <summary>When <see cref="Location"/> was last changed (null in older chats): a move is the story moving, a save isn't.</summary>
+	public DateTimeOffset? LocationAt { get; set; }
+
 	/// <summary>The real town the story is in ("Portland, Oregon, USA"), for the weather and local time; empty uses the place's or her own town.</summary>
 	public string Town { get; set; } = "";
 
