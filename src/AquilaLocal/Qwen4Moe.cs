@@ -120,9 +120,20 @@ public static class Qwen4Moe
 		{
 			return p;
 		}
-		if (thinking && Number(p, "max_tokens") is double limit && limit > 0)
+		if (Number(p, "max_tokens") is double limit && limit > 0)
 		{
-			p["max_tokens"] = (int)limit + 512;
+			int room = (int)limit;
+			if (p["response_format"] != null)
+			{
+				// A JSON answer cut off by the limit used to be thrown away whole ("Answer for me" came back empty,
+				// thoughts and outings silently failed): it writes about twice what Gemma does, so give it twice the room.
+				room = Math.Max(room * 2, room + 600);
+			}
+			if (thinking)
+			{
+				room += 512;
+			}
+			p["max_tokens"] = room;
 		}
 		p["temperature"] = Math.Min(Number(p, "temperature") ?? 0.7, 0.7);
 		p["top_p"] = Math.Min(Number(p, "top_p") ?? 0.95, 0.95);
@@ -132,7 +143,14 @@ public static class Qwen4Moe
 		return p;
 	}
 
-	public const string TightNote = "Keep each reply tight: say each thing once, stop when the moment lands, and never pad a reply to fill space.";
+	/// <summary>
+	/// Its own voice runs literary: quirky asides, clever metaphors, wry self-aware narration, long novel-style
+	/// paragraphs ("like reading a hipster's novel", Takeru, Dec 2026). The story ideas it invents are welcome; the
+	/// prose style isn't. Every prompt asks for plain, spoken writing instead.
+	/// </summary>
+	public const string TightNote = "How to write: like a real person talking or texting, not like a novelist. Plain everyday words, mostly what people say and do, short sentences. " +
+		"No clever metaphors, quirky asides, wry observations about yourself, or poetic description; no em-dashes. Keep any narration to a brief line of action. " +
+		"Say each thing once, stop when the moment lands, and never pad to fill space. Inventing fresh story details is good; dressing them up in fancy prose is not.";
 
 	private static double? Number(JsonObject p, string key)
 	{
