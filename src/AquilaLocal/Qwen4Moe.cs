@@ -94,8 +94,7 @@ public static class Qwen4Moe
 	/// defaults enable_thinking to true, so "off" alone fails with "Conflicting thinking settings"); when thinking
 	/// is on it thinks briefly ("low"), which suits roleplay. Sampling: Qwen's own recommendation (temperature at most
 	/// 0.7, top_p 0.95, top_k 20, repeat penalty at most 1.05); lower temperatures that a chore asked for are kept.
-	/// It tends to run long, so every prompt carries a short note to keep replies tight, and thinking gets a little
-	/// room of its own so it doesn't eat the reply. <paramref name="counting"/>: only what changes the prompt.
+	/// JSON answers get twice the room and thinking a little room of its own, so neither is cut off. <paramref name="counting"/>: only what changes the prompt.
 	/// </summary>
 	public static JsonObject Adapt(JsonObject payload, bool counting)
 	{
@@ -112,10 +111,6 @@ public static class Qwen4Moe
 		kwargs["enable_thinking"] = thinking;
 		kwargs["reasoning_effort"] = thinking ? "low" : "off";
 		p["chat_template_kwargs"] = kwargs;
-		if (p["messages"] is JsonArray messages && messages.Count > 0 && messages[0] is JsonObject first && (string?)first["role"] == "system" && first["content"] is JsonValue value && value.TryGetValue(out string? text) && text != null && !text.Contains(TightNote, StringComparison.Ordinal))
-		{
-			first["content"] = text.TrimEnd() + "\n\n" + TightNote;
-		}
 		if (counting)
 		{
 			return p;
@@ -143,17 +138,9 @@ public static class Qwen4Moe
 		return p;
 	}
 
-	/// <summary>
-	/// Its own voice runs literary: quirky asides, clever metaphors, wry self-aware narration, long novel-style
-	/// paragraphs ("like reading a hipster's novel", Takeru, Dec 2026). The story ideas it invents are welcome; the
-	/// prose style isn't, nor the length (Tanya averaged 512 words a reply on it against 89 on Gemma). Every prompt asks
-	/// for plain, spoken writing of a natural length instead, as a default that a companion's own described way of
-	/// talking overrides (Takeru wants personalities to win).
-	/// </summary>
-	public const string TightNote = "How to write (defaults: if the character description above says how this character talks or writes, such as poetic, flowery, formal, chatty or long-winded, follow that instead of these defaults): like a real person talking or texting, not like a novelist. Plain everyday words, mostly what people say and do, short sentences. " +
-		"No clever metaphors, quirky asides, wry observations about yourself, or poetic description; no em-dashes. Keep any narration to a brief line of action. " +
-		"Keep replies about as long as a person would actually say or text in the moment: most are a short paragraph or two (under about 150 words); go longer only when a scene is truly moving forward. " +
-		"Say each thing once, stop when the moment lands, and never pad to fill space. Inventing fresh story details is good; dressing them up in fancy prose is not.";
+	// Its own voice runs literary (quirky asides, clever metaphors, long novel-style paragraphs: "like reading a
+	// hipster's novel", Takeru, Dec 2026; Tanya averaged 512 words a reply on it against 89 on Gemma). The plain-spoken
+	// style note that counters it is now a file Takeru can edit himself: see WritingStyle (Data\writing-style\qwen4.txt).
 
 	private static double? Number(JsonObject p, string key)
 	{

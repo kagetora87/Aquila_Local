@@ -249,8 +249,11 @@ public sealed class Engine : IDisposable
 
 	public event Action<string>? Status;
 
+	private readonly string dataRoot;
+
 	public Engine(string dataRoot)
 	{
+		this.dataRoot = dataRoot;
 		logPath = Path.Combine(dataRoot, "logs", "engine.log");
 		slotFolder = Path.Combine(dataRoot, "engine-cache");
 	}
@@ -631,6 +634,7 @@ public sealed class Engine : IDisposable
 							PooledWith = pool;
 							LoadedModelPath = modelPath;
 							LoadedModel = modelInfo;
+							StyleFile = WritingStyle.Ensure(dataRoot, modelPath, modelInfo);
 							await RestoreFromLastTimeAsync(next, token);
 							this.Status?.Invoke(pool.Count > 0 ? "Model ready, shared with " + string.Join(" and ", pool.Select((AquilaLocal.Companion.Helpers.PoolMember m) => m.Name)) : "Model ready");
 							return;
@@ -757,6 +761,10 @@ public sealed class Engine : IDisposable
 		{
 			payload = Qwen4Moe.Adapt(payload, counting: endpoint != "v1/chat/completions");
 		}
+		if (endpoint.StartsWith("v1/chat/completions", StringComparison.Ordinal) && WritingStyle.Read(StyleFile) is { Length: > 0 } style)
+		{
+			payload = WithStyle(payload, style);
+		}
 		using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, endpoint)
 		{
 			Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json")
@@ -771,6 +779,21 @@ public sealed class Engine : IDisposable
 		}
 		return response;
 	}
+
+	/// <summary>Your own writing-style note for this model (Data\writing-style), added after the first instruction.</summary>
+	private static JsonObject WithStyle(JsonObject payload, string style)
+	{
+		if (payload["messages"] is not JsonArray messages || messages.Count == 0 || messages[0] is not JsonObject first || (string?)first["role"] != "system" || first["content"] is not JsonValue value || !value.TryGetValue(out string? text) || text == null)
+		{
+			return payload;
+		}
+		JsonObject copy = (JsonObject)payload.DeepClone();
+		((JsonObject)((JsonArray)copy["messages"]!)[0]!)["content"] = text.TrimEnd() + "\n\n" + style;
+		return copy;
+	}
+
+	/// <summary>The writing-style file for the loaded model (empty when nothing is loaded).</summary>
+	public string StyleFile { get; private set; } = "";
 
 	/// <summary>
 	/// A background chore: on a helper PC's model when one can take it, otherwise here on the second slot. Use it only
@@ -942,6 +965,7 @@ public sealed class Engine : IDisposable
 		PooledWith = Array.Empty<AquilaLocal.Companion.Helpers.PoolMember>();
 		LoadedModelPath = "";
 		LoadedModel = null;
+		StyleFile = "";
 		SlotContext = null;
 		SupportsDry = false;
 		http?.Dispose();

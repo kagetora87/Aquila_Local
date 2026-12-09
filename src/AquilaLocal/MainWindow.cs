@@ -997,6 +997,27 @@ public partial class MainWindow : AquilaWindow
 		}
 	}
 
+	/// <summary>Opens the chosen model's writing-style note (Data\writing-style) in Notepad, creating it if needed.</summary>
+	private void WritingStyle_Click(object sender, RoutedEventArgs e)
+	{
+		if (settings.ModelPath.Length == 0 || !File.Exists(settings.ModelPath))
+		{
+			Notice("Choose a model first; each model has its own writing-style note.");
+			return;
+		}
+		try
+		{
+			ModelInfo info = modelInfoReady ? modelInfo : ModelInfo.Read(settings.ModelPath);
+			string file = WritingStyle.Ensure(store.Root, settings.ModelPath, info);
+			System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("notepad.exe") { ArgumentList = { file }, UseShellExecute = false });
+			StatusText.Text = "Writing style opened in Notepad. Save it (Ctrl+S) and the next reply uses it.";
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException)
+		{
+			Notice("Couldn't open the writing-style note: " + ex.Message);
+		}
+	}
+
 	private async Task SelectModelAsync(string path)
 	{
 		if (Path.GetFileName(path).Contains("mmproj", StringComparison.OrdinalIgnoreCase))
