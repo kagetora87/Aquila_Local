@@ -1,7 +1,7 @@
 name: build
 on:
   push:
-    branches: ['claude/project-thread-g009h2', 'claude/project-thread-juwf6c', 'claude/project-thread-b2boe2', 'claude/project-thread-odxn4z', 'claude/project-thread-xkbt9w', 'claude/project-thread-hmjy4z', 'claude/project-thread-0f08z9', 'claude/project-thread-0w1exs', 'claude/project-thread-64nodk', 'claude/project-thread-qbwrqp', 'claude/project-thread-t33h38', 'claude/project-thread-0amu4f', 'claude/project-thread-nk5ov5', 'main']
+    branches: ['claude/project-thread-g009h2', 'claude/project-thread-juwf6c', 'claude/project-thread-b2boe2', 'claude/project-thread-odxn4z', 'claude/project-thread-xkbt9w', 'claude/project-thread-hmjy4z', 'claude/project-thread-0f08z9', 'claude/project-thread-0w1exs', 'claude/project-thread-64nodk', 'claude/project-thread-qbwrqp', 'claude/project-thread-t33h38', 'claude/project-thread-0amu4f', 'claude/project-thread-nk5ov5', 'claude/project-thread-qddz6j', 'main']
     paths: ['src/**', 'companion/**', 'helper/**', 'android/**', '.github/workflows/**']
   workflow_dispatch:
 permissions:

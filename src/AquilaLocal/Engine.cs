@@ -182,6 +182,9 @@ public sealed class Engine : IDisposable
 
 	public int Port { get; private set; }
 
+	/// <summary>What the engine has loaded right now (null when stopped): some models need their own request settings.</summary>
+	public ModelInfo? LoadedModel { get; private set; }
+
 	public bool SupportsDry { get; private set; }
 
 	public int? SlotContext { get; private set; }
@@ -404,6 +407,10 @@ public sealed class Engine : IDisposable
 		{
 			throw new ArgumentException("Choose the language model as Model, and its mmproj file as Vision projector.");
 		}
+		if (ModelFiles.MissingPart(modelPath) is string missingPart)
+		{
+			throw new FileNotFoundException("This model comes in several files, and " + missingPart + " isn't beside the first part. Put it in the same folder, then load again.");
+		}
 		if (modelInfo.MetadataKnown && settings.Context > modelInfo.NativeContext)
 		{
 			throw new ArgumentException($"This model declares a {modelInfo.NativeContext:N0}-token native context. Lower the context slider before loading.");
@@ -429,7 +436,7 @@ public sealed class Engine : IDisposable
 		{
 			// Only a CPU load needs the whole model in system RAM. With GPU offload most of it goes to
 			// video memory, so just make sure Windows has some breathing room.
-			ulong num = (ulong)((inferenceLaunch.CpuOnly || !inferenceLaunch.FullOffload) ? (new FileInfo(modelPath).Length + ((projectorPath.Length > 0) ? new FileInfo(projectorPath).Length : 0) + 805306368) : 1610612736);
+			ulong num = (ulong)((inferenceLaunch.CpuOnly || !inferenceLaunch.FullOffload) ? (ModelFiles.TotalBytes(modelPath) + ((projectorPath.Length > 0) ? new FileInfo(projectorPath).Length : 0) + 805306368) : (1610612736 + inferenceLaunch.HostBytes));
 			if (!inferenceLaunch.CpuOnly && !inferenceLaunch.FullOffload)
 			{
 				num /= 2uL;
@@ -506,8 +513,10 @@ public sealed class Engine : IDisposable
 			"--jinja",
 			"--reasoning-format",
 			"deepseek",
+			// Room the engine's own fitting leaves free on the card, in MiB. On engine b13085, 1024 pushed one of Gemma
+			// 4 31B's layers off the card (35 -> 27 tokens/s, measured on the laptop); 512 keeps it at full speed.
 			"--fit-target",
-			"1024"
+			"512"
 		});
 		Arg(new string[10]
 		{
@@ -621,6 +630,7 @@ public sealed class Engine : IDisposable
 							fingerprint = next;
 							PooledWith = pool;
 							LoadedModelPath = modelPath;
+							LoadedModel = modelInfo;
 							await RestoreFromLastTimeAsync(next, token);
 							this.Status?.Invoke(pool.Count > 0 ? "Model ready, shared with " + string.Join(" and ", pool.Select((AquilaLocal.Companion.Helpers.PoolMember m) => m.Name)) : "Model ready");
 							return;
@@ -742,6 +752,10 @@ public sealed class Engine : IDisposable
 		if (!Ready || http == null)
 		{
 			throw new IOException("The model is not loaded. Load it again from the Model panel.");
+		}
+		if (LoadedModel is { IsQwen4Moe: true } && endpoint.StartsWith("v1/chat/completions", StringComparison.Ordinal))
+		{
+			payload = Qwen4Moe.Adapt(payload, counting: endpoint != "v1/chat/completions");
 		}
 		using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, endpoint)
 		{
@@ -927,6 +941,7 @@ public sealed class Engine : IDisposable
 		fingerprint = "";
 		PooledWith = Array.Empty<AquilaLocal.Companion.Helpers.PoolMember>();
 		LoadedModelPath = "";
+		LoadedModel = null;
 		SlotContext = null;
 		SupportsDry = false;
 		http?.Dispose();

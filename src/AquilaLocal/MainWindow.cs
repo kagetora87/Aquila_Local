@@ -942,7 +942,7 @@ public partial class MainWindow : AquilaWindow
 		{
 			string path = Path.Combine(AppContext.BaseDirectory, "models");
 			List<InstalledModel> list = (Directory.Exists(path) ? (from p in Directory.EnumerateFiles(path, "*.gguf")
-				where !Path.GetFileName(p).Contains("mmproj", StringComparison.OrdinalIgnoreCase)
+				where ModelFiles.IsChoosable(p)
 				select new InstalledModel(Path.GetFileNameWithoutExtension(p), p) into p
 				orderby p.Name
 				select p).ToList() : new List<InstalledModel>());
@@ -1002,6 +1002,16 @@ public partial class MainWindow : AquilaWindow
 		if (Path.GetFileName(path).Contains("mmproj", StringComparison.OrdinalIgnoreCase))
 		{
 			Notice("Choose the language model here. Select mmproj under Vision projector.");
+			return;
+		}
+		if (ModelFiles.IsLaterPart(path))
+		{
+			// Part 2 of a split model isn't a model of its own: choose the first part, which loads them all.
+			path = ModelFiles.Parts(path)[0];
+		}
+		if (ModelFiles.MissingPart(path) is string missingPart)
+		{
+			Notice("This model comes in several files, and " + missingPart + " isn't in the same folder yet. Put it beside the first part, then choose the model again.");
 			return;
 		}
 		engine.Stop();

@@ -18,9 +18,13 @@ public sealed record ModelInfo(string Name, string Architecture, int NativeConte
 	/// </summary>
 	public long FixedKvBytes { get; init; }
 
+	/// <summary>Qwen4 35B-A3B and its relatives: a mixture-of-experts model bigger than the card, with a large
+	/// per-layer word table. It needs its own launch plan (<see cref="Qwen4Moe"/>) and request settings.</summary>
+	public bool IsQwen4Moe => ExpertCount > 1 && (Architecture.StartsWith("qwen4", StringComparison.OrdinalIgnoreCase) || Name.Contains("qwen4", StringComparison.OrdinalIgnoreCase));
+
 	public static ModelInfo Unknown(string path)
 	{
-		return new ModelInfo(Path.GetFileNameWithoutExtension(path), "unknown", 32768, File.Exists(path) ? new FileInfo(path).Length : 0, 262144.0, MetadataKnown: false);
+		return new ModelInfo(Path.GetFileNameWithoutExtension(path), "unknown", 32768, ModelFiles.TotalBytes(path), 262144.0, MetadataKnown: false);
 	}
 
 	public static string FindProjector(string path)
@@ -137,7 +141,7 @@ public sealed record ModelInfo(string Name, string Architecture, int NativeConte
 						// llama.cpp keeps the window plus a batch for each sliding layer; count two windows to be safe.
 						fixedKv = (long)(fixedPerToken * Math.Max(window, 1.0) * 2.0);
 					}
-					return new ModelInfo(values.GetValueOrDefault("general.name")?.ToString() ?? Path.GetFileNameWithoutExtension(path), architecture, nativeContext, stream.Length, kvBytesPerToken, values.ContainsKey(architecture + ".context_length"))
+					return new ModelInfo(values.GetValueOrDefault("general.name")?.ToString() ?? Path.GetFileNameWithoutExtension(path), architecture, nativeContext, ModelFiles.TotalBytes(path), kvBytesPerToken, values.ContainsKey(architecture + ".context_length"))
 					{
 						ExpertCount = (int)Math.Clamp(Number("expert_count", 0.0), 0.0, 65536.0),
 						BlockCount = (int)Math.Clamp(num4, 0.0, 999.0),

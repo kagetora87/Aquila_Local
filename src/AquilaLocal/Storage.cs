@@ -47,7 +47,7 @@ public sealed class Storage
 		if (string.IsNullOrEmpty(settings.ModelPath) || !File.Exists(settings.ModelPath))
 		{
 			settings.ModelPath = (Directory.Exists(Path.Combine(AppContext.BaseDirectory, "models")) ? ((from p in Directory.EnumerateFiles(Path.Combine(AppContext.BaseDirectory, "models"), "*.gguf")
-				where !Path.GetFileName(p).Contains("mmproj", StringComparison.OrdinalIgnoreCase)
+				where ModelFiles.IsChoosable(p)
 				select p).FirstOrDefault() ?? "") : "");
 		}
 		if (!string.IsNullOrEmpty(settings.ProjectorPath) && !File.Exists(settings.ProjectorPath))
