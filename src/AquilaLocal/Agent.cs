@@ -955,6 +955,7 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 			place = place.Substring(0, MaxLocationLength).Trim();
 		}
 		session.Location = place;
+		session.LocationAt = DateTimeOffset.Now;
 		try
 		{
 			string town = (JsonNode.Parse(arguments)?["town"]?.GetValue<string>() ?? "").Trim();

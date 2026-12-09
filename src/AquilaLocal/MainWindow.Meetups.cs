@@ -543,7 +543,7 @@ public partial class MainWindow
 		foreach (ChatSession chat in ScenesOf(personaId, 3, calls: true))
 		{
 			string with = (chat.IsCall ? "on a call " : "") + (chat.PersonaId == personaId ? "with " + userName : "with " + userName + " and " + chat.PersonaName + ", in " + chat.PersonaName + "'s place in the story");
-			foreach (Turn t in chat.Turns.Where((Turn t) => t.Status == "complete").TakeLast(count))
+			foreach (Turn t in TurnsSeenBy(chat, personaId).Where((Turn t) => t.Status == "complete").TakeLast(count))
 			{
 				if (!t.Unprompted && t.User.Trim().Length > 0)
 				{
@@ -577,7 +577,7 @@ public partial class MainWindow
 	private async Task<Whereabouts?> WhereNowAsync(string personaId, string name, DateTimeOffset now, CancellationToken ct)
 	{
 		Whereabouts? before = Whereabouts.Get(personaId);
-		DateTimeOffset lastChat = ScenesOf(personaId, 1).Select(LastMomentOf).DefaultIfEmpty(DateTimeOffset.MinValue).Max();
+		DateTimeOffset lastChat = ScenesOf(personaId, 1).Select((ChatSession c) => SceneTimeOf(c, personaId)).DefaultIfEmpty(DateTimeOffset.MinValue).Max();
 		if (before != null && now - before.At < TimeSpan.FromMinutes(45) && before.At > lastChat && (before.Until == null || before.Until > now))
 		{
 			return before;

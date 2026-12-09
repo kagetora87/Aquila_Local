@@ -26,22 +26,163 @@ public partial class MainWindow
 		return t == null ? DateTimeOffset.MinValue : t.AnsweredAt ?? t.Created;
 	}
 
-	/// <summary>Chats she's been in (her own, or someone else's as a guest), latest scene first.</summary>
+	/// <summary>
+	/// The turns of a chat she was really there for: all of her own chat; in someone else's chat only from each time
+	/// she arrived until she left. A guest who left doesn't see what happens after (Kayla gone home doesn't watch
+	/// you and Tanya carry on).
+	/// </summary>
+	internal static List<Turn> TurnsSeenBy(ChatSession c, string personaId)
+	{
+		if (c.PersonaId == personaId)
+		{
+			return c.Turns;
+		}
+		List<Turn> seen = new List<Turn>();
+		if (personaId.Length == 0)
+		{
+			return seen;
+		}
+		bool marked = c.Turns.Any((Turn t) => t.Arrival && t.SpeakerId == personaId);
+		ChatGuest? guest = c.Guests.LastOrDefault((ChatGuest g) => g.PersonaId == personaId);
+		if (!marked)
+		{
+			// Older chats without arrival marks: from when she joined, and only up to her own last words if she's gone.
+			if (guest == null)
+			{
+				return seen;
+			}
+			int lastOwn = c.Turns.FindLastIndex((Turn t) => t.SpeakerId == personaId);
+			for (int i = 0; i < c.Turns.Count; i++)
+			{
+				Turn t = c.Turns[i];
+				if (t.Created >= guest.JoinedAt && (guest.Present || i <= lastOwn))
+				{
+					seen.Add(t);
+				}
+			}
+			return seen;
+		}
+		bool there = false;
+		foreach (Turn t in c.Turns)
+		{
+			if (t.Arrival && t.SpeakerId == personaId)
+			{
+				there = true;
+			}
+			if (there)
+			{
+				seen.Add(t);
+			}
+			if (t.Departure && t.SpeakerId == personaId)
+			{
+				there = false;
+			}
+		}
+		return seen;
+	}
+
+	/// <summary>Her latest finished moment in a chat (MinValue if she never saw any of it).</summary>
+	internal static DateTimeOffset LastMomentFor(ChatSession c, string personaId)
+	{
+		Turn? t = TurnsSeenBy(c, personaId).LastOrDefault((Turn x) => x.Status == "complete");
+		return t == null ? DateTimeOffset.MinValue : t.AnsweredAt ?? t.Created;
+	}
+
+	/// <summary>When the story in this chat last moved (a reply, or the place being changed). Saving a chat isn't the story moving.</summary>
+	internal static DateTimeOffset SceneTimeOf(ChatSession c, string? personaId = null)
+	{
+		DateTimeOffset moment = personaId == null ? LastMomentOf(c) : LastMomentFor(c, personaId);
+		DateTimeOffset moved = c.LocationAt ?? DateTimeOffset.MinValue;
+		// A place change she wasn't there for doesn't count for her.
+		if (personaId != null && c.PersonaId != personaId && moved > moment)
+		{
+			moved = DateTimeOffset.MinValue;
+		}
+		return moment > moved ? moment : moved;
+	}
+
+	/// <summary>Chats she's been in (her own, or someone else's while she was there), latest scene first.</summary>
 	private List<ChatSession> ScenesOf(string personaId, int take = 2, bool calls = false) =>
 		chats.Where((ChatSession c) => (calls || !c.IsCall) && c.Turns.Count > 0 && (c.PersonaId == personaId || c.Guests.Any((ChatGuest g) => g.PersonaId == personaId)))
-			.OrderByDescending(LastMomentOf).Take(take).ToList();
+			.Select((ChatSession c) => (Chat: c, At: LastMomentFor(c, personaId)))
+			.Where(((ChatSession Chat, DateTimeOffset At) x) => x.At > DateTimeOffset.MinValue)
+			.OrderByDescending(((ChatSession Chat, DateTimeOffset At) x) => x.At).Take(take).Select(((ChatSession Chat, DateTimeOffset At) x) => x.Chat).ToList();
+
+	/// <summary>
+	/// Where she is now, from one answer for everyone (newest wins): her own day's whereabouts, or the place of the
+	/// latest scene she was really in, whichever moved last. "" when nothing says.
+	/// </summary>
+	private (string Where, DateTimeOffset At, string From) WhereSheIs(string personaId)
+	{
+		(string, DateTimeOffset, string) best = ("", DateTimeOffset.MinValue, "");
+		foreach (ChatSession c in ScenesOf(personaId, 4, calls: true))
+		{
+			if (c.Location.Trim().Length > 0)
+			{
+				DateTimeOffset at = SceneTimeOf(c, personaId);
+				if (at > best.Item2)
+				{
+					best = (c.Location.Trim(), at, c.PersonaId == personaId ? "your chat with " + UserNameForCompanions() : "with " + UserNameForCompanions() + " and " + c.PersonaName);
+				}
+				break;
+			}
+		}
+		try
+		{
+			Whereabouts? w = Whereabouts.Get(personaId);
+			if (w != null && w.Where.Trim().Length > 0 && w.At > best.Item2)
+			{
+				best = (w.Where.Trim(), w.At, "own day");
+			}
+		}
+		catch (Exception ex) when (ex is PersonaConfigException || ex is IOException)
+		{
+		}
+		return best;
+	}
+
+	/// <summary>The "where she is" line every prompt of hers gets: her whereabouts, unless a scene she was in moved her since.</summary>
+	private string WhereLine(string personaId, DateTimeOffset now)
+	{
+		Whereabouts? w = null;
+		try
+		{
+			w = Whereabouts.Get(personaId);
+		}
+		catch (Exception ex) when (ex is PersonaConfigException || ex is IOException)
+		{
+		}
+		(string where, DateTimeOffset at, string from) = WhereSheIs(personaId);
+		if (where.Length == 0)
+		{
+			return w?.Line(now) ?? "";
+		}
+		if (w != null && from == "own day")
+		{
+			return w.Line(now);
+		}
+		return "at " + where + " (" + from + ", as of " + at.ToLocalTime().ToString("ddd h:mm tt", CultureInfo.InvariantCulture) + ")";
+	}
+
+	/// <summary>Standing notes for her, leaving out endings of someone else's chat that came after she'd left it.</summary>
+	private List<StandingNote> StandingFor(string personaId, DateTimeOffset now) =>
+		EndingsBook.StandingFor(personaId, now, (StandingNote n) =>
+		{
+			ChatSession? c = chats.FirstOrDefault((ChatSession x) => x.Id == n.ChatId);
+			return c == null || c.PersonaId == personaId || LastMomentFor(c, personaId) >= n.At;
+		});
 
 	/// <summary>The last few moments of the latest scene she was in, when it's someone else's chat and newer than her own; else "".</summary>
 	private string LaterSceneNote(string personaId, string name, ChatSession? own)
 	{
 		ChatSession? latest = ScenesOf(personaId, 1).FirstOrDefault();
-		if (latest == null || latest == own || latest.PersonaId == personaId || LastMomentOf(latest) <= (own == null ? DateTimeOffset.MinValue : LastMomentOf(own)))
+		if (latest == null || latest == own || latest.PersonaId == personaId || LastMomentFor(latest, personaId) <= (own == null ? DateTimeOffset.MinValue : LastMomentOf(own)))
 		{
 			return "";
 		}
 		string userName = UserNameForCompanions();
 		List<string> lines = new List<string>();
-		foreach (Turn t in latest.Turns.Where((Turn t) => t.Status == "complete").TakeLast(4))
+		foreach (Turn t in TurnsSeenBy(latest, personaId).Where((Turn t) => t.Status == "complete").TakeLast(4))
 		{
 			if (!t.Unprompted && t.User.Trim().Length > 0)
 			{
@@ -52,7 +193,7 @@ public partial class MainWindow
 				lines.Add((t.ByGuest ? t.SpeakerName : latest.PersonaName) + ": " + Squeeze(ThoughtMarkup.StripThoughts(t.Answer), 400));
 			}
 		}
-		return "[Your latest scene was more recent than this chat: with " + userName + " and " + latest.PersonaName + ", ending " + LastMomentOf(latest).ToLocalTime().ToString("ddd h:mm tt", CultureInfo.InvariantCulture)
+		return "[Your latest scene was more recent than this chat: with " + userName + " and " + latest.PersonaName + ", ending " + LastMomentFor(latest, personaId).ToLocalTime().ToString("ddd h:mm tt", CultureInfo.InvariantCulture)
 			+ ". Carry on from where that left you (where you are, who you're with, whether you're asleep), not from this chat's last moments]\n" + string.Join("\n", lines.TakeLast(6)) + "\n[End]";
 	}
 
@@ -91,10 +232,10 @@ public partial class MainWindow
 				{
 					moments.Add(new StoryMoment(e.At, "on " + Genders.Possessive(GenderOf(personaId)) + " own", "(" + e.Kind + ") " + e.Text + (e.Message.Length > 0 ? " Then messaged " + UserNameForCompanions() + ": " + e.Message : "")));
 				}
-				whereNow = Whereabouts.Get(personaId)?.Line(now) ?? "";
+				whereNow = WhereLine(personaId, now);
 			}
 			EndingsBook.Reload();
-			standing = Endings.Lines(EndingsBook.StandingFor(personaId, now), now);
+			standing = Endings.Lines(StandingFor(personaId, now), now);
 			userNow = NowFor(personaId, now);
 			commitments = CommitmentsLine(personaId, withEndings: false);
 		}
@@ -129,7 +270,8 @@ public partial class MainWindow
 			return false;
 		}
 		DateTimeOffset last = LastMomentOf(chat);
-		List<string> ids = chat.Guests.Select((ChatGuest g) => g.PersonaId).Prepend(chat.PersonaId).Where((string id) => id.Length > 0).Distinct().ToList();
+		// Only who was still there when it ended: a guest who left earlier didn't see how it ended.
+		List<string> ids = chat.PresentGuests.Select((ChatGuest g) => g.PersonaId).Prepend(chat.PersonaId).Where((string id) => id.Length > 0).Distinct().ToList();
 		string userName = UserNameForCompanions();
 		List<string> lines = new List<string>();
 		foreach (Turn t in chat.Turns.Where((Turn t) => t.Status == "complete").TakeLast(8))
@@ -198,7 +340,7 @@ public partial class MainWindow
 			try
 			{
 				EndingsBook.Reload();
-				List<string> standing = Endings.Lines(EndingsBook.StandingFor(personaId, now), now);
+				List<string> standing = Endings.Lines(StandingFor(personaId, now), now);
 				if (standing.Count > 0)
 				{
 					parts.Add("[How recent scenes ended, and what still stands from them until something changes it: " + string.Join(" ", standing) + "]");

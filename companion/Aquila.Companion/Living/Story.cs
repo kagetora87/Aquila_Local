@@ -164,8 +164,8 @@ public sealed class Endings
     }
 
     /// <summary>What stands for this companion now, oldest first.</summary>
-    public List<StandingNote> StandingFor(string personaId, DateTimeOffset now) =>
-        Notes.Where(n => n.Stands(now) && n.PersonaIds.Contains(personaId)).OrderBy(n => n.At).TakeLast(MaxStanding).ToList();
+    public List<StandingNote> StandingFor(string personaId, DateTimeOffset now, Func<StandingNote, bool>? wasThere = null) =>
+        Notes.Where(n => n.Stands(now) && n.PersonaIds.Contains(personaId) && (wasThere == null || wasThere(n))).OrderBy(n => n.At).TakeLast(MaxStanding).ToList();
 
     /// <summary>Lines for the story block.</summary>
     public static List<string> Lines(IEnumerable<StandingNote> notes, DateTimeOffset now) =>

@@ -85,7 +85,7 @@ public partial class MainWindow
 		TimeSpan ago = now - last.Value.At;
 		string user = "The companion: " + name + ". The user: " + userName + ".\n"
 			+ "The last scene ended " + HealthCheck.Ago(ago) + " (it's now " + now.ToLocalTime().ToString("dddd h:mm tt", System.Globalization.CultureInfo.InvariantCulture) + (night ? ", night" : "") + ").\n"
-			+ (Whereabouts.Get(personaId)?.Line(now) is string where && where.Length > 0 ? where + "\n" : "")
+			+ (WhereLine(personaId, now) is string where && where.Length > 0 ? where + "\n" : "")
 			+ (SinceFor(personaId, last.Value.At, now) is string since && since.Length > 0 ? since + " " + NowFor(personaId, now) + "\n" : "")
 			+ "\n[The last lines]\n" + lines;
 		string answer = await AskInnerLifeAsync(StoryOf.None, LastSceneSystem, user, ct, 250, 0.4);
