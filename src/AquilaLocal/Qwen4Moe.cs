@@ -146,10 +146,12 @@ public static class Qwen4Moe
 	/// <summary>
 	/// Its own voice runs literary: quirky asides, clever metaphors, wry self-aware narration, long novel-style
 	/// paragraphs ("like reading a hipster's novel", Takeru, Dec 2026). The story ideas it invents are welcome; the
-	/// prose style isn't. Every prompt asks for plain, spoken writing instead.
+	/// prose style isn't, nor the length (Tanya averaged 512 words a reply on it against 89 on Gemma). Every prompt asks
+	/// for plain, spoken writing of a natural length instead.
 	/// </summary>
 	public const string TightNote = "How to write: like a real person talking or texting, not like a novelist. Plain everyday words, mostly what people say and do, short sentences. " +
 		"No clever metaphors, quirky asides, wry observations about yourself, or poetic description; no em-dashes. Keep any narration to a brief line of action. " +
+		"Keep replies about as long as a person would actually say or text in the moment: most are a short paragraph or two (under about 150 words); go longer only when a scene is truly moving forward. " +
 		"Say each thing once, stop when the moment lands, and never pad to fill space. Inventing fresh story details is good; dressing them up in fancy prose is not.";
 
 	private static double? Number(JsonObject p, string key)
