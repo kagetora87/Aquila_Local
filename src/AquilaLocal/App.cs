@@ -119,6 +119,19 @@ public partial class App : Application
 			AvatarVerification.LifetimeFixture(Path.GetFullPath(e.Args[1]));
 			return;
 		}
+		// Started again to finish a restore from a core: wait until the old Aquila has fully closed and let go of the files.
+		int after = Array.IndexOf(e.Args, "--after-pid");
+		if (after >= 0 && after + 1 < e.Args.Length && int.TryParse(e.Args[after + 1], out int oldPid))
+		{
+			try
+			{
+				using Process old = Process.GetProcessById(oldPid);
+				old.WaitForExit(120_000);
+			}
+			catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException || ex is System.ComponentModel.Win32Exception)
+			{
+			}
+		}
 		int num = Array.IndexOf(e.Args, "--data-dir");
 		string dataRoot = ((num >= 0 && num + 1 < e.Args.Length) ? Path.GetFullPath(e.Args[num + 1]) : null);
 		int num2 = Array.IndexOf(e.Args, "--speech-assets");

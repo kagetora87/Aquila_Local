@@ -171,6 +171,23 @@ public sealed class PersonaRegistry
         return true;
     }
 
+    /// <summary>Puts back a persona's registry line exactly as it was (restoring from a core). False if her id is already listed.</summary>
+    public bool AddEntry(PersonaEntry entry)
+    {
+        RegistryManifest m = Load();
+        if (m.Personas.Any(p => p.Id == entry.Id))
+        {
+            return false;
+        }
+        m.Personas.Add(new PersonaEntry { Id = entry.Id, Name = entry.Name, ConfigPath = entry.ConfigPath, MemoryPath = entry.MemoryPath, Self = entry.Self });
+        if (!entry.Self && m.Active.Length == 0)
+        {
+            m.Active = entry.Id;
+        }
+        Save(m);
+        return true;
+    }
+
     /// <summary>Takes a persona out of the registry. Her files are left where they are.</summary>
     public bool Unregister(string id)
     {

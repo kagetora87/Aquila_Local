@@ -96,6 +96,12 @@ public class Settings
 	/// <summary>Show the personas' private thoughts (blue) in the chat.</summary>
 	public bool ShowPersonaThoughts { get; set; } = true;
 
+	/// <summary>Make a fresh core (backup) of every companion once a day.</summary>
+	public bool CoresDaily { get; set; } = true;
+
+	/// <summary>Another folder (OneDrive, a USB stick) that gets a copy of every new core. Empty = only the Cores folder.</summary>
+	public string CoresCopyFolder { get; set; } = "";
+
 	/// <summary>The built-in image generator.</summary>
 	public PictureOptions Pictures { get; set; } = new PictureOptions();
 

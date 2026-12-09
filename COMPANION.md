@@ -347,3 +347,25 @@ app or by loading a persona file (Companions → Load persona file…).
 `companion/Aquila.Companion.Tests` (run on every build): the satisfaction-loop tests were written before the
 loop, and watch real drive values move in a real store. Fail-loud, isolation, append-only, tuning, injector
 size and summarizer tests are alongside them.
+
+## Cores (one backup file per companion)
+
+Companions → pick someone → **Backup (core)**. A core is a zip in `Cores\<Name>\` beside `Data` holding
+everything that makes that companion who they are: `personas\<id>\` (sheet, private memory copied through
+SQLite's backup so it's whole even while in use, reference pictures), `living\<id>\` (journal, moods, days,
+projects, works), their avatar set and cloned voice (these four are "own"), plus every chat or scene they're
+in, the shared story books (relationships, realities, whereabouts, changes between, standing endings, talks,
+playground, albums, feed, places) and every picture their own files or chats name ("shared"/"media").
+`core.json` inside lists every file and its part.
+
+- Made every day automatically (settings `CoresDaily`, default on; checked 10 minutes after start, then
+  half-hourly, when anyone's newest core is 20+ hours old) and on demand. The newest 3 per companion are kept.
+  `CoresCopyFolder` copies each new core to a second folder (OneDrive, USB) pruned the same way.
+- Restore (per companion, or "Restore from a core…" at the top for a removed companion or one from another PC)
+  is queued in `Data\core-restore-pending.json`, Aquila restarts (`--after-pid` waits for the old process),
+  and the restore runs before anything opens persona files: a "before restore" core of who they are now is made
+  first (newest 2 kept), their own folders are set aside, unpacked from the core, and only then removed (put
+  back on any failure). Shared and media files are only put back when missing, so nobody loses anything newer.
+  A missing registry line is added back. Cores whose paths reach outside a companion's own folders are refused.
+- Log: `Data\logs\cores.log`. Code: `companion/Aquila.Companion/Cores/PersonaCores.cs`, `MainWindow.Cores.cs`,
+  `CompanionWindow.Cores.cs`; tests `CoreTests.cs`.

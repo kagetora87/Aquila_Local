@@ -18,7 +18,7 @@ namespace AquilaLocal;
 /// Companions: pick a persona, see her drives, memory and achievements, edit her settings (saved to her
 /// persona.json), set her up, and start a chat with her.
 /// </summary>
-public sealed class CompanionWindow : AquilaWindow
+public sealed partial class CompanionWindow : AquilaWindow
 {
 	private readonly CompanionHost host;
 
@@ -172,6 +172,16 @@ public sealed class CompanionWindow : AquilaWindow
 		StackPanel personaRow = new StackPanel { Orientation = Orientation.Horizontal };
 		personaRow.Children.Add(picker);
 		personaRow.Children.Add(addPersona);
+		if (CoreActions != null)
+		{
+			Button fromCore = Ui.Button("Restore from a core…", "Btn.Secondary", delegate
+			{
+				ChooseCoreToRestore(null);
+			});
+			fromCore.Margin = new Thickness(8, 0, 0, 0);
+			fromCore.ToolTip = "Bring back a companion from a backup core: one that was removed, or one from another PC.";
+			personaRow.Children.Add(fromCore);
+		}
 		body.Children.Add(Ui.Group("Persona", personaRow));
 		AboutYou? about = null;
 		try
@@ -271,6 +281,10 @@ public sealed class CompanionWindow : AquilaWindow
 			}
 		}
 		body.Children.Add(Section("Settings (saved to persona.json)", SettingsEditor(config, st.StoreExists, editAppearance: !st.StoreExists || (store != null && !hasAppearance)), expanded: !st.Ready || (store != null && !hasAppearance)));
+		if (CoreActions != null && st.StoreExists)
+		{
+			body.Children.Add(Section("Backup (core)", CoreView(config), expanded: false));
+		}
 		if (store != null)
 		{
 			Expander memorySection = Section("Long-term memory", MemoryView(config, store), expanded: highlight.Count > 0);

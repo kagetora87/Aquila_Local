@@ -2282,6 +2282,8 @@ public partial class MainWindow : AquilaWindow
 		LivingChanged += RefreshJournalButton;
 		MessageView.AnimateRequested += AnimateChatPicture;
 		store = new Storage(dataRoot);
+		// A restore from a core asked for before the restart happens now, before anything opens the companions' files.
+		ApplyPendingCoreRestore();
 		this.settings = store.LoadSettings();
 		Settings settings = this.settings;
 		MessageView.ShowPersonaThoughts = settings.ShowPersonaThoughts;
@@ -2319,6 +2321,7 @@ public partial class MainWindow : AquilaWindow
 		semantic = new SemanticMemory(memories, store.Root);
 		personalities = new PersonalityStore(store.Root);
 		companion = new CompanionHost(store.Root);
+		StartCores();
 		base.Loaded += delegate { NoticeUnseenGrowth(); };
 		engine = new Engine(store.Root);
 		speech = new SpeechService(store.Root, speechAssets);
@@ -2779,8 +2782,14 @@ public partial class MainWindow : AquilaWindow
 			NewChat(id, name);
 		}, personaId, highlight, highlightWardrobe, speech.VoiceChoices);
 		window.PrimeKit = PrimeKitNow;
+		window.CoreActions = CoreActionsFor();
 		window.Owner = this;
 		window.ShowDialog();
+		if (window.RestoreRequested != null)
+		{
+			RestoreAndRestart(window.RestoreRequested);
+			return;
+		}
 		if (!started && current != null && current.IsCompanion && !busy)
 		{
 			// Her profile picture may have changed.
