@@ -504,6 +504,7 @@
               <TextBlock Text="Model" Style="{StaticResource Type.Label}" Margin="0,8,0,8" />
               <ComboBox Name="InstalledModelsCombo" AutomationProperties.Name="Installed models" DisplayMemberPath="Name" SelectionChanged="InstalledModels_Changed" />
               <TextBlock Name="ModelName" Text="No model selected" Style="{StaticResource Type.Caption}" TextWrapping="Wrap" MaxHeight="34" TextTrimming="CharacterEllipsis" Margin="0,6,0,0" />
+              <Button Content="Writing style…" Style="{StaticResource Btn.Ghost}" HorizontalAlignment="Left" Margin="0,6,0,0" Click="WritingStyle_Click" ToolTip="Open this model's writing-style note in Notepad. It's added to every instruction the model gets; save it and the next reply uses it." />
               <Grid Margin="0,12,0,0">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition />

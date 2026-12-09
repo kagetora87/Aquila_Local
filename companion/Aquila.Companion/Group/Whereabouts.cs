@@ -175,15 +175,45 @@ public static class ModelJson
     {
         string s = (answer ?? "").Trim();
         int start = s.IndexOf('{');
-        int end = s.LastIndexOf('}');
-        if (start < 0 || end <= start)
+        if (start < 0)
         {
             return null;
         }
+        int end = s.LastIndexOf('}');
+        if (end > start && Parse(s[start..(end + 1)]) is JsonElement whole)
+        {
+            return whole;
+        }
+        return Truncated(s[start..]);
+    }
+
+    /// <summary>
+    /// An answer that ran into its length limit mid-way ({"reply": "Hey, I was thinking about) is closed off
+    /// and read as far as it got, instead of being thrown away. Wordy models (Qwen4) hit the limit often.
+    /// </summary>
+    public static JsonElement? Truncated(string s)
+    {
+        string body = s.TrimEnd();
+        if (body.EndsWith('\\'))
+        {
+            body = body[..^1];
+        }
+        foreach (string close in new[] { "\"}", "}", "\"]}", "]}", "\"}]}", "}]}" })
+        {
+            if (Parse(body + close) is JsonElement e)
+            {
+                return e;
+            }
+        }
+        return null;
+    }
+
+    private static JsonElement? Parse(string json)
+    {
         try
         {
-            using JsonDocument doc = JsonDocument.Parse(s[start..(end + 1)]);
-            return doc.RootElement.Clone();
+            using JsonDocument doc = JsonDocument.Parse(json);
+            return doc.RootElement.ValueKind == JsonValueKind.Object ? doc.RootElement.Clone() : null;
         }
         catch (JsonException)
         {

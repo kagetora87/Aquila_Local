@@ -69,7 +69,7 @@ public partial class MainWindow
 		try
 		{
 			Whereabouts? w = Whereabouts.Get(pid);
-			if (w != null && w.Where.Trim().Length > 0 && (s == null || s.Location.Trim().Length == 0 || w.OutNow(now) || w.At > s.Updated))
+			if (w != null && w.Where.Trim().Length > 0 && (s == null || s.Location.Trim().Length == 0 || w.OutNow(now) || w.At > SceneTimeOf(s, pid)))
 			{
 				return new PlaceAsk(pid, pid, name, w.Where.Trim(), "", FromChat: false);
 			}

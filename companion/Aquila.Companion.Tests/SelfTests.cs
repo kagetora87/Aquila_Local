@@ -46,6 +46,9 @@ public class SelfTests
     {
         Assert.Equal("Hey, you.", SelfPrompt.ParseReply("{\"reply\":\"Hey, you.\"}"));
         Assert.Null(SelfPrompt.ParseReply("nothing"));
+        // Cut off by the length limit: read as far as it got.
+        Assert.Equal("Hey, I was thinking about the boat", SelfPrompt.ParseReply("{\"reply\": \"Hey, I was thinking about the boat"));
+        Assert.Equal("Done.", SelfPrompt.ParseReply("```json\n{\"reply\":\"Done.\"}\n```"));
         SelfDay? day = SelfPrompt.ParseJournal("{\"journal\":\"I had lunch with Kayla.\",\"learned\":[{\"about\":\"Kayla\",\"text\":\"I'm fond of her.\"},{\"about\":\"me\",\"text\":\"I like quiet days.\"},{\"about\":\"\",\"text\":\"x\"}]}");
         Assert.NotNull(day);
         Assert.Equal(2, day!.Learned.Count);

@@ -17,6 +17,12 @@ public sealed record InferenceLaunch(string Device, string Layers, string Cache,
 	/// <summary>Plain-language description of what Automatic mode decided.</summary>
 	public string Summary { get; init; } = "";
 
+	/// <summary>Weights kept in system memory instead of on the card ("-ot" pattern=CPU), or empty.</summary>
+	public string TensorOverride { get; init; } = "";
+
+	/// <summary>System memory the weights left off the card take (beyond the usual breathing room), in bytes.</summary>
+	public long HostBytes { get; init; }
+
 	public string Flash => CpuOnly ? "auto" : "on";
 
 	/// <summary>Prompt-reading batch sizes. llama.cpp's defaults (2048/512) read prompts several times
@@ -45,6 +51,13 @@ public sealed record InferenceLaunch(string Device, string Layers, string Cache,
 	{
 		InferenceProfile inferenceProfile = InferenceProfile.Resolve(settings.Inference, settings.Hardware);
 		string key = inferenceProfile.Key;
+		if (model.IsQwen4Moe && settings.Hardware?.Gpu != null && (pool == null || pool.Count == 0) && !(key == "Custom" && settings.GpuLayers == 0))
+		{
+			long qwenProjector = ((settings.ProjectorPath.Length > 0 && File.Exists(settings.ProjectorPath)) ? new FileInfo(settings.ProjectorPath).Length : 0);
+			// Its own plan in every profile: the engine's usual fitting is off for it, so the context decides how many
+			// layers' experts wait in system memory. Automatic picks the context; the others keep the one you chose.
+			return Qwen4Moe.Plan(settings.Hardware.Gpu, model, qwenProjector, key == "Auto" ? 0 : settings.Context);
+		}
 		if (pool != null && pool.Count > 0 && settings.Hardware?.Gpu != null)
 		{
 			long projectorBytes = ((settings.ProjectorPath.Length > 0 && File.Exists(settings.ProjectorPath)) ? new FileInfo(settings.ProjectorPath).Length : 0);
@@ -79,6 +92,10 @@ public sealed record InferenceLaunch(string Device, string Layers, string Cache,
 	{
 		InferenceGpu gpu = hardware?.Gpu;
 		int native = Math.Clamp(model.NativeContext, 2048, 262144);
+		if (gpu != null && model.IsQwen4Moe)
+		{
+			return Qwen4Moe.Plan(gpu, model, projectorBytes, 0);
+		}
 		if (gpu == null)
 		{
 			int ctx = Math.Min(8192, native);
@@ -222,6 +239,10 @@ public sealed record InferenceLaunch(string Device, string Layers, string Cache,
 			// The whole model lives on the GPU: read the file once instead of keeping it mapped, which tied
 			// up about 17 GB of RAM for nothing (measured on the laptop; VRAM and speed unchanged). No mlock.
 			add(new string[2] { "--load-mode", "none" });
+		}
+		if (TensorOverride.Length > 0)
+		{
+			add(new string[2] { "--override-tensor", TensorOverride });
 		}
 		if (ExpertCpuLayers > 0)
 		{

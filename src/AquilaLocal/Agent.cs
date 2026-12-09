@@ -753,6 +753,13 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 					}
 					turn.Answer = AquilaLocal.Companion.Living.MoodMarkup.Strip(turn.Answer);
 				}
+				if (finish == "length" && engine.LoadedModel is { IsQwen4Moe: true } && Qwen4Moe.TrimToSentence(turn.Answer) is string trimmed)
+				{
+					// Qwen4 tends to run past the reply limit; end on its last full sentence instead of mid-word.
+					turn.Answer = trimmed;
+					finish = "stop";
+					Log(turn, "The reply ran past its limit, so it ends at its last full sentence.");
+				}
 				if (finish == "length")
 				{
 					turn.Status = "limit";
@@ -948,6 +955,7 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 			place = place.Substring(0, MaxLocationLength).Trim();
 		}
 		session.Location = place;
+		session.LocationAt = DateTimeOffset.Now;
 		try
 		{
 			string town = (JsonNode.Parse(arguments)?["town"]?.GetValue<string>() ?? "").Trim();

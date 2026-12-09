@@ -589,7 +589,9 @@ public partial class MainWindow
 		{
 			return "";
 		}
-		return chats.Where((ChatSession c) => c.PersonaId == personaId && c.Location.Length > 0).OrderByDescending((ChatSession c) => c.Updated).FirstOrDefault()?.Location ?? "";
+		// One answer for where she is (newest wins): her own day, or the latest scene she was really in.
+		string where = WhereSheIs(personaId).Where;
+		return where.Length > 0 ? where : chats.Where((ChatSession c) => c.PersonaId == personaId && c.Location.Length > 0).OrderByDescending((ChatSession c) => c.Updated).FirstOrDefault()?.Location ?? "";
 	}
 
 	/// <summary>The town the last chat with her was in (set by you or by her), so a new chat starts there too.</summary>
@@ -613,6 +615,7 @@ public partial class MainWindow
 		if (window.ShowDialog() == true)
 		{
 			session.Location = window.Place;
+			session.LocationAt = DateTimeOffset.Now;
 			try
 			{
 				store.SaveChat(session);

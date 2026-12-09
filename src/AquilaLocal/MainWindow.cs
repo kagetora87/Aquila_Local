@@ -942,7 +942,7 @@ public partial class MainWindow : AquilaWindow
 		{
 			string path = Path.Combine(AppContext.BaseDirectory, "models");
 			List<InstalledModel> list = (Directory.Exists(path) ? (from p in Directory.EnumerateFiles(path, "*.gguf")
-				where !Path.GetFileName(p).Contains("mmproj", StringComparison.OrdinalIgnoreCase)
+				where ModelFiles.IsChoosable(p)
 				select new InstalledModel(Path.GetFileNameWithoutExtension(p), p) into p
 				orderby p.Name
 				select p).ToList() : new List<InstalledModel>());
@@ -997,11 +997,42 @@ public partial class MainWindow : AquilaWindow
 		}
 	}
 
+	/// <summary>Opens the chosen model's writing-style note (Data\writing-style) in Notepad, creating it if needed.</summary>
+	private void WritingStyle_Click(object sender, RoutedEventArgs e)
+	{
+		if (settings.ModelPath.Length == 0 || !File.Exists(settings.ModelPath))
+		{
+			Notice("Choose a model first; each model has its own writing-style note.");
+			return;
+		}
+		try
+		{
+			ModelInfo info = modelInfoReady ? modelInfo : ModelInfo.Read(settings.ModelPath);
+			string file = WritingStyle.Ensure(store.Root, settings.ModelPath, info);
+			System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("notepad.exe") { ArgumentList = { file }, UseShellExecute = false });
+			StatusText.Text = "Writing style opened in Notepad. Save it (Ctrl+S) and the next reply uses it.";
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException)
+		{
+			Notice("Couldn't open the writing-style note: " + ex.Message);
+		}
+	}
+
 	private async Task SelectModelAsync(string path)
 	{
 		if (Path.GetFileName(path).Contains("mmproj", StringComparison.OrdinalIgnoreCase))
 		{
 			Notice("Choose the language model here. Select mmproj under Vision projector.");
+			return;
+		}
+		if (ModelFiles.IsLaterPart(path))
+		{
+			// Part 2 of a split model isn't a model of its own: choose the first part, which loads them all.
+			path = ModelFiles.Parts(path)[0];
+		}
+		if (ModelFiles.MissingPart(path) is string missingPart)
+		{
+			Notice("This model comes in several files, and " + missingPart + " isn't in the same folder yet. Put it beside the first part, then choose the model again.");
 			return;
 		}
 		engine.Stop();
