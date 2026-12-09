@@ -164,7 +164,7 @@ public class CoreTests
         Directory.CreateDirectory(other);
         var there = new PersonaCores(other);
         Assert.Equal(core.Manifest.Name, there.QueueRestore(core.File).Name);
-        RestoreResult? r = there.ApplyPending(TestPersona.T0.AddDays(1));
+        RestoreResult? r = there.ApplyPending(TestPersona.T0.AddDays(1))?.Restored;
 
         Assert.NotNull(r);
         Assert.True(r!.Registered);
@@ -222,5 +222,53 @@ public class CoreTests
         Assert.Throws<InvalidDataException>(() => cores.Restore(bad, TestPersona.T0));
         Assert.Equal("mae only", Read(data, "living/mae/journal.jsonl").Split('"')[3]);
         Assert.False(File.Exists(Path.Combine(data, PersonaCores.PendingName)));
+    }
+
+    [Fact]
+    public void Removing_saves_her_first_takes_only_her_things_and_restore_brings_her_back()
+    {
+        using var dir = new TempDir();
+        (string data, PersonaRegistry reg) = Fixture(dir);
+        var cores = new PersonaCores(data) { Keep = 1 };
+        cores.QueueRemoval("vicki");
+        PersonaCores.RemoveResult? x = cores.ApplyPending(TestPersona.T0)?.Removed;
+
+        Assert.NotNull(x);
+        Assert.DoesNotContain(reg.Load().Personas, p => p.Id == "vicki");
+        Assert.Contains(reg.Load().Personas, p => p.Id == "mae");
+        Assert.False(Directory.Exists(Path.Combine(data, "personas", "vicki")));
+        Assert.False(Directory.Exists(Path.Combine(data, "living", "vicki")));
+        Assert.False(Directory.Exists(Path.Combine(data, "avatars", "Vicki")));
+        Assert.False(File.Exists(Path.Combine(data, "chats", "aaa.json")));     // her own chat
+        Assert.True(File.Exists(Path.Combine(data, "chats", "bbb.json")));      // Mae's chat she visited stays
+        Assert.True(File.Exists(Path.Combine(data, "personas", "relationships.json")));
+        Assert.True(Directory.Exists(Path.Combine(data, "avatars", "Mae")));
+        Assert.Equal(1, x!.ChatsRemoved);
+
+        // The removed core is never pruned by later backups.
+        cores.MakeAll(CoreKinds.Daily, TestPersona.T0.AddDays(1));
+        cores.MakeAll(CoreKinds.Daily, TestPersona.T0.AddDays(2));
+        Assert.True(File.Exists(x.Core));
+
+        RestoreResult r = cores.Restore(x.Core, TestPersona.T0.AddDays(3));
+        Assert.True(r.Registered);
+        Assert.Contains("I painted the river", Read(data, "living/vicki/journal.jsonl"));
+        Assert.True(File.Exists(Path.Combine(data, "chats", "aaa.json")));
+        Assert.NotNull(reg.OpenStore("vicki"));
+    }
+
+    [Fact]
+    public void An_avatar_another_companion_uses_is_kept_on_removal()
+    {
+        using var dir = new TempDir();
+        (string data, PersonaRegistry reg) = Fixture(dir);
+        PersonaConfig mae = reg.LoadConfig("mae");
+        mae.Avatar = "Vicki";
+        mae.Save(reg.Resolve(reg.Entry("mae").ConfigPath));
+
+        PersonaCores.RemoveResult x = new PersonaCores(data).Remove("vicki", TestPersona.T0);
+
+        Assert.True(x.AvatarKept);
+        Assert.True(File.Exists(Path.Combine(data, "avatars", "Vicki", "wave", "a.mp4")));
     }
 }

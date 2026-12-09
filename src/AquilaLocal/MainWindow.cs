@@ -2790,6 +2790,11 @@ public partial class MainWindow : AquilaWindow
 			RestoreAndRestart(window.RestoreRequested);
 			return;
 		}
+		if (window.RemoveRequested != null)
+		{
+			RemoveAndRestart(window.RemoveRequested);
+			return;
+		}
 		if (!started && current != null && current.IsCompanion && !busy)
 		{
 			// Her profile picture may have changed.

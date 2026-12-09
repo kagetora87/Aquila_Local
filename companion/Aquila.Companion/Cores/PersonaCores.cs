@@ -36,6 +36,12 @@ public static class CoreKinds
     public const string Daily = "daily";
     public const string Manual = "manual";
     public const string BeforeRestore = "before-restore";
+
+    /// <summary>Made when a companion is removed; never pruned, so they can always be brought back.</summary>
+    public const string Removed = "removed";
+
+    /// <summary>The kinds that rotate (newest few kept).</summary>
+    public static bool Rotates(string kind) => kind == Daily || kind == Manual;
 }
 
 /// <summary>What's written as core.json at the top of every core.</summary>
@@ -160,7 +166,7 @@ public sealed class PersonaCores
         string folder = System.IO.Path.Combine(CoresRoot, SafeName(manifest.Name));
         Directory.CreateDirectory(folder);
         string stamp = now.ToLocalTime().ToString("yyyy-MM-dd HHmm", CultureInfo.InvariantCulture);
-        string baseName = SafeName(manifest.Name) + " " + stamp + (kind == CoreKinds.BeforeRestore ? " before restore" : "");
+        string baseName = SafeName(manifest.Name) + " " + stamp + (kind == CoreKinds.BeforeRestore ? " before restore" : kind == CoreKinds.Removed ? " removed" : "");
         string target = System.IO.Path.Combine(folder, baseName + ".zip");
         for (int n = 2; File.Exists(target); n++)
         {
@@ -584,7 +590,7 @@ public sealed class PersonaCores
     private void Prune(string personaId)
     {
         List<CoreInfo> mine = List().Where(c => c.Manifest.PersonaId == personaId).ToList();
-        foreach (CoreInfo old in mine.Where(c => c.Manifest.Kind != CoreKinds.BeforeRestore).OrderByDescending(c => c.Manifest.Made).Skip(Math.Max(1, Keep)))
+        foreach (CoreInfo old in mine.Where(c => CoreKinds.Rotates(c.Manifest.Kind)).OrderByDescending(c => c.Manifest.Made).Skip(Math.Max(1, Keep)))
         {
             TryDelete(old.File);
         }
@@ -617,7 +623,7 @@ public sealed class PersonaCores
 
     /// <summary>When this persona's newest core was made (null if none yet).</summary>
     public DateTimeOffset? LastMade(string personaId) =>
-        List().Where(c => c.Manifest.PersonaId == personaId && c.Manifest.Kind != CoreKinds.BeforeRestore).Select(c => (DateTimeOffset?)c.Manifest.Made).FirstOrDefault();
+        List().Where(c => c.Manifest.PersonaId == personaId && CoreKinds.Rotates(c.Manifest.Kind)).Select(c => (DateTimeOffset?)c.Manifest.Made).FirstOrDefault();
 
     /// <summary>Whether anyone's newest core is older than <paramref name="every"/> (or missing).</summary>
     public bool Due(DateTimeOffset now, TimeSpan every)
@@ -625,7 +631,7 @@ public sealed class PersonaCores
         List<CoreInfo> all = List();
         foreach (PersonaEntry e in Registry.Load().Personas)
         {
-            DateTimeOffset? last = all.Where(c => c.Manifest.PersonaId == e.Id && c.Manifest.Kind != CoreKinds.BeforeRestore).Select(c => (DateTimeOffset?)c.Manifest.Made).FirstOrDefault();
+            DateTimeOffset? last = all.Where(c => c.Manifest.PersonaId == e.Id && CoreKinds.Rotates(c.Manifest.Kind)).Select(c => (DateTimeOffset?)c.Manifest.Made).FirstOrDefault();
             if (last == null || now - last.Value >= every)
             {
                 return true;
@@ -673,17 +679,105 @@ public sealed class PersonaCores
         return m;
     }
 
+    /// <summary>Asks for a companion to be removed at the next start (after a core of them is made).</summary>
+    public void QueueRemoval(string personaId)
+    {
+        PersonaEntry e = Registry.Entry(personaId);
+        File.WriteAllText(System.IO.Path.Combine(DataRoot, PendingName), JsonSerializer.Serialize(new Pending { Remove = e.Id, Asked = DateTimeOffset.Now }, Json));
+    }
+
     private sealed class Pending
     {
         public string File { get; set; } = "";
+        public string Remove { get; set; } = "";
         public DateTimeOffset Asked { get; set; }
     }
 
+    /// <summary>What a pending start-up job did: a restore, or a removal (with the core they were saved to).</summary>
+    public sealed record PendingResult(RestoreResult? Restored, RemoveResult? Removed);
+
+    public sealed record RemoveResult(string PersonaId, string Name, string Core, int FoldersRemoved, int ChatsRemoved, bool AvatarKept);
+
     /// <summary>
-    /// Runs a restore asked for before the restart. Call before anything opens persona files.
+    /// Removes a companion safely: a core of them is made and checked first (kept for good), then their own
+    /// folders and their own chats go, and they leave the registry. Chats they were a guest in, and the shared
+    /// story books, stay as they are. An avatar folder another companion also uses is kept.
+    /// Only call while nothing has their files open (at startup).
+    /// </summary>
+    public RemoveResult Remove(string personaId, DateTimeOffset now)
+    {
+        RegistryManifest registry = Registry.Load();
+        PersonaEntry entry = registry.Personas.FirstOrDefault(p => p.Id == personaId) ?? throw new PersonaConfigException($"No persona '{personaId}' in the registry.");
+        CoreInfo core = Make(personaId, CoreKinds.Removed, now);
+        Validate(core.File, core.Manifest);
+
+        // Avatar folders other companions point at stay.
+        var usedByOthers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (PersonaEntry other in registry.Personas.Where(p => p.Id != personaId))
+        {
+            try
+            {
+                string avatar = (PersonaConfig.Load(Registry.Resolve(other.ConfigPath)).Avatar ?? "").Trim();
+                if (avatar.Length > 0)
+                {
+                    usedByOthers.Add(System.IO.Path.GetFullPath(System.IO.Path.IsPathRooted(avatar) ? avatar : System.IO.Path.Combine(DataRoot, "avatars", avatar)).TrimEnd('\\', '/'));
+                }
+            }
+            catch (PersonaConfigException)
+            {
+            }
+        }
+        // Leave the registry first, so a half-finished removal never leaves an entry pointing at missing files.
+        Registry.Unregister(personaId);
+        int folders = 0;
+        bool avatarKept = false;
+        foreach (string rel in core.Manifest.OwnFolders)
+        {
+            string folder = Full(rel);
+            if (usedByOthers.Contains(folder.TrimEnd('\\', '/')))
+            {
+                avatarKept = true;
+                continue;
+            }
+            if (Directory.Exists(folder))
+            {
+                Directory.Delete(folder, recursive: true);
+                folders++;
+            }
+        }
+        int chats = 0;
+        foreach (CoreFile f in core.Manifest.Files.Where(f => f.Part == CoreParts.Shared && f.Path.StartsWith("chats/", StringComparison.OrdinalIgnoreCase)))
+        {
+            string chat = Full(f.Path);
+            if (File.Exists(chat) && ChatIsTheirs(chat, personaId))
+            {
+                File.Delete(chat);
+                chats++;
+            }
+        }
+        return new RemoveResult(personaId, core.Manifest.Name, core.File, folders, chats, avatarKept);
+    }
+
+    /// <summary>Whether a chat is this persona's own (not one they were only a guest in).</summary>
+    private static bool ChatIsTheirs(string chatFile, string personaId)
+    {
+        try
+        {
+            using FileStream s = OpenShared(chatFile);
+            using JsonDocument doc = JsonDocument.Parse(s);
+            return doc.RootElement.ValueKind == JsonValueKind.Object && Prop(doc.RootElement, "PersonaId") is JsonElement p && p.ValueKind == JsonValueKind.String && p.GetString() == personaId;
+        }
+        catch (Exception ex) when (ex is JsonException || ex is IOException || ex is UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Runs a restore or removal asked for before the restart. Call before anything opens persona files.
     /// Returns null when none was asked for; the pending note is removed either way so a bad core can't loop.
     /// </summary>
-    public RestoreResult? ApplyPending(DateTimeOffset now)
+    public PendingResult? ApplyPending(DateTimeOffset now)
     {
         string note = System.IO.Path.Combine(DataRoot, PendingName);
         if (!File.Exists(note))
@@ -700,11 +794,15 @@ public sealed class PersonaCores
             p = null;
         }
         File.Delete(note);
-        if (p == null || p.File.Length == 0)
+        if (p == null)
         {
             return null;
         }
-        return Restore(p.File, now);
+        if (p.Remove.Length > 0)
+        {
+            return new PendingResult(null, Remove(p.Remove, now));
+        }
+        return p.File.Length == 0 ? null : new PendingResult(Restore(p.File, now), null);
     }
 
     /// <summary>Restores a persona from a core. Only call while nothing has their files open (at startup).</summary>

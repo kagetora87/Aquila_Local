@@ -29,6 +29,9 @@ public sealed partial class CompanionWindow
 	/// <summary>The core the person chose to restore; the main window restarts Aquila to do it once this window closes.</summary>
 	public string? RestoreRequested { get; private set; }
 
+	/// <summary>The companion the person chose to remove; the main window restarts Aquila to do it safely.</summary>
+	public string? RemoveRequested { get; private set; }
+
 	private bool coreBusy;
 
 	private FrameworkElement CoreView(PersonaConfig config)
@@ -137,12 +140,42 @@ public sealed partial class CompanionWindow
 			copyRow.Children.Add(stop);
 		}
 		panel.Children.Add(copyRow);
+		if (!IsSelf(config.Id))
+		{
+			TextBlock removeLine = Ui.Text(W("Removing a companion saves {o} as a core first (kept for good), then takes {p} memory, sheet, days, avatar and own chats out of Aquila. Chats {s} was only a guest in, and the shared story, stay."), "Type.Small");
+			removeLine.TextWrapping = TextWrapping.Wrap;
+			removeLine.Foreground = Ui.Brush("Text.Secondary");
+			removeLine.Margin = new Thickness(0, 16, 0, 6);
+			panel.Children.Add(removeLine);
+			Button remove = Ui.Button("Remove " + config.Name + "…", "Btn.Secondary", delegate
+			{
+				if (AquilaDialog.Confirm(this, "Remove " + config.Name + "?", config.Name + W(" will be saved as a core first, and that core is never deleted automatically. Then {p} memory, settings, journal, days, avatar and {p} own chats are taken out of Aquila.\n\nYou can bring ") + config.Name + W(" back any time with \"Restore from a core…\".\n\nAquila will close and open again to do it."), "Remove and restart", "Keep " + config.Name, DialogKind.Danger))
+				{
+					RemoveRequested = config.Id;
+					Close();
+				}
+			});
+			remove.Foreground = Ui.Brush("Danger");
+			panel.Children.Add(remove);
+		}
 		return panel;
+	}
+
+	private bool IsSelf(string id)
+	{
+		try
+		{
+			return host.Registry.Entry(id).Self;
+		}
+		catch (PersonaConfigException)
+		{
+			return true;
+		}
 	}
 
 	private static string LastCoreLine(PersonaCores cores, PersonaConfig config)
 	{
-		CoreInfo? newest = cores.List().FirstOrDefault(c => c.Manifest.PersonaId == config.Id && c.Manifest.Kind != CoreKinds.BeforeRestore);
+		CoreInfo? newest = cores.List().FirstOrDefault(c => c.Manifest.PersonaId == config.Id && CoreKinds.Rotates(c.Manifest.Kind));
 		return newest == null
 			? config.Name + " hasn't been backed up yet."
 			: "Last backed up " + newest.Manifest.Made.ToLocalTime().ToString("MMM d, h:mm tt", System.Globalization.CultureInfo.CurrentCulture) + " (" + MainWindow.Size(newest.Bytes) + ", " + newest.Manifest.Files.Count + " files).";

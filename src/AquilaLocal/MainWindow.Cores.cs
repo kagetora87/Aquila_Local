@@ -48,17 +48,22 @@ public partial class MainWindow
 	{
 		try
 		{
-			RestoreResult? r = Cores.ApplyPending(DateTimeOffset.Now);
-			if (r != null)
+			PersonaCores.PendingResult? done = Cores.ApplyPending(DateTimeOffset.Now);
+			if (done?.Restored is RestoreResult r)
 			{
 				CoreLog("Restored " + r.Name + ": " + r.Replaced + " of their own files, " + r.AddedBack + " missing shared files put back, " + r.KeptNewer + " newer shared files kept" + (r.SafetyCore != null ? "; saved first as " + r.SafetyCore : "") + ".");
 				coreRestoreNotice = r.Name + " is back as they were in that core." + (r.SafetyCore != null ? "\n\nWho they were just before is saved as a core too (\"" + Path.GetFileName(r.SafetyCore) + "\"), so you can go back with Restore if you change your mind." : (r.Registered ? "\n\nThey've been added to your companions." : ""));
+			}
+			else if (done?.Removed is PersonaCores.RemoveResult x)
+			{
+				CoreLog("Removed " + x.Name + " (" + x.PersonaId + "): " + x.FoldersRemoved + " folders, " + x.ChatsRemoved + " of their own chats; saved first as " + x.Core + (x.AvatarKept ? "; avatar kept (another companion uses it)" : "") + ".");
+				coreRestoreNotice = x.Name + " has been removed. Everything about them is saved in the core \"" + Path.GetFileName(x.Core) + "\" in the Cores folder, which is kept for good: Companions → Restore from a core… brings them back exactly as they were." + (x.AvatarKept ? "\n\nTheir avatar was kept because another companion uses it too." : "");
 			}
 		}
 		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException || ex is PersonaConfigException || ex is Microsoft.Data.Sqlite.SqliteException || ex is System.Text.Json.JsonException)
 		{
 			App.LogError(ex);
-			coreRestoreNotice = "The restore didn't happen, and nothing was changed: " + ex.Message;
+			coreRestoreNotice = "That didn't go through: " + ex.Message;
 		}
 	}
 
@@ -71,7 +76,7 @@ public partial class MainWindow
 			{
 				string text = coreRestoreNotice;
 				coreRestoreNotice = null;
-				base.Dispatcher.InvokeAsync(() => AquilaDialog.Alert(this, "Restore from a core", text), DispatcherPriority.ApplicationIdle);
+				base.Dispatcher.InvokeAsync(() => AquilaDialog.Alert(this, "Companion cores", text), DispatcherPriority.ApplicationIdle);
 			}
 		};
 		base.Closed += delegate
@@ -242,6 +247,22 @@ public partial class MainWindow
 		}
 		// Closing finishes on its own (it waits for a reply being written, then saves and shuts everything down);
 		// once the window is gone, Aquila starts again and the restore runs first.
+		restartAfterClose = true;
+		Close();
+	}
+
+	/// <summary>Notes the companion to remove, then restarts Aquila; the removal runs before anything opens their files.</summary>
+	private void RemoveAndRestart(string personaId)
+	{
+		try
+		{
+			Cores.QueueRemoval(personaId);
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is PersonaConfigException)
+		{
+			AquilaDialog.Alert(this, "Remove companion", "Nothing was changed: " + ex.Message);
+			return;
+		}
 		restartAfterClose = true;
 		Close();
 	}

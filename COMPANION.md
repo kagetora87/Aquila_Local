@@ -369,3 +369,7 @@ playground, albums, feed, places) and every picture their own files or chats nam
   A missing registry line is added back. Cores whose paths reach outside a companion's own folders are refused.
 - Log: `Data\logs\cores.log`. Code: `companion/Aquila.Companion/Cores/PersonaCores.cs`, `MainWindow.Cores.cs`,
   `CompanionWindow.Cores.cs`; tests `CoreTests.cs`.
+- Remove (Backup (core) section, not offered for the Self Construct): queued like a restore; at the next start a
+  "removed" core is made and checked (never pruned), the registry line goes first, then their own folders (an
+  avatar folder another companion uses is kept) and their own chats. Chats they were a guest in and shared books
+  stay. Restore from that core brings them back. Never edit registry.json by hand (a hand edit cut it off once).
