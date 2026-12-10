@@ -460,7 +460,7 @@ public partial class MainWindow
 			};
 			// Another PC with this model draws it while the chat model stays loaded here.
 			string drewOn = helperHub?.PictureHelper(model)?.Name ?? "";
-			if (edit == null && await TryDrawOnHelperAsync(model, job, progress, ct))
+			if (edit == null && !PictureEngine.DrawsPerPerson(model, prompt) && await TryDrawOnHelperAsync(model, job, progress, ct))
 			{
 				File.WriteAllText(Path.ChangeExtension(output, ".txt"), prompt + Environment.NewLine + Environment.NewLine + "Model: " + PictureModels.Label(model) + Environment.NewLine + "Seed: " + seed + Environment.NewLine + "References: " + string.Join(", ", references.Select(Path.GetFileName)) + Environment.NewLine + "Drawn on: " + drewOn);
 				return output;

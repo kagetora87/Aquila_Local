@@ -32,11 +32,40 @@ public sealed class PictureEngine
 	public static readonly TimeSpan VideoLimit = TimeSpan.FromMinutes(30);
 
 	/// <summary>Draws one picture into job.Output. Progress reports (step, of). Throws with the engine's own words on failure.</summary>
-	public Task DrawAsync(string model, PictureJob job, Action<int, int>? progress, CancellationToken ct)
+	public async Task DrawAsync(string model, PictureJob job, Action<int, int>? progress, CancellationToken ct)
 	{
 		PictureModelFiles files = Kit.Resolve(model);
-		return RunAsync(files.Engine, PictureCommand.Arguments(files, job, Kit.AnimeAvoid), job.Output, Limit, "picture", progress, ct);
+		// A woman and a man where only one has an unusual skin colour: each person gets their own prompt (see Regional).
+		Regional.Plan? plan = model == PictureModels.Anime && string.IsNullOrEmpty(job.Init) ? Regional.For(job.Prompt) : null;
+		if (plan == null)
+		{
+			await RunAsync(files.Engine, PictureCommand.Arguments(files, job, Kit.AnimeAvoid), job.Output, Limit, "picture", progress, ct);
+			return;
+		}
+		string work = Path.Combine(Path.GetDirectoryName(job.Output)!, ".regional-" + Guid.NewGuid().ToString("N"));
+		Directory.CreateDirectory(work);
+		try
+		{
+			string mask = Path.Combine(work, "mask.png");
+			string script = Path.Combine(work, "picture.dgl");
+			await File.WriteAllBytesAsync(mask, Regional.MaskPng(job.Width, job.Height), ct);
+			await File.WriteAllTextAsync(script, Regional.Script(plan, files, job.Width, job.Height, job.Seed, 28, PictureCommand.AnimeNegative(Kit.AnimeAvoid), mask, job.Output), new UTF8Encoding(false), ct);
+			await RunAsync(files.Engine, new List<string> { "-M", "dgl", "--script", script }, job.Output, Limit, "picture", progress, ct);
+		}
+		finally
+		{
+			try
+			{
+				Directory.Delete(work, recursive: true);
+			}
+			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+			{
+			}
+		}
 	}
+
+	/// <summary>Whether this picture will be drawn with a prompt per person (it then can't go to another PC).</summary>
+	public static bool DrawsPerPerson(string model, string prompt) => model == PictureModels.Anime && Regional.For(prompt) != null;
 
 	/// <summary>Makes one clip into job.Output (fast = the Lightning LoRAs when installed).</summary>
 	public Task MakeVideoAsync(VideoJob job, bool fast, Action<int, int>? progress, CancellationToken ct)

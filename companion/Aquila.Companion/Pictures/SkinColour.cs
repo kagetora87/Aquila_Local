@@ -19,13 +19,13 @@ public static class SkinColour
 
     private static readonly string ColourGroup = "(" + string.Join("|", Colours) + ")";
 
-    private static readonly Regex Gendered = new(@"\b" + ColourGroup + @"[- ]skinned\s+(female|woman|girl|male|man|boy)\b", RegexOptions.IgnoreCase);
+    internal static readonly Regex Gendered = new(@"\b" + ColourGroup + @"[- ]skinned\s+(female|woman|girl|male|man|boy)\b", RegexOptions.IgnoreCase);
 
-    private static readonly Regex Plain = new(@"\b" + ColourGroup + @"\s+skin\b", RegexOptions.IgnoreCase);
+    internal static readonly Regex Plain = new(@"\b" + ColourGroup + @"\s+skin\b", RegexOptions.IgnoreCase);
 
-    private static readonly Regex FemaleToken = new(@"\b(\d\+?\s?girls?|multiple girls|female|woman|women|girl|lady|ladies|wife|girlfriend|she|her|hers|herself)\b", RegexOptions.IgnoreCase);
+    internal static readonly Regex FemaleToken = new(@"\b(\d\+?\s?girls?|multiple girls|female|woman|women|girl|lady|ladies|wife|girlfriend|she|her|hers|herself)\b", RegexOptions.IgnoreCase);
 
-    private static readonly Regex MaleToken = new(@"\b(\d\+?\s?boys?|multiple boys|male|man|men|boy|guy|husband|boyfriend|he|him|his|himself)\b", RegexOptions.IgnoreCase);
+    internal static readonly Regex MaleToken = new(@"\b(\d\+?\s?boys?|multiple boys|male|man|men|boy|guy|husband|boyfriend|he|him|his|himself)\b", RegexOptions.IgnoreCase);
 
 
 
