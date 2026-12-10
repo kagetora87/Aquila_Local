@@ -11,10 +11,7 @@ public class SkinColourTests
         (string p, string avoid) = AnimeSubject.Fit("1girl, 1boy, adult, couple, red skin, long black hair, he has short brown hair, bedroom");
         Assert.Contains("red-skinned female, colored skin, red skin", p);
         Assert.Contains("colored skin", p);
-        Assert.Contains("red-skinned male", avoid);
-        Assert.Contains("demon boy", avoid);
-        Assert.Contains("horns", avoid);
-        Assert.DoesNotContain("female", avoid);
+        Assert.Equal("", avoid);
     }
 
     [Fact]
@@ -22,29 +19,7 @@ public class SkinColourTests
     {
         (string p, string avoid) = AnimeSubject.Fit("1girl, 1boy, the man has blue skin, the woman has blonde hair");
         Assert.Contains("blue-skinned male", p);
-        Assert.Contains("blue-skinned female", avoid);
-        Assert.Contains("succubus", avoid);
-    }
-
-    [Fact]
-    public void Asking_for_a_demon_man_adds_nothing_against_him()
-    {
-        (_, string avoid) = AnimeSubject.Fit("1girl, 1boy, red-skinned female, colored skin, demon boy, horns");
-        Assert.DoesNotContain("red-skinned male", avoid);
-        Assert.DoesNotContain("demon boy", avoid);
-        (_, avoid) = AnimeSubject.Fit("1girl, 1boy, red-skinned female, incubus");
         Assert.Equal("", avoid);
-        // Both coloured: both asked for, nothing held back.
-        (_, avoid) = AnimeSubject.Fit("1girl, 1boy, red-skinned female, blue-skinned male");
-        Assert.Equal("", avoid);
-    }
-
-    [Fact]
-    public void Her_own_horns_stay_allowed()
-    {
-        (_, string avoid) = AnimeSubject.Fit("1girl, 1boy, red-skinned female, demon girl, horns, tail");
-        Assert.Contains("red-skinned male", avoid);
-        Assert.DoesNotContain("horns", avoid);
     }
 
     [Fact]

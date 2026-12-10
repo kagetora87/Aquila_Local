@@ -9,9 +9,8 @@ namespace AquilaLocal.Companion.Pictures;
 ///
 /// For a picture with a woman and a man where one of them has unusual skin, this:
 /// - names the colour with the tag the model learned for that person ("red-skinned female", not just "red skin"),
-/// - and adds the other person's version of it to what to avoid ("red-skinned male", "demon boy", ...),
-/// but only when that other person wasn't asked to be a demon or monster themselves. Nothing is ever banned:
-/// ask for a demon man and nothing is added.
+/// - and leaves the avoid list alone: on the laptop, "red-skinned male" there took the colour off her too.
+/// Nothing is banned: ask for a demon man and you get one.
 /// </summary>
 public static class SkinColour
 {
@@ -28,13 +27,8 @@ public static class SkinColour
 
     private static readonly Regex MaleToken = new(@"\b(\d\+?\s?boys?|multiple boys|male|man|men|boy|guy|husband|boyfriend|he|him|his|himself)\b", RegexOptions.IgnoreCase);
 
-    /// <summary>The man was asked to be something other than human: then nothing about him is held back.</summary>
-    private static readonly Regex MaleNotHuman = new(@"\b(demon boy|demon man|male demon|incubus|devil|monster boy|monster(?!\s*girl)|orc|goblin|minotaur|oni(?!\s*girl)|horned (?:man|male|boy)|alien|android|robot)\b", RegexOptions.IgnoreCase);
 
-    /// <summary>The woman was asked to be something other than human.</summary>
-    private static readonly Regex FemaleNotHuman = new(@"\b(demon girl|female demon|succubus|monster girl|oni girl|lamia|alien|android|robot)\b", RegexOptions.IgnoreCase);
 
-    private static readonly Regex Horns = new(@"\bhorns?\b", RegexOptions.IgnoreCase);
 
     /// <summary>The prompt with each unusual skin colour named for its owner, and what to add to the avoid list (", ..." or "").</summary>
     public static (string Prompt, string Avoid) Fit(string prompt)
@@ -91,27 +85,9 @@ public static class SkinColour
             }
         }
 
-        var avoid = new List<string>();
-        // Only one of them coloured: keep the colour off the other one.
-        if (female.Count > 0 && male.Count == 0 && !MaleNotHuman.IsMatch(p))
-        {
-            avoid.AddRange(female.Select(c => c + "-skinned male"));
-            avoid.AddRange(new[] { "demon boy", "monster boy", "incubus" });
-            if (!Horns.IsMatch(p))
-            {
-                avoid.Add("horns");
-            }
-        }
-        else if (male.Count > 0 && female.Count == 0 && !FemaleNotHuman.IsMatch(p))
-        {
-            avoid.AddRange(male.Select(c => c + "-skinned female"));
-            avoid.AddRange(new[] { "demon girl", "monster girl", "succubus" });
-            if (!Horns.IsMatch(p))
-            {
-                avoid.Add("horns");
-            }
-        }
-        return (p, avoid.Count > 0 ? ", " + string.Join(", ", avoid.Distinct()) : "");
+        // Nothing goes into the avoid list: tested on the laptop (12 pictures), "red-skinned male" there took the
+        // colour off her too (11 of 12), and demon words alone didn't help either.
+        return (p, "");
     }
 
     private static readonly Regex CountTag = new(@"^\s*(\d\+?\s?(girls?|boys?)|multiple (girls|boys))\s*$", RegexOptions.IgnoreCase);
