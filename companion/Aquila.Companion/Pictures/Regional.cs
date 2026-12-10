@@ -30,6 +30,12 @@ public static class Regional
 
     private static readonly Regex ColourTag = new(@"^\s*(\(?\s*)?(" + string.Join("|", SkinColour.Colours) + @")([- ]skinned\s+(female|woman|girl|male|man|boy)|\s+skin)\b.*$|^\s*colou?red skin\s*$", RegexOptions.IgnoreCase);
 
+    /// <summary>Tags about the two of them together, which only the whole-scene prompt may have.</summary>
+    private static readonly Regex Together = new(@"\b(holding hands|hand ?holding|hug|hugging|embrace|embracing|kiss|kissing|french kiss|couple|hetero|side by side|each other|together|cuddl\w*|spooning|arm around|arms around|hand on another'?s|another'?s|on lap|lap pillow|carrying|princess carry|piggyback|between|face to face|interlocked|sex|vaginal|anal|oral|fellatio|cunnilingus|paizuri|handjob|penetration|straddl\w*|cowgirl position|reverse cowgirl|missionary|doggystyle|from behind|69|grinding|dancing together|leaning on|leaning against person|pov|duo)\b", RegexOptions.IgnoreCase);
+
+    /// <summary>The quality words for each person's own prompt: the short set ("very aesthetic, absurdres" pulled his side towards a pretty girl).</summary>
+    public const string SideQuality = "masterpiece, best quality, amazing quality, ";
+
     /// <summary>The three prompts, or null when the picture isn't the case this is for (the normal path draws it).</summary>
     public sealed record Plan(string Scene, string Her, string Him);
 
@@ -77,7 +83,9 @@ public static class Regional
             return null;
         }
         // The setting, framing and action, without who's in it or any colour: what each person's own prompt shares.
-        List<string> setting = Items(shared).Where(t => !CountOrCouple.IsMatch(t) && !ColourTag.IsMatch(t) && !SkinColour.FemaleToken.IsMatch(t) && !SkinColour.MaleToken.IsMatch(t)).ToList();
+        // Tags that mean two people ("holding hands", "hug") stay out of the side prompts: on the laptop they made
+        // his side draw a second woman instead of him (3 of 6 right with them, 11 of 12 without). So does a bare "adult".
+        List<string> setting = Items(shared).Where(t => !CountOrCouple.IsMatch(t) && !ColourTag.IsMatch(t) && !Together.IsMatch(t) && !Regex.IsMatch(t, @"^\s*adult\s*$", RegexOptions.IgnoreCase) && !SkinColour.FemaleToken.IsMatch(t) && !SkinColour.MaleToken.IsMatch(t)).ToList();
         List<string> sceneItems = Items(shared).Where(t => !ColourTag.IsMatch(t) && !Regex.IsMatch(t, @"^\s*\d\+?\s?(girls?|boys?)\s*$", RegexOptions.IgnoreCase)).ToList();
         string scene = Join(new[] { "1girl", "1boy" }.Concat(sceneItems.Where(t => !Regex.IsMatch(t, @"^\s*(solo|solo focus)\s*$", RegexOptions.IgnoreCase))).Append("adult man on the left, girl on the right"));
         return new Plan(
@@ -97,9 +105,9 @@ public static class Regional
             string colour = (g.Success ? g.Groups[1].Value : p.Groups[1].Value).ToLowerInvariant();
             colour = colour == "gray" ? "grey" : colour;
             string tag = colour + "-skinned " + (female ? "female" : "male");
-            return new[] { tag, colour + " skin", "colored skin" }.Concat(items.Where(t => !ColourTag.IsMatch(t)));
+            return new[] { tag, colour + " skin", "colored skin" }.Concat(items.Where(t => !ColourTag.IsMatch(t) && !Together.IsMatch(t)));
         }
-        return items.Where(t => !ColourTag.IsMatch(t)).Prepend("normal human skin");
+        return items.Where(t => !ColourTag.IsMatch(t) && !Together.IsMatch(t)).Prepend("normal human skin");
     }
 
     private static bool Owns(string block, Regex who) => Items(block).Any(t => who.IsMatch(t));
@@ -129,8 +137,8 @@ public static class Regional
             .Replace("{mask}", P(mask))
             .Replace("{output}", P(output))
             .Replace("{scene}", S(PictureCommand.AnimeQuality + plan.Scene))
-            .Replace("{her}", S(PictureCommand.AnimeQuality + plan.Her))
-            .Replace("{him}", S(PictureCommand.AnimeQuality + plan.Him))
+            .Replace("{her}", S(SideQuality + plan.Her))
+            .Replace("{him}", S(SideQuality + plan.Him))
             .Replace("{negative}", S(negative))
             .Replace("{seed}", seed.ToString(inv))
             .Replace("{width}", width.ToString(inv))

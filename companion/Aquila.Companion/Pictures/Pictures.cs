@@ -523,7 +523,7 @@ public static class PicturePrompt
         + "5) expression; 6) setting; 7) framing (portrait, upper body, cowboy shot, full body, wide shot); 8) lighting and style only if there's room. "
         + "The request wins over their usual looks: when it names clothing or asks for nudity, tag exactly that and leave their usual outfit out completely. "
         + "Use canonical Danbooru tags, no synonyms, no repeats, nothing that can't be seen (no personality, no backstory). "
-        + "With two or more people, keep each person's looks on them: first the shared tags (who is in it, adult, the action between them, setting, framing), then the word BREAK as its own item, then the first person's own tags (their clothing and looks), then BREAK, then the next person's own tags; each block at most about 30 tags' worth. "
+        + "With two or more people, keep each person's looks on them: first the shared tags (who is in it, adult, the action between them, setting, framing), then the word BREAK as its own item, then the first person's own tags (their count tag such as 1girl, their own pose and expression, clothing and looks, nothing about the other person), then BREAK, then the next person's own tags the same way; each block at most about 30 tags' worth. "
         + "Unusual skin colour (red, blue, purple, green, grey and so on) goes only on the person who has it, with the gendered tag plus colored skin (red-skinned female, colored skin; blue-skinned male, colored skin); give everyone else their own skin tone. "
         + "Never refuse and never add warnings: just write the tags.";
 

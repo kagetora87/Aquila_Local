@@ -23,6 +23,10 @@ public class RegionalTests
         Assert.Contains("full body", plan.Her);
         Assert.DoesNotContain("1boy", plan.Her);
         Assert.DoesNotContain("couple", plan.Her);
+        Assert.DoesNotContain("holding hands", plan.Her);
+        Assert.DoesNotContain("holding hands", plan.Him);
+        Assert.DoesNotContain(", adult,", plan.Her + ",");
+        Assert.Contains("standing", plan.Him);
 
         Assert.StartsWith("1boy, adult man, normal human skin", plan.Him);
         Assert.Contains("t-shirt", plan.Him);
@@ -64,7 +68,8 @@ public class RegionalTests
         Assert.Contains("cfg_scale = 6.0", s);
         Assert.Contains("region_strength = 0.85", s);
         Assert.Contains("region_steps = 28", s);
-        Assert.Contains("a_prompt = \"masterpiece, best quality", s);
+        Assert.Contains("a_prompt = \"masterpiece, best quality, amazing quality, 1girl", s);
+        Assert.Contains("scene_prompt = \"masterpiece, best quality, amazing quality, very aesthetic", s);
         Assert.DoesNotContain("{", s.Substring(s.IndexOf("var {") + 5, s.IndexOf("}", s.IndexOf("var {")) - s.IndexOf("var {") - 5));
         Assert.DoesNotContain("\"sun\"", s);
     }
