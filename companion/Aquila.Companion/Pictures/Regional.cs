@@ -30,8 +30,12 @@ public static class Regional
 
     private static readonly Regex ColourTag = new(@"^\s*(\(?\s*)?(" + string.Join("|", SkinColour.Colours) + @")([- ]skinned\s+(female|woman|girl|male|man|boy)|\s+skin)\b.*$|^\s*colou?red skin\s*$", RegexOptions.IgnoreCase);
 
-    /// <summary>Tags about the two of them together, which only the whole-scene prompt may have.</summary>
-    private static readonly Regex Together = new(@"\b(holding hands|hand ?holding|hug|hugging|embrace|embracing|kiss|kissing|french kiss|couple|hetero|side by side|each other|together|cuddl\w*|spooning|arm around|arms around|hand on another'?s|another'?s|on lap|lap pillow|carrying|princess carry|piggyback|between|face to face|interlocked|sex|vaginal|anal|oral|fellatio|cunnilingus|paizuri|handjob|penetration|straddl\w*|cowgirl position|reverse cowgirl|missionary|doggystyle|from behind|69|grinding|dancing together|leaning on|leaning against person|pov|duo)\b", RegexOptions.IgnoreCase);
+    /// <summary>
+    /// Tags that describe the pair ("couple", "side by side", "holding hands"), which only the whole-scene prompt may
+    /// have. Something one person does in the pose ("hug", "embrace", "kiss") stays in both: in the laptop test that
+    /// kept the embrace, and without it they only lay near each other.
+    /// </summary>
+    private static readonly Regex Together = new(@"\b(holding hands|hand ?holding|couple|hetero|side by side|each other|together|arm around|arms around|hand on another'?s|another'?s|on lap|lap pillow|carrying|princess carry|piggyback|between|face to face|interlocked|sex|vaginal|anal|oral|fellatio|cunnilingus|paizuri|handjob|penetration|straddl\w*|cowgirl position|reverse cowgirl|missionary|doggystyle|from behind|69|grinding|dancing together|leaning on|leaning against person|pov|duo)\b", RegexOptions.IgnoreCase);
 
     /// <summary>The quality words for each person's own prompt: the short set ("very aesthetic, absurdres" pulled his side towards a pretty girl).</summary>
     public const string SideQuality = "masterpiece, best quality, amazing quality, ";

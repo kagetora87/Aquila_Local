@@ -43,6 +43,8 @@ public class RegionalTests
         Assert.StartsWith("1boy, adult man, blue-skinned male, blue skin, colored skin", plan!.Him);
         Assert.StartsWith("1girl, normal human skin", plan.Her);
         Assert.Contains("nightgown", plan.Her);
+        Assert.Contains("hug", plan.Her);
+        Assert.Contains("hug", plan.Him);
     }
 
     [Theory]
