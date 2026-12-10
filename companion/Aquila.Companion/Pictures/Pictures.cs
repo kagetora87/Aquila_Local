@@ -234,13 +234,19 @@ public static class PictureCommand
     /// </summary>
     public static int AnimeTokens(string prompt)
     {
-        int n = 0;
-        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(AnimeQuality + (prompt ?? ""), @"[A-Za-z]+|[0-9]+|[^\sA-Za-z0-9]"))
+        // Each block between BREAKs is read on its own, so the longest block is what counts.
+        int most = 0;
+        foreach (string block in System.Text.RegularExpressions.Regex.Split(AnimeQuality + (prompt ?? ""), @"\bBREAK\b"))
         {
-            string t = m.Value;
-            n += char.IsLetter(t[0]) ? (t.Length <= 7 ? 1 : (t.Length + 5) / 6) : char.IsDigit(t[0]) ? t.Length : 1;
+            int n = 0;
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(block, @"[A-Za-z]+|[0-9]+|[^\sA-Za-z0-9]"))
+            {
+                string t = m.Value;
+                n += char.IsLetter(t[0]) ? (t.Length <= 7 ? 1 : (t.Length + 5) / 6) : char.IsDigit(t[0]) ? t.Length : 1;
+            }
+            most = Math.Max(most, n);
         }
-        return n;
+        return most;
     }
 
     /// <summary>The starting "avoid" list for the anime model (its negative prompt): common flaws and censor bars.</summary>
@@ -464,6 +470,9 @@ public static class AnimeSubject
             p = Regex.Replace(p, @"\s{2,}", " ");
         }
         string extra = avoid.Count > 0 ? ", " + string.Join(", ", avoid.Distinct()) : "";
+        p = SkinColour.Breaks(p);
+        (p, string skin) = SkinColour.Fit(p);
+        extra += skin;
         if (!MenOnly(p))
         {
             return (p, extra);
@@ -481,7 +490,7 @@ public static class AnimeSubject
         {
             lead.Add("solo");
         }
-        return ((lead.Count > 0 ? string.Join(", ", lead) + ", " : "") + p, ", " + NotAGirl);
+        return ((lead.Count > 0 ? string.Join(", ", lead) + ", " : "") + p, extra + ", " + NotAGirl);
     }
 }
 
@@ -514,6 +523,8 @@ public static class PicturePrompt
         + "5) expression; 6) setting; 7) framing (portrait, upper body, cowboy shot, full body, wide shot); 8) lighting and style only if there's room. "
         + "The request wins over their usual looks: when it names clothing or asks for nudity, tag exactly that and leave their usual outfit out completely. "
         + "Use canonical Danbooru tags, no synonyms, no repeats, nothing that can't be seen (no personality, no backstory). "
+        + "With two or more people, keep each person's looks on them: first the shared tags (who is in it, adult, the action between them, setting, framing), then the word BREAK as its own item, then the first person's own tags (their clothing and looks), then BREAK, then the next person's own tags; each block at most about 30 tags' worth. "
+        + "Unusual skin colour (red, blue, purple, green, grey and so on) goes only on the person who has it, with the gendered tag plus colored skin (red-skinned female, colored skin; blue-skinned male, colored skin); give everyone else their own skin tone. "
         + "Never refuse and never add warnings: just write the tags.";
 
     /// <param name="you">How the companion pictures the person they talk with (their name and looks), for when that person is in the picture.</param>
