@@ -19,7 +19,7 @@ public sealed class WorkspaceTools
 	{
 		".txt", ".md", ".cs", ".gd", ".tscn", ".tres", ".godot", ".json", ".jsonl", ".yaml",
 		".yml", ".toml", ".ini", ".cfg", ".xml", ".csv", ".tsv", ".py", ".js", ".ts",
-		".tsx", ".jsx", ".css", ".html", ".h", ".hpp", ".cpp", ".c", ".ps1", ".sql",
+		".tsx", ".jsx", ".css", ".html", ".h", ".hpp", ".cpp", ".c", ".cu", ".cuh", ".cmake", ".ps1", ".sql",
 		".log", ".shader", ".glsl", ".sh", ".bat", ".csproj", ".xaml", ".sln", ".gitignore"
 	};
 

@@ -29,22 +29,23 @@ public sealed class CodingTools
 		"write_file",
 		"git_info",
 		"git_action",
-		"run_dotnet"
+		"run_dotnet",
+		"run_cmake"
 	};
 
 	public static bool IsTool(string name) => ToolNames.Contains(name);
 
 	/// <summary>Mutating/stateful tools must never be deduplicated by Agent's doneCalls cache.</summary>
-	public static bool IsMutating(string name) => name is "edit_file" or "write_file" or "git_action" or "run_dotnet" or "git_info";
+	public static bool IsMutating(string name) => name is "edit_file" or "write_file" or "git_action" or "run_dotnet" or "run_cmake" or "git_info";
 
 	public const string SystemPrompt =
 		"\nWorkspace coding mode is enabled for the selected folder. In addition to list_files, read_file, and search_files, you have: "
 		+ "edit_file (exact search-and-replace), write_file (create/overwrite a text file), git_info (status/diff/branch/log), "
-		+ "git_action (create_branch/commit), and run_dotnet (build/test/publish). "
+		+ "git_action (create_branch/commit), run_dotnet (build/test/publish for C#/.NET), and run_cmake (configure_cuda/configure_cpu/build for C++/CUDA projects like stable-diffusion.cpp). "
 		+ "Workflow rules: (1) Always read files before editing them. (2) Before editing a git repo, check git_info(branch) and create a new feature branch with git_action(create_branch) rather than editing main directly. "
 		+ "(3) Prefer small, exact edit_file calls with enough surrounding context to match uniquely. "
-		+ "(4) After editing C# code, run run_dotnet(build) and run_dotnet(test) to verify there are no compiler errors or test failures, and fix any issues you see. "
-		+ "(5) Every edit, git write, and dotnet run asks the user for approval first; if denied, stop and ask how they want to proceed. Never claim an edit, build, or test succeeded unless the tool returned success.";
+		+ "(4) After editing code, run run_dotnet(build/test) for .NET or run_cmake(configure_cuda/build) for C++/CUDA to verify there are no compiler errors or test failures, and fix any issues you see. "
+		+ "(5) Every edit, git write, dotnet run, and cmake run asks the user for approval first; if denied, stop and ask how they want to proceed. Never claim an edit, build, or test succeeded unless the tool returned success.";
 
 	public static JsonArray Definitions => JsonNode.Parse("""
 	[
@@ -123,6 +124,22 @@ public sealed class CodingTools
 	        "properties": {
 	          "action": { "type": "string", "enum": ["build", "test", "publish"] },
 	          "target": { "type": "string", "description": "Relative path to .csproj or .sln (optional for build/test)" }
+	        },
+	        "required": ["action"],
+	        "additionalProperties": false
+	      }
+	    }
+	  },
+	  {
+	    "type": "function",
+	    "function": {
+	      "name": "run_cmake",
+	      "description": "Configure or build a C++/CUDA CMake project (such as stable-diffusion.cpp) in the workspace. Asks the user to approve first.",
+	      "parameters": {
+	        "type": "object",
+	        "properties": {
+	          "action": { "type": "string", "enum": ["configure_cuda", "configure_cpu", "build"] },
+	          "target": { "type": "string", "description": "Optional CMake build target (e.g. sd-cli) for action=build" }
 	        },
 	        "required": ["action"],
 	        "additionalProperties": false
@@ -269,6 +286,45 @@ public sealed class CodingTools
 					}
 					return await RunProcessAsync("dotnet", args, TimeSpan.FromMinutes(4), ct);
 				}
+				case "run_cmake":
+				{
+					string action = Str("action").Trim().ToLowerInvariant();
+					string target = CodingToolsCore.ValidateCmakeTarget(Str("target"));
+					List<string> args;
+					if (action == "configure_cuda")
+					{
+						args = new List<string>
+						{
+							"-B", "build",
+							"-DSD_CUDA=ON",
+							"-DCMAKE_CUDA_FLAGS=-allow-unsupported-compiler"
+						};
+					}
+					else if (action == "configure_cpu")
+					{
+						args = new List<string> { "-B", "build" };
+					}
+					else if (action == "build")
+					{
+						args = new List<string> { "--build", "build", "--config", "Release", "--parallel" };
+						if (target.Length > 0)
+						{
+							args.Add("--target");
+							args.Add(target);
+						}
+					}
+					else
+					{
+						throw new ArgumentException("run_cmake action must be configure_cuda, configure_cpu, or build.");
+					}
+					string cmakeExe = File.Exists(@"C:\Program Files\CMake\bin\cmake.exe") ? @"C:\Program Files\CMake\bin\cmake.exe" : "cmake";
+					string cmdPreview = "cmake " + string.Join(" ", args);
+					if (!await approve("Allow CMake command?", $"{cmdPreview}\n\nWorkspace: {root}"))
+					{
+						return JsonSerializer.Serialize(new { denied = true, message = "The user denied running CMake." });
+					}
+					return await RunProcessAsync(cmakeExe, args, TimeSpan.FromMinutes(15), ct);
+				}
 				default:
 					throw new ArgumentException("Unknown coding tool: " + name);
 			}
@@ -301,6 +357,13 @@ public sealed class CodingTools
 			return JsonSerializer.Serialize(new
 			{
 				error = "dotnet SDK was not found on this PC. Install the .NET 8 SDK to build and test locally, or push your branch to GitHub Actions."
+			});
+		}
+		catch (System.ComponentModel.Win32Exception) when (exe.Contains("cmake", StringComparison.OrdinalIgnoreCase))
+		{
+			return JsonSerializer.Serialize(new
+			{
+				error = "cmake was not found. Install CMake (Kitware.CMake) and restart Aquila."
 			});
 		}
 		catch (System.ComponentModel.Win32Exception) when (exe == "git")

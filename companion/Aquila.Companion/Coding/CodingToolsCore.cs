@@ -17,11 +17,12 @@ public static class CodingToolsCore
     {
         ".txt", ".md", ".cs", ".gd", ".tscn", ".tres", ".godot", ".json", ".jsonl", ".yaml",
         ".yml", ".toml", ".ini", ".cfg", ".xml", ".csv", ".tsv", ".py", ".js", ".ts",
-        ".tsx", ".jsx", ".css", ".html", ".h", ".hpp", ".cpp", ".c", ".ps1", ".sql",
+        ".tsx", ".jsx", ".css", ".html", ".h", ".hpp", ".cpp", ".c", ".cu", ".cuh", ".cmake", ".ps1", ".sql",
         ".shader", ".glsl", ".sh", ".bat", ".csproj", ".xaml", ".sln", ".gitignore", ".props", ".targets"
     };
 
     private static readonly Regex SafeBranchName = new(@"^[A-Za-z0-9][A-Za-z0-9/_.-]{0,79}$", RegexOptions.CultureInvariant);
+    private static readonly Regex SafeCmakeTarget = new(@"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$", RegexOptions.CultureInvariant);
 
     /// <summary>Resolves a relative workspace path safely, rejecting traversal, symlinks, .git internals, and non-text files.</summary>
     public static string ResolveEditablePath(string workspaceRoot, string relativePath)
@@ -189,6 +190,20 @@ public static class CodingToolsCore
             throw new ArgumentException("dotnet target must be a .csproj or .sln file inside the workspace.");
         }
         return Path.GetRelativePath(Path.GetFullPath(workspaceRoot), full);
+    }
+
+    public static string ValidateCmakeTarget(string? target)
+    {
+        string t = (target ?? "").Trim();
+        if (t.Length == 0)
+        {
+            return "";
+        }
+        if (!SafeCmakeTarget.IsMatch(t))
+        {
+            throw new ArgumentException($"Invalid CMake target name \"{target}\".");
+        }
+        return t;
     }
 
     private static string BuildPreview(string relPath, string target, string replacement)
