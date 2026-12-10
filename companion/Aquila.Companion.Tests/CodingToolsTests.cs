@@ -1,4 +1,5 @@
 using AquilaLocal.Companion.Coding;
+using Xunit;
 
 namespace AquilaLocal.Companion.Tests;
 
