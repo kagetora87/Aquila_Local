@@ -101,6 +101,9 @@ public sealed class PictureKit
     /// <summary>What the anime model steers away from (editable in Pictures; the adults-only words are always added).</summary>
     public string AnimeAvoid { get; set; } = PictureCommand.AnimeAvoidDefault;
 
+    /// <summary>Per-model generation overrides (sampler, steps, CFG, clip skip, quality prefix, extra flags).</summary>
+    public PictureTuningSet Tuning { get; set; } = new();
+
     public PictureModelFiles Resolve(string model)
     {
         if (!PictureModels.IsKnown(model))
@@ -268,31 +271,43 @@ public static class PictureCommand
         return a.Length == 0 ? AnimeAlwaysAvoid : a + ", " + AnimeAlwaysAvoid;
     }
 
-    public static List<string> Arguments(PictureModelFiles files, PictureJob job, string? avoid = AnimeAvoidDefault)
+    public static List<string> Arguments(PictureModelFiles files, PictureJob job, string? avoid = AnimeAvoidDefault, PictureModelTuning? tuning = null)
     {
         if (job.Width % 32 != 0 || job.Height % 32 != 0 || job.Width < 256 || job.Height < 256 || job.Width > 2048 || job.Height > 2048)
         {
             throw new PersonaConfigException($"A picture must be 256 to 2048 pixels on each side, in steps of 32 ({job.Width}×{job.Height} isn't).");
         }
+        tuning?.Validate(PictureModels.Label(files.Model));
+        EffectivePictureSettings eff = EffectivePictureSettings.Resolve(files.Model, tuning);
         if (files.Model == PictureModels.Anime)
         {
             // WAI-Illustrious: one file with its own text encoders; the creator's settings (Euler a, CFG 5-7, clip skip 2).
-            return WithInit(job, new List<string>
+            (string fittedPrompt, string fittedAvoid) = AnimeSubject.Fit(job.Prompt);
+            var animeArgs = new List<string>
             {
                 "-m", files.Diffusion,
                 "--vae", files.Vae,
-                "-p", AnimeQuality + AnimeSubject.Fit(job.Prompt).Prompt,
-                "-n", AnimeNegative(avoid) + AnimeSubject.Fit(job.Prompt).Avoid,
+                "-p", (eff.QualityPrefix ?? "") + fittedPrompt,
+                "-n", AnimeNegative(avoid) + fittedAvoid,
                 "-W", job.Width.ToString(CultureInfo.InvariantCulture),
                 "-H", job.Height.ToString(CultureInfo.InvariantCulture),
                 "--seed", job.Seed.ToString(CultureInfo.InvariantCulture),
-                "--sampling-method", "euler_a",
-                "--clip-skip", "2",
-                "--cfg-scale", "5.5",
-                "--steps", "28",
-                "--offload-to-cpu",
-                "-o", job.Output,
-            });
+                "--sampling-method", eff.SamplingMethod,
+                "--clip-skip", (eff.ClipSkip ?? 2).ToString(CultureInfo.InvariantCulture),
+                "--cfg-scale", eff.CfgScale.ToString("0.0#", CultureInfo.InvariantCulture),
+                "--steps", eff.Steps.ToString(CultureInfo.InvariantCulture),
+            };
+            if (eff.OffloadToCpu)
+            {
+                animeArgs.Add("--offload-to-cpu");
+            }
+            animeArgs.Add("-o");
+            animeArgs.Add(job.Output);
+            if (eff.ExtraArgs.Count > 0)
+            {
+                animeArgs.AddRange(eff.ExtraArgs);
+            }
+            return WithInit(job, animeArgs);
         }
         var a = new List<string>
         {
@@ -303,18 +318,15 @@ public static class PictureCommand
             "-W", job.Width.ToString(CultureInfo.InvariantCulture),
             "-H", job.Height.ToString(CultureInfo.InvariantCulture),
             "--seed", job.Seed.ToString(CultureInfo.InvariantCulture),
-            "--sampling-method", "euler",
-            "--offload-to-cpu",
-            "-o", job.Output,
+            "--sampling-method", eff.SamplingMethod,
         };
-        if (files.Model == PictureModels.Fast)
+        if (eff.OffloadToCpu)
         {
-            a.AddRange(new[] { "--cfg-scale", "1.0", "--steps", "16" });
+            a.Add("--offload-to-cpu");
         }
-        else
-        {
-            a.AddRange(new[] { "--cfg-scale", "6.0", "--steps", "20" });
-        }
+        a.Add("-o");
+        a.Add(job.Output);
+        a.AddRange(new[] { "--cfg-scale", eff.CfgScale.ToString("0.0#", CultureInfo.InvariantCulture), "--steps", eff.Steps.ToString(CultureInfo.InvariantCulture) });
         List<string> refs = job.References.Take(MaxReferences).ToList();
         foreach (string r in refs)
         {
@@ -325,6 +337,10 @@ public static class PictureCommand
         {
             a.Add("--llm_vision");
             a.Add(files.Vision);
+        }
+        if (eff.ExtraArgs.Count > 0)
+        {
+            a.AddRange(eff.ExtraArgs);
         }
         return WithInit(job, a);
     }

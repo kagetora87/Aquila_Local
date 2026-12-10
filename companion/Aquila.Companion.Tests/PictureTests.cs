@@ -349,4 +349,83 @@ public sealed class PictureTests
         string rule = PicturePrompt.PeopleRule(true, Genders.Female, new List<(string, string, string)> { ("Tanya", Genders.Female, "blonde"), ("Ru", "", "tall") }, false);
         Assert.Contains("3 people: 2 women and 1 more person", rule);
     }
+
+    [Fact]
+    public void Per_model_tuning_overrides_sd_cli_arguments_and_validates_bounds()
+    {
+        using var dir = new TempDir();
+        PictureKit kit = Kit(dir);
+        File.WriteAllText(Path.Combine(kit.ModelsFolder, "waiIllustriousSDXL_v170.safetensors"), "");
+        File.WriteAllText(Path.Combine(kit.ModelsFolder, "sdxl_vae-fp16-fix.safetensors"), "");
+
+        var animeTuning = new PictureModelTuning
+        {
+            SamplingMethod = "dpm++2m",
+            Steps = 34,
+            CfgScale = 6.5,
+            ClipSkip = 1,
+            OffloadToCpu = false,
+            QualityPrefix = "",
+            ExtraArgs = "--scheduler karras --vae-tiling"
+        };
+        List<string> animeArgs = PictureCommand.Arguments(
+            kit.Resolve(PictureModels.Anime),
+            new PictureJob("1girl, solo, adult", 1024, 1024, Array.Empty<string>(), 42, "out.png"),
+            PictureCommand.AnimeAvoidDefault,
+            animeTuning);
+
+        Assert.Equal("dpm++2m", animeArgs[animeArgs.IndexOf("--sampling-method") + 1]);
+        Assert.Equal("34", animeArgs[animeArgs.IndexOf("--steps") + 1]);
+        Assert.Equal("6.5", animeArgs[animeArgs.IndexOf("--cfg-scale") + 1]);
+        Assert.Equal("1", animeArgs[animeArgs.IndexOf("--clip-skip") + 1]);
+        Assert.DoesNotContain("--offload-to-cpu", animeArgs);
+        Assert.Equal("1girl, solo, adult", animeArgs[animeArgs.IndexOf("-p") + 1]);
+        Assert.Contains("--scheduler", animeArgs);
+        Assert.Contains("karras", animeArgs);
+        Assert.Contains("--vae-tiling", animeArgs);
+        // Mandatory adult-only suffix is still enforced even with custom tuning.
+        Assert.Contains(PictureCommand.AnimeAlwaysAvoid, animeArgs[animeArgs.IndexOf("-n") + 1]);
+
+        var fastTuning = new PictureModelTuning { Steps = 24, CfgScale = 2.0, SamplingMethod = "heun" };
+        List<string> fastArgs = PictureCommand.Arguments(
+            kit.Resolve(PictureModels.Fast),
+            new PictureJob("a portrait", 896, 1152, Array.Empty<string>(), 7, "fast.png"),
+            PictureCommand.AnimeAvoidDefault,
+            fastTuning);
+        Assert.Equal("heun", fastArgs[fastArgs.IndexOf("--sampling-method") + 1]);
+        Assert.Equal("24", fastArgs[fastArgs.IndexOf("--steps") + 1]);
+        Assert.Equal("2.0", fastArgs[fastArgs.IndexOf("--cfg-scale") + 1]);
+
+        Assert.Throws<PersonaConfigException>(() => new PictureModelTuning { SamplingMethod = "bogus" }.Validate("Fast"));
+        Assert.Throws<PersonaConfigException>(() => new PictureModelTuning { Steps = 999 }.Validate("Fast"));
+        Assert.Throws<PersonaConfigException>(() => new PictureModelTuning { CfgScale = -1 }.Validate("Fast"));
+        Assert.Throws<PersonaConfigException>(() => new PictureModelTuning { ExtraArgs = "--flag \"unclosed" }.Validate("Fast"));
+    }
+
+    [Fact]
+    public void Inspector_reports_effective_settings_overrides_command_and_restrictions()
+    {
+        using var dir = new TempDir();
+        PictureKit kit = Kit(dir);
+        File.WriteAllText(Path.Combine(kit.ModelsFolder, "waiIllustriousSDXL_v170.safetensors"), "");
+        File.WriteAllText(Path.Combine(kit.ModelsFolder, "sdxl_vae-fp16-fix.safetensors"), "");
+
+        var tuning = new PictureModelTuning { Steps = 32, CfgScale = 7.0 };
+        string report = PictureInspector.FormatPictureReport(
+            kit,
+            PictureModels.Anime,
+            tuning,
+            useReferences: true,
+            perPersonColours: false,
+            reviewPrompt: true,
+            TimeSpan.FromMinutes(6));
+
+        Assert.Contains("WAI-Illustrious", report);
+        Assert.Contains("Steps          : 32  [override]", report);
+        Assert.Contains("CFG scale      : 7.0  [override]", report);
+        Assert.Contains("Sampling method: euler_a  [default]", report);
+        Assert.Contains("sd-cli.exe", report);
+        Assert.Contains(PictureCommand.AnimeAlwaysAvoid, report);
+        Assert.Contains("ACTIVE RESTRICTIONS & GUARDRAILS", report);
+    }
 }

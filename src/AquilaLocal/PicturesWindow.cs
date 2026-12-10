@@ -221,6 +221,17 @@ public sealed class PicturesWindow : AquilaWindow
 			Directory.CreateDirectory(picturesRoot);
 			Open(picturesRoot);
 		});
+		Button engineSettings = Ui.Button("Engine settings & restrictions…", "Btn.Secondary", delegate
+		{
+			ImagegenSettingsWindow inspector = new ImagegenSettingsWindow(settings, drawer, ChosenModel, useRefs.IsChecked == true, videoFast.IsChecked == true || !lightning, saveSettings)
+			{
+				Owner = this
+			};
+			if (inspector.ShowDialog() == true)
+			{
+				Ok("Saved imagegen engine overrides.");
+			}
+		});
 		Button save = Ui.Button("Save", "Btn.Primary", delegate
 		{
 			string model = ChosenModel;
@@ -261,7 +272,7 @@ public sealed class PicturesWindow : AquilaWindow
 		{
 			Close();
 		});
-		base.Content = Ui.DialogScaffold("Pictures", "A built-in image generator that runs on your laptop. The chat model writes each picture's prompt from the conversation and her appearance card.", body, status, folder, cancel, save);
+		base.Content = Ui.DialogScaffold("Pictures", "A built-in image generator that runs on your laptop. The chat model writes each picture's prompt from the conversation and her appearance card.", body, status, folder, engineSettings, cancel, save);
 		base.Closed += delegate
 		{
 			drawing?.Cancel();

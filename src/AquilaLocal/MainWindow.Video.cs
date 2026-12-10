@@ -102,7 +102,9 @@ public partial class MainWindow
 	{
 		string output = Path.ChangeExtension(still, ".webm");
 		string start = Path.Combine(Path.GetDirectoryName(still)!, Path.GetFileNameWithoutExtension(still) + ".start.png");
-		ScaleTo(still, start, VideoCommand.DefaultWidth, VideoCommand.DefaultHeight);
+		bool fast = settings.Video.Fast;
+		EffectiveVideoSettings videoEff = EffectiveVideoSettings.Resolve(fast, PictureDrawer.Kit.Tuning.Video);
+		ScaleTo(still, start, videoEff.Width, videoEff.Height);
 		bool paused = false;
 		bool restore = false;
 		try
@@ -115,8 +117,7 @@ public partial class MainWindow
 			}
 			PictureStatus("Making a video…");
 			long seed = Random.Shared.NextInt64(1, int.MaxValue);
-			bool fast = settings.Video.Fast;
-			await PictureDrawer.MakeVideoAsync(new VideoJob(prompt, start, VideoCommand.DefaultWidth, VideoCommand.DefaultHeight, VideoCommand.DefaultFrames, seed, output), fast, delegate(int step, int of)
+			await PictureDrawer.MakeVideoAsync(new VideoJob(prompt, start, videoEff.Width, videoEff.Height, videoEff.Frames, seed, output), fast, delegate(int step, int of)
 			{
 				base.Dispatcher.InvokeAsync(() => PictureStatus($"Making a video… step {step}/{of}"));
 			}, ct);

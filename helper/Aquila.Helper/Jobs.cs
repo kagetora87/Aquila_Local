@@ -494,7 +494,7 @@ internal sealed partial class Jobs(string root, HelperConfig config, Gpu gpu, En
                 await File.WriteAllBytesAsync(f, Convert.FromBase64String(r.Base64), ctx.RequestAborted);
                 refs.Add(f);
             }
-            args = PictureCommand.Arguments(files, new PictureJob(order.Prompt, order.Width, order.Height, refs, order.Seed, output), kit.AnimeAvoid);
+            args = PictureCommand.Arguments(files, new PictureJob(order.Prompt, order.Width, order.Height, refs, order.Seed, output), kit.AnimeAvoid, order.Tuning);
         }
         catch (Exception ex) when (ex is PersonaConfigException || ex is FormatException)
         {

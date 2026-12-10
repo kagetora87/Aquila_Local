@@ -151,7 +151,7 @@ public sealed record HelperStatus(
 public sealed record ChoresConfig(string Model, int Context);
 
 /// <summary>One picture to draw. References travel as file name + base64 bytes.</summary>
-public sealed record PictureOrder(string Model, string Prompt, int Width, int Height, long Seed, string Avoid, string KleinEncoder, IReadOnlyList<PictureReference> References);
+public sealed record PictureOrder(string Model, string Prompt, int Width, int Height, long Seed, string Avoid, string KleinEncoder, IReadOnlyList<PictureReference> References, PictureModelTuning? Tuning = null);
 
 public sealed record PictureReference(string Name, string Base64);
 

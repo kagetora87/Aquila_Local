@@ -140,17 +140,19 @@ public static class Regional
     public static string Clean(string s) => Regex.Replace((s ?? "").Replace('"', ' ').Replace('\\', ' ').Replace('\r', ' ').Replace('\n', ' '), @"\s{2,}", " ").Trim();
 
     /// <summary>The engine's script for one picture (sd-cli -M dgl --script file).</summary>
-    public static string Script(Plan plan, PictureModelFiles files, int width, int height, long seed, int steps, string negative, string mask, string output)
+    public static string Script(Plan plan, PictureModelFiles files, int width, int height, long seed, int steps, string negative, string mask, string output, double? cfgScale = null, string? qualityPrefix = null)
     {
         string S(string v) => "\"" + Clean(v) + "\"";
         string P(string path) => S(path.Replace('\\', '/'));
         var inv = CultureInfo.InvariantCulture;
+        double cfg = cfgScale ?? CfgScale;
+        string scenePrefix = qualityPrefix ?? PictureCommand.AnimeQuality;
         return Template
             .Replace("{model}", P(files.Diffusion))
             .Replace("{vae}", P(files.Vae))
             .Replace("{mask}", P(mask))
             .Replace("{output}", P(output))
-            .Replace("{scene}", S(PictureCommand.AnimeQuality + plan.Scene))
+            .Replace("{scene}", S(scenePrefix + plan.Scene))
             .Replace("{her}", S(SideQuality + plan.Her))
             .Replace("{him}", S(SideQuality + plan.Him))
             .Replace("{negative}", S(negative))
@@ -158,7 +160,7 @@ public static class Regional
             .Replace("{width}", width.ToString(inv))
             .Replace("{height}", height.ToString(inv))
             .Replace("{steps}", steps.ToString(inv))
-            .Replace("{cfg}", CfgScale.ToString("0.0", inv))
+            .Replace("{cfg}", cfg.ToString("0.0", inv))
             .Replace("{strength}", Strength.ToString("0.00", inv));
     }
 

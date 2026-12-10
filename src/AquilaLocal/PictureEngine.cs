@@ -35,6 +35,8 @@ public sealed class PictureEngine
 	public async Task DrawAsync(string model, PictureJob job, Action<int, int>? progress, CancellationToken ct)
 	{
 		PictureModelFiles files = Kit.Resolve(model);
+		PictureModelTuning tuning = Kit.Tuning.For(model);
+		EffectivePictureSettings eff = EffectivePictureSettings.Resolve(model, tuning);
 		// A woman and a man where only one has an unusual skin colour: each person gets their own prompt (see Regional).
 		Regional.Plan? plan = PerPerson && model == PictureModels.Anime && string.IsNullOrEmpty(job.Init) ? Regional.For(job.Prompt) : null;
 		if (plan == null)
@@ -44,7 +46,7 @@ public sealed class PictureEngine
 				// The old way, exactly: one prompt, the writer's BREAK blocks joined back into one list.
 				job = job with { Prompt = Regional.WithoutBreaks(job.Prompt) };
 			}
-			await RunAsync(files.Engine, PictureCommand.Arguments(files, job, Kit.AnimeAvoid), job.Output, Limit, "picture", progress, ct);
+			await RunAsync(files.Engine, PictureCommand.Arguments(files, job, Kit.AnimeAvoid, tuning), job.Output, Limit, "picture", progress, ct);
 			return;
 		}
 		string work = Path.Combine(Path.GetDirectoryName(job.Output)!, ".regional-" + Guid.NewGuid().ToString("N"));
@@ -54,7 +56,7 @@ public sealed class PictureEngine
 			string mask = Path.Combine(work, "mask.png");
 			string script = Path.Combine(work, "picture.dgl");
 			await File.WriteAllBytesAsync(mask, Regional.MaskPng(job.Width, job.Height), ct);
-			await File.WriteAllTextAsync(script, Regional.Script(plan, files, job.Width, job.Height, job.Seed, 28, PictureCommand.AnimeNegative(Kit.AnimeAvoid), mask, job.Output), new UTF8Encoding(false), ct);
+			await File.WriteAllTextAsync(script, Regional.Script(plan, files, job.Width, job.Height, job.Seed, eff.Steps, PictureCommand.AnimeNegative(Kit.AnimeAvoid), mask, job.Output, tuning.CfgScale, tuning.QualityPrefix), new UTF8Encoding(false), ct);
 			await RunAsync(files.Engine, new List<string> { "-M", "dgl", "--script", script }, job.Output, Limit, "picture", progress, ct);
 		}
 		finally
@@ -79,7 +81,7 @@ public sealed class PictureEngine
 	public Task MakeVideoAsync(VideoJob job, bool fast, Action<int, int>? progress, CancellationToken ct)
 	{
 		VideoModelFiles files = Video.Resolve();
-		return RunAsync(files.Engine, VideoCommand.Arguments(files, job, fast), job.Output, VideoLimit, "video", progress, ct);
+		return RunAsync(files.Engine, VideoCommand.Arguments(files, job, fast, Kit.Tuning.Video), job.Output, VideoLimit, "video", progress, ct);
 	}
 
 	/// <summary>"|#####     | 172/359 - 2.09GB/s" and similar: progress, not news.</summary>

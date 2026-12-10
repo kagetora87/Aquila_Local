@@ -98,7 +98,7 @@ public static class VideoCommand
     public const string NegativePrompt = "blurry, distorted face, extra fingers, deformed hands, flicker, jpeg artifacts, static, frozen, low quality, watermark, text";
 
     /// <param name="fast">Use the Lightning LoRAs (4 steps instead of 18) when they're installed.</param>
-    public static List<string> Arguments(VideoModelFiles files, VideoJob job, bool fast)
+    public static List<string> Arguments(VideoModelFiles files, VideoJob job, bool fast, VideoTuning? tuning = null)
     {
         if (job.Width % 16 != 0 || job.Height % 16 != 0 || job.Width < 256 || job.Height < 256 || job.Width > 1280 || job.Height > 1280)
         {
@@ -108,7 +108,9 @@ public static class VideoCommand
         {
             throw new PersonaConfigException($"A video's frame count must be 4k+1 between 17 and 161 ({job.Frames} isn't).");
         }
+        tuning?.Validate();
         bool lightning = fast && files.HasLightning;
+        EffectiveVideoSettings eff = EffectiveVideoSettings.Resolve(lightning, tuning);
         string prompt = job.Prompt;
         if (lightning)
         {
@@ -122,25 +124,40 @@ public static class VideoCommand
             "--vae", files.Vae,
             "--t5xxl", files.TextEncoder,
             "-p", prompt,
-            "-n", NegativePrompt,
+            "-n", eff.NegativePrompt,
             "-i", job.StartImage,
             "-W", job.Width.ToString(CultureInfo.InvariantCulture),
             "-H", job.Height.ToString(CultureInfo.InvariantCulture),
             "--video-frames", job.Frames.ToString(CultureInfo.InvariantCulture),
             "--seed", job.Seed.ToString(CultureInfo.InvariantCulture),
-            "--sampling-method", "euler",
-            "--diffusion-fa",
-            // --offload-to-cpu failed on the laptop ("RAM graph capacity exceeded"); memory-mapped weights worked.
-            "--mmap",
-            "-o", job.Output,
+            "--sampling-method", eff.SamplingMethod,
         };
+        if (eff.DiffusionFlashAttention)
+        {
+            a.Add("--diffusion-fa");
+        }
+        if (eff.Mmap)
+        {
+            // --offload-to-cpu failed on the laptop ("RAM graph capacity exceeded"); memory-mapped weights worked.
+            a.Add("--mmap");
+        }
+        a.Add("-o");
+        a.Add(job.Output);
         if (lightning)
         {
-            a.AddRange(new[] { "--lora-model-dir", Path.GetDirectoryName(files.LightningLow!)!, "--cfg-scale", "1.0", "--steps", "2", "--high-noise-steps", "2", "--flow-shift", "5.0" });
+            a.Add("--lora-model-dir");
+            a.Add(Path.GetDirectoryName(files.LightningLow!)!);
         }
-        else
+        a.AddRange(new[]
         {
-            a.AddRange(new[] { "--cfg-scale", "3.5", "--steps", "10", "--high-noise-steps", "8", "--flow-shift", "3.0" });
+            "--cfg-scale", eff.CfgScale.ToString("0.0#", CultureInfo.InvariantCulture),
+            "--steps", eff.Steps.ToString(CultureInfo.InvariantCulture),
+            "--high-noise-steps", eff.HighNoiseSteps.ToString(CultureInfo.InvariantCulture),
+            "--flow-shift", eff.FlowShift.ToString("0.0#", CultureInfo.InvariantCulture)
+        });
+        if (eff.ExtraArgs.Count > 0)
+        {
+            a.AddRange(eff.ExtraArgs);
         }
         return a;
     }

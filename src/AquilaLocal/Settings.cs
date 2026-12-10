@@ -249,6 +249,16 @@ public class Settings
 		{
 			throw new ArgumentException("Invalid avatar folder or model path.");
 		}
+		Pictures ??= new PictureOptions();
+		Pictures.Tuning ??= new AquilaLocal.Companion.Pictures.PictureTuningSet();
+		try
+		{
+			Pictures.Tuning.Validate();
+		}
+		catch (AquilaLocal.Companion.PersonaConfigException ex)
+		{
+			throw new ArgumentException(ex.Message, ex);
+		}
 	}
 }
 
@@ -275,6 +285,9 @@ public sealed class PictureOptions
 
 	/// <summary>The anime engine's avoid list (negative prompt); the adults-only words are always added to it.</summary>
 	public string AnimeAvoid { get; set; } = AquilaLocal.Companion.Pictures.PictureCommand.AnimeAvoidDefault;
+
+	/// <summary>Per-model overrides for sd-cli.exe parameters (sampler, steps, CFG, clip skip, quality prefix, video settings, extra flags).</summary>
+	public AquilaLocal.Companion.Pictures.PictureTuningSet Tuning { get; set; } = new AquilaLocal.Companion.Pictures.PictureTuningSet();
 }
 
 /// <summary>Other PCs running Aquila Helper: which ones, what each may do, and whether they pool their cards.</summary>

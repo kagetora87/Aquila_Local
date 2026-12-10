@@ -188,7 +188,7 @@ public partial class MainWindow
 			refs.Add(new PictureReference(Path.GetFileName(r), Convert.ToBase64String(await File.ReadAllBytesAsync(r, ct))));
 		}
 		PictureKit kit = PictureDrawer.Kit;
-		PictureOrder order = new PictureOrder(model, job.Prompt, job.Width, job.Height, job.Seed, kit.AnimeAvoid, kit.KleinEncoder, refs);
+		PictureOrder order = new PictureOrder(model, job.Prompt, job.Width, job.Height, job.Seed, kit.AnimeAvoid, kit.KleinEncoder, refs, kit.Tuning.For(model));
 		try
 		{
 			using HelperClient client = helperHub!.Client(pc);

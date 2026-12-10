@@ -33,6 +33,7 @@ public partial class MainWindow
 			}
 			// The chosen text encoder for FLUX 3 Image Klein (settings, Pictures window or the Generate screen).
 			pictureEngine.Kit.KleinEncoder = KleinEncoders.IsKnown(settings.Pictures.KleinEncoder) ? settings.Pictures.KleinEncoder : KleinEncoders.Standard;
+			pictureEngine.Kit.Tuning = settings.Pictures.Tuning ??= new PictureTuningSet();
 			pictureEngine.PerPerson = settings.Pictures.PerPersonColours;
 			return pictureEngine;
 		}
@@ -461,9 +462,10 @@ public partial class MainWindow
 			};
 			// Another PC with this model draws it while the chat model stays loaded here.
 			string drewOn = helperHub?.PictureHelper(model)?.Name ?? "";
+			string settingsSummary = EffectivePictureSettings.Resolve(model, PictureDrawer.Kit.Tuning.For(model)).SummaryLine() + $", size={size.Width}x{size.Height}";
 			if (edit == null && !PictureDrawer.DrawsPerPerson(model, prompt) && await TryDrawOnHelperAsync(model, job, progress, ct))
 			{
-				File.WriteAllText(Path.ChangeExtension(output, ".txt"), prompt + Environment.NewLine + Environment.NewLine + "Model: " + PictureModels.Label(model) + Environment.NewLine + "Seed: " + seed + Environment.NewLine + "References: " + string.Join(", ", references.Select(Path.GetFileName)) + Environment.NewLine + "Drawn on: " + drewOn);
+				File.WriteAllText(Path.ChangeExtension(output, ".txt"), prompt + Environment.NewLine + Environment.NewLine + "Model: " + PictureModels.Label(model) + Environment.NewLine + "Settings: " + settingsSummary + Environment.NewLine + "Seed: " + seed + Environment.NewLine + "References: " + string.Join(", ", references.Select(Path.GetFileName)) + Environment.NewLine + "Drawn on: " + drewOn);
 				return output;
 			}
 			if (lockIfLaptop)
@@ -506,7 +508,7 @@ public partial class MainWindow
 					throw new IOException(second.Message + Environment.NewLine + Environment.NewLine + "(It also failed beside the chat model: " + first.Message + ")", second);
 				}
 			}
-			File.WriteAllText(Path.ChangeExtension(output, ".txt"), prompt + Environment.NewLine + Environment.NewLine + "Model: " + PictureModels.Label(model) + Environment.NewLine + "Seed: " + seed + Environment.NewLine + "References: " + string.Join(", ", references.Select(Path.GetFileName)));
+			File.WriteAllText(Path.ChangeExtension(output, ".txt"), prompt + Environment.NewLine + Environment.NewLine + "Model: " + PictureModels.Label(model) + Environment.NewLine + "Settings: " + settingsSummary + Environment.NewLine + "Seed: " + seed + Environment.NewLine + "References: " + string.Join(", ", references.Select(Path.GetFileName)));
 			return output;
 		}
 		finally
