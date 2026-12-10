@@ -483,6 +483,7 @@
                 </StackPanel>
               </Border>
               <CheckBox Name="ToolsCheck" Style="{StaticResource Switch}" Content="Let Aquila read files in this folder" IsChecked="True" Margin="0,8,0,0" />
+              <CheckBox Name="CodingCheck" Style="{StaticResource Switch}" Content="Coding mode: edit files, git &amp; dotnet (asks first)" local:Ui.Hint="Lets the model edit files, create git branches/commits, and run dotnet build/test in this folder. Every write or command asks you first." IsChecked="False" Margin="0,6,0,0" />
 
               <TextBlock Text="Replies" Style="{StaticResource Type.Label}" />
               <CheckBox Name="ThinkingCheck" Style="{StaticResource Switch}" Content="Think before answering" local:Ui.Hint="Slower, often better for hard questions." Checked="Reasoning_Changed" Unchecked="Reasoning_Changed" />
