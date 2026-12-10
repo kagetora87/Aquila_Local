@@ -267,6 +267,9 @@ public sealed class PictureOptions
 	/// <summary>Use the persona's reference pictures so she looks the same every time.</summary>
 	public bool UseReferences { get; set; } = true;
 
+	/// <summary>Anime engine: a prompt per person when a woman and a man are in a picture and only one has unusual skin (slower; keeps the colour on the right person).</summary>
+	public bool PerPersonColours { get; set; } = true;
+
 	/// <summary>The text encoder FLUX 3 Image Klein reads prompts with: "standard", "uncensored-q8" or "uncensored-bf16".</summary>
 	public string KleinEncoder { get; set; } = AquilaLocal.Companion.Pictures.KleinEncoders.Standard;
 

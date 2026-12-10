@@ -226,6 +226,20 @@ public partial class MainWindow
 		go.Children.Add(genGo);
 		go.Children.Add(genStop);
 		left.Children.Add(go);
+		CheckBox perPerson = new CheckBox { Content = "Separate prompt for each person (anime, unusual skin colours)", IsChecked = settings.Pictures.PerPersonColours, Margin = new Thickness(0, 10, 0, 0), ToolTip = "On: when a woman and a man are in an anime picture and only one has an unusual skin colour (red, blue, purple…), each gets their own prompt, so the colour stays on the right person. Slower (about 35 s), and the action between them can come out looser. Off: the old way, one prompt for the whole picture. Applies to every picture, including the ones your companions make." };
+		perPerson.Click += delegate
+		{
+			settings.Pictures.PerPersonColours = perPerson.IsChecked == true;
+			try
+			{
+				store.SaveSettings(settings);
+			}
+			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
+			{
+				ShowGenStatus("The choice couldn't be saved: " + ex.Message, bad: true);
+			}
+		};
+		left.Children.Add(perPerson);
 		CheckBox review = new CheckBox { Content = "Let me check the prompt before it's drawn", IsChecked = settings.Pictures.ReviewPrompt, Margin = new Thickness(0, 10, 0, 0), ToolTip = "After the prompt is written from your picks, it's shown to you: change any words, have it written again, then press Draw it. Nothing is drawn until you do." };
 		review.Click += delegate
 		{

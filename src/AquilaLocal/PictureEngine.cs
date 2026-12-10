@@ -36,9 +36,14 @@ public sealed class PictureEngine
 	{
 		PictureModelFiles files = Kit.Resolve(model);
 		// A woman and a man where only one has an unusual skin colour: each person gets their own prompt (see Regional).
-		Regional.Plan? plan = model == PictureModels.Anime && string.IsNullOrEmpty(job.Init) ? Regional.For(job.Prompt) : null;
+		Regional.Plan? plan = PerPerson && model == PictureModels.Anime && string.IsNullOrEmpty(job.Init) ? Regional.For(job.Prompt) : null;
 		if (plan == null)
 		{
+			if (!PerPerson && model == PictureModels.Anime)
+			{
+				// The old way, exactly: one prompt, the writer's BREAK blocks joined back into one list.
+				job = job with { Prompt = Regional.WithoutBreaks(job.Prompt) };
+			}
 			await RunAsync(files.Engine, PictureCommand.Arguments(files, job, Kit.AnimeAvoid), job.Output, Limit, "picture", progress, ct);
 			return;
 		}
@@ -65,7 +70,10 @@ public sealed class PictureEngine
 	}
 
 	/// <summary>Whether this picture will be drawn with a prompt per person (it then can't go to another PC).</summary>
-	public static bool DrawsPerPerson(string model, string prompt) => model == PictureModels.Anime && Regional.For(prompt) != null;
+	public bool DrawsPerPerson(string model, string prompt) => PerPerson && model == PictureModels.Anime && Regional.For(prompt) != null;
+
+	/// <summary>Whether per-person prompts are used at all (the switch on Generate).</summary>
+	public bool PerPerson { get; set; } = true;
 
 	/// <summary>Makes one clip into job.Output (fast = the Lightning LoRAs when installed).</summary>
 	public Task MakeVideoAsync(VideoJob job, bool fast, Action<int, int>? progress, CancellationToken ct)

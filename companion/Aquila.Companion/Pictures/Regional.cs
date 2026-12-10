@@ -98,6 +98,16 @@ public static class Regional
             Clean(Join(new[] { "1boy", "adult man" }.Concat(Person(him, hisColour, female: false)).Concat(setting))));
     }
 
+    /// <summary>One plain tag list: the writer's BREAK blocks joined back together, repeated tags dropped (the old way of drawing).</summary>
+    public static string WithoutBreaks(string prompt)
+    {
+        if (!Regex.IsMatch(prompt ?? "", @"\bBREAK\b", RegexOptions.IgnoreCase))
+        {
+            return prompt ?? "";
+        }
+        return Join(Regex.Split(SkinColour.Breaks(prompt ?? ""), @"\bBREAK\b").SelectMany(Items));
+    }
+
     /// <summary>A person's own tags: their count tag dropped (it's put first), the coloured one named with the gendered tag, the other one with ordinary skin.</summary>
     private static IEnumerable<string> Person(string block, bool coloured, bool female)
     {

@@ -47,6 +47,13 @@ public class RegionalTests
         Assert.Contains("hug", plan.Him);
     }
 
+    [Fact]
+    public void Switched_off_the_blocks_become_one_tag_list()
+    {
+        Assert.Equal("1girl, 1boy, couple, bedroom, red-skinned female, black hair, short hair", Regional.WithoutBreaks("1girl, 1boy, couple, bedroom BREAK 1girl, red-skinned female, black hair BREAK 1boy, short hair"));
+        Assert.Equal("1girl, solo, lunch break", Regional.WithoutBreaks("1girl, solo, lunch break"));
+    }
+
     [Theory]
     [InlineData("1girl, 1boy, red-skinned female, holding hands")]
     [InlineData("1girl, 1boy, bedroom BREAK 1girl, red skin BREAK 1boy, blue skin")]
