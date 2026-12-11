@@ -139,8 +139,14 @@ public static class ThemeScheme
 		{
 			if (resources[token] is SolidColorBrush existing)
 			{
-				// Mutate in place: every StaticResource reference shares this brush instance, so the whole UI repaints.
-				existing.Color = color;
+				// Mutate in place when mutable so StaticResource references repaint live;
+				// if WPF froze the brush (e.g. via a sealed Style setter), replace it in resources instead of crashing.
+				if (!existing.IsFrozen)
+				{
+					existing.Color = color;
+					return;
+				}
+				resources[token] = new SolidColorBrush(color);
 				return;
 			}
 			if (resources[token] is Color)
