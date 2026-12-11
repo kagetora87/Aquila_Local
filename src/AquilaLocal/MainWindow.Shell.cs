@@ -255,6 +255,19 @@ public partial class MainWindow
 		}
 	}
 
+	/// <summary>Opens the colour scheme window from the More menu.</summary>
+	private void ColorScheme_Click(object sender, RoutedEventArgs e)
+	{
+		MoreMenu.IsOpen = false;
+		ColorSchemeWindow window = new ColorSchemeWindow(settings, delegate
+		{
+			store.SaveSettings(settings);
+			ThemeScheme.Apply(settings.ColorScheme);
+		});
+		window.Owner = this;
+		window.ShowDialog();
+	}
+
 	private void UiSounds_Changed(object sender, RoutedEventArgs e)
 	{
 		if (UiSoundsCheck == null)

@@ -85,6 +85,9 @@ public class Settings
 
 	public bool ReplyEmoji { get; set; }
 
+	/// <summary>User-chosen colours for the main UI elements, keyed by theme token (e.g. "Bg.Window") to #RRGGBB. Empty = shipped theme.</summary>
+	public Dictionary<string, string> ColorScheme { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
 	public VoiceOptions Voice { get; set; } = new VoiceOptions();
 
 	public ListeningOptions Listening { get; set; } = new ListeningOptions();

@@ -2286,6 +2286,9 @@ public partial class MainWindow : AquilaWindow
 		ApplyPendingCoreRestore();
 		this.settings = store.LoadSettings();
 		Settings settings = this.settings;
+		// Capture the shipped theme colours once, then re-apply any colours the user saved.
+		ThemeScheme.CaptureDefaults();
+		ThemeScheme.Apply(settings.ColorScheme);
 		MessageView.ShowPersonaThoughts = settings.ShowPersonaThoughts;
 		AquilaLocal.Companion.ThoughtMarkup.Person = settings.ThoughtPerson == "third" ? AquilaLocal.Companion.MarkupPerson.Third : AquilaLocal.Companion.MarkupPerson.First;
 		{

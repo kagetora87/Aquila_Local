@@ -222,6 +222,12 @@
                 <TextBlock Text="Open data folder" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
+            <Button Style="{StaticResource Btn.Menu}" Click="ColorScheme_Click" ToolTip="Change the colours of the main UI elements">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="&#xE790;" FontFamily="{StaticResource Font.Icon}" FontSize="14" Width="28" VerticalAlignment="Center" />
+                <TextBlock Text="Colour scheme…" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
             <Rectangle Style="{StaticResource Divider}" Margin="8,4" />
             <StackPanel Margin="10,6,10,8">
               <TextBlock Name="SessionUsageText" Text="Session · 0 tokens" Style="{StaticResource Type.Caption}" TextWrapping="Wrap" ToolTip="Cumulative input and output across this conversation." />
