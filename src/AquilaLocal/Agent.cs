@@ -465,8 +465,8 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 		bool toolsSpent = false;
 		bool nudged = false;
 		// A companion reply rarely needs more than a reaction and one look-up; workspace research and coding can need many.
-		int maxRounds = coding != null ? 20 : persona ? 4 : 8;
-		int maxCalls = coding != null ? 48 : persona ? 8 : 24;
+		int maxRounds = coding != null ? 35 : persona ? 4 : 8;
+		int maxCalls = coding != null ? 80 : persona ? 8 : 24;
 		for (int round = 0; round <= maxRounds + 1; round++)
 		{
 			ct.ThrowIfCancellationRequested();
@@ -522,6 +522,11 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 				{
 					tools = jsonArray;
 				}
+			}
+			else if (coding != null && !nudged && (round >= maxRounds || toolCount >= maxCalls || toolsSpent))
+			{
+				nudged = true;
+				messages.Add(Message("user", "Tool call limit reached for this turn. Do NOT output any <tool_call> tags or raw code blocks. Briefly summarize in plain English what you completed so far and what remains to be done so I can tell you to continue."));
 			}
 			FittedPrompt fittedPrompt = await PromptWindow.FitAsync(messages, oldPairs, contextLimit - replyLimit - 64, (JsonArray candidate) => engine.CountPromptAsync(candidate, tools, settings.Thinking, ct));
 			messages = fittedPrompt.Messages;
