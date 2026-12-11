@@ -493,6 +493,13 @@
               <CheckBox Name="CodingAutoCheck" Style="{StaticResource Switch}" Content="Auto-approve safe workspace edits, git &amp; builds" local:Ui.Hint="Skips the approval popup for jailed edits, feature-branch commits, and dotnet/cmake builds in the chosen folder." IsChecked="False" Margin="0,6,0,0" />
 
               <TextBlock Text="Replies" Style="{StaticResource Type.Label}" />
+              <TextBlock Text="Sampling mode" Style="{StaticResource Type.Small}" Margin="0,4,0,4" />
+              <ComboBox Name="SamplingModeCombo" AutomationProperties.Name="Sampling mode" Margin="0,0,0,4">
+                <ComboBoxItem Content="Creative / Roleplay" Tag="Creative" />
+                <ComboBoxItem Content="Coding / Precise" Tag="Coding" />
+                <ComboBoxItem Content="Balanced / Custom" Tag="Balanced" />
+              </ComboBox>
+              <TextBlock Text="Creative uses higher temp + DRY for roleplay; Coding uses temp 0.25 with no repetition penalties for accurate code &amp; tool calls." Style="{StaticResource Type.Caption}" TextWrapping="Wrap" Margin="0,0,0,8" />
               <CheckBox Name="ThinkingCheck" Style="{StaticResource Switch}" Content="Think before answering" local:Ui.Hint="Slower, often better for hard questions." Checked="Reasoning_Changed" Unchecked="Reasoning_Changed" />
               <CheckBox Name="ReplyEmojiCheck" Style="{StaticResource Switch}" Content="Use the occasional emoji" />
 

@@ -2399,6 +2399,8 @@ public partial class MainWindow : AquilaWindow
 		SemanticMemoryCheck.IsChecked = settings.SemanticMemories;
 		RefreshPersonalities();
 		TempBox.Text = settings.Temperature.ToString(CultureInfo.InvariantCulture);
+		string effMode = ChatSampling.EffectiveMode(settings);
+		SamplingModeCombo.SelectedItem = SamplingModeCombo.Items.Cast<ComboBoxItem>().FirstOrDefault((ComboBoxItem i) => (i.Tag as string) == effMode) ?? SamplingModeCombo.Items[0];
 		GpuBox.Text = settings.GpuLayers.ToString();
 		MaxTokensBox.Text = settings.MaxTokens.ToString();
 		ThinkingCheck.IsChecked = settings.Thinking;
@@ -2442,6 +2444,7 @@ public partial class MainWindow : AquilaWindow
 			settings.ReplyEmoji = (ReplyEmojiCheck.IsChecked == true);
 			settings.MaxTokens = int.Parse(MaxTokensBox.Text, CultureInfo.InvariantCulture);
 			settings.Temperature = double.Parse(TempBox.Text, CultureInfo.InvariantCulture);
+			settings.SamplingMode = ((SamplingModeCombo.SelectedItem as ComboBoxItem)?.Tag as string) ?? ChatSampling.EffectiveMode(this.settings);
 			settings.GpuLayers = int.Parse(GpuBox.Text, CultureInfo.InvariantCulture);
 			settings.CpuThreads = int.Parse(CpuBox.Text, CultureInfo.InvariantCulture);
 			settings.Inference = ReadInferenceSettings();

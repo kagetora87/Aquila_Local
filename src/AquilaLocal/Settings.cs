@@ -28,6 +28,9 @@ public class Settings
 
 	public double Temperature { get; set; } = 0.7;
 
+	/// <summary>Sampling preset: "Creative" (roleplay/writing with DRY), "Coding" (low temp 0.25, no DRY/XTC), or "Balanced" (manual Temperature box).</summary>
+	public string SamplingMode { get; set; } = "";
+
 	public int GpuLayers { get; set; }
 
 	public InferencePreferences? Inference { get; set; }

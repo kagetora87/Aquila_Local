@@ -548,7 +548,7 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 				// Thinking stays on in the prompt (so the chat's cache is kept); only how long she may think changes.
 				jsonObject["thinking_budget_tokens"] = thinkBudget;
 			}
-			if (persona && Companion != null)
+			if (persona && Companion != null && ChatSampling.EffectiveMode(settings) != "Coding")
 			{
 				ChatSampling.ApplyCompanion(jsonObject, Companion.Open(session.PersonaId).Config.Repetition, engine.SupportsDry, contextLimit);
 			}

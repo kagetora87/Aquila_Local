@@ -6,8 +6,20 @@ public static class ChatSampling
 {
 	public static void Apply(JsonObject payload, Settings settings, bool supportsDry)
 	{
-		InferencePreferences inference = settings.Inference;
-		if (inference == null || !inference.Creative)
+		string mode = EffectiveMode(settings);
+		if (mode == "Coding")
+		{
+			// Precise sampling for agentic coding & strict JSON tool calls: low temperature, no DRY/XTC penalties.
+			payload["temperature"] = 0.25;
+			payload["top_p"] = 0.9;
+			payload["top_k"] = 40;
+			payload["min_p"] = 0.05;
+			payload["repeat_penalty"] = 1.0;
+			payload["samplers"] = SensibleFirst();
+			return;
+		}
+		InferencePreferences? inference = settings.Inference;
+		if (mode == "Balanced" || inference == null)
 		{
 			payload["temperature"] = settings.Temperature;
 			payload["top_p"] = (settings.Thinking ? 0.95 : 0.8);
@@ -29,6 +41,15 @@ public static class ChatSampling
 			payload["dry_penalty_last_n"] = 4096;
 			payload["samplers"] = SensibleFirst();
 		}
+	}
+
+	public static string EffectiveMode(Settings settings)
+	{
+		if (settings.SamplingMode is "Creative" or "Coding" or "Balanced")
+		{
+			return settings.SamplingMode;
+		}
+		return (settings.Inference?.Creative == true) ? "Creative" : "Balanced";
 	}
 
 	/// <summary>
