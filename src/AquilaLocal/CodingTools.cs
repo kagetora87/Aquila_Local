@@ -43,7 +43,7 @@ public sealed class CodingTools
 		"\nWorkspace coding mode is enabled for the selected folder. In addition to list_files, read_file, and search_files, you have: "
 		+ "edit_file (exact search-and-replace), write_file (create/overwrite a text file), git_info (status/diff/branch/log), "
 		+ "git_action (create_branch/commit), run_dotnet (build/test/publish for C#/.NET), and run_cmake (configure_cuda/configure_cpu/build for C++/CUDA projects like stable-diffusion.cpp). "
-		+ "Workflow rules: (1) Always read files before editing them. (2) Before editing a git repo, check git_info(branch) and create a new feature branch with git_action(create_branch) rather than editing main directly. "
+		+ "Workflow rules: (1) Always read files before editing them; use large read_file ranges (200-400 lines) instead of tiny 15-20 line reads, and use total_lines to jump straight to the end when needed. (2) Before editing a git repo, check git_info(branch) and create a new feature branch with git_action(create_branch) rather than editing main directly. "
 		+ "(3) Prefer small, exact edit_file calls with enough surrounding context to match uniquely. "
 		+ "(4) Keep calling tools until the entire requested task is complete — do not stop partway after just creating a branch or reading a file. After editing code, run run_dotnet(build/test) for .NET or run_cmake(configure_cuda/build) for C++/CUDA to verify there are no compiler errors or test failures, and fix any issues you see. "
 		+ "(5) Every edit, git write, dotnet run, and cmake run may ask the user for approval first; if denied, stop and ask how they want to proceed. Never claim an edit, build, or test succeeded unless the tool returned success. "

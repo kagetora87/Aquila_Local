@@ -528,6 +528,10 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 				nudged = true;
 				messages.Add(Message("user", "Tool call limit reached for this turn. Do NOT output any <tool_call> tags or raw code blocks. Briefly summarize in plain English what you completed so far and what remains to be done so I can tell you to continue."));
 			}
+			if (coding != null && round >= 6)
+			{
+				PruneOldToolResults(messages, keepRecent: 10);
+			}
 			FittedPrompt fittedPrompt = await PromptWindow.FitAsync(messages, oldPairs, contextLimit - replyLimit - 64, (JsonArray candidate) => engine.CountPromptAsync(candidate, tools, settings.Thinking, ct));
 			messages = fittedPrompt.Messages;
 			if (fittedPrompt.OmittedPairs > 0)
@@ -929,6 +933,28 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 			}
 		}
 		throw new IOException("The model kept asking for tools instead of answering. Try again (the button under the reply), or turn Thinking off.");
+	}
+
+	/// <summary>Replaces bulky old tool outputs (beyond the latest keepRecent tool messages) with a 1-line stub so multi-round coding stays fast and lean.</summary>
+	private static void PruneOldToolResults(JsonArray messages, int keepRecent)
+	{
+		List<JsonObject> toolMsgs = new List<JsonObject>();
+		foreach (JsonNode? node in messages)
+		{
+			if (node is JsonObject obj && obj["role"]?.GetValue<string>() == "tool")
+			{
+				toolMsgs.Add(obj);
+			}
+		}
+		int pruneCount = toolMsgs.Count - keepRecent;
+		for (int i = 0; i < pruneCount; i++)
+		{
+			string? content = toolMsgs[i]["content"]?.GetValue<string>();
+			if (content != null && content.Length > 600)
+			{
+				toolMsgs[i]["content"] = "[earlier tool output omitted to save context; re-read if needed]";
+			}
+		}
 	}
 
 	/// <summary>After this many replies without a picture, she's reminded she can draw the moment (then again every as many).</summary>
