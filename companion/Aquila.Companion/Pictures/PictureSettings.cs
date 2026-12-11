@@ -756,4 +756,161 @@ public static class PictureInspector
             : s;
         return Quote(Path.GetFileName(enginePath)) + " " + string.Join(" ", args.Select(Quote));
     }
+
+    public static string FormatPictureJson(
+        PictureKit kit,
+        string model,
+        PictureModelTuning? tuning,
+        bool useReferences,
+        bool perPersonColours,
+        bool reviewPrompt,
+        TimeSpan timeout)
+    {
+        var inv = CultureInfo.InvariantCulture;
+        EffectivePictureSettings eff = EffectivePictureSettings.Resolve(model, tuning);
+        PictureModelFiles? files = null;
+        try
+        {
+            files = kit.Resolve(model);
+        }
+        catch (PersonaConfigException)
+        {
+            // Will be handled in resolvedFiles section below
+        }
+
+        // Create the JSON structure with the three top-level keys
+        var jsonDict = new Dictionary<string, object>
+        {
+            ["settings"] = new Dictionary<string, object>
+            {
+                ["model"] = model,
+                ["samplingMethod"] = eff.SamplingMethod ?? string.Empty,
+                ["samplingMethodOverridden"] = eff.SamplingMethodOverridden,
+                ["cfgScale"] = eff.CfgScale,
+                ["cfgScaleOverridden"] = eff.CfgScaleOverridden,
+                ["steps"] = eff.Steps,
+                ["stepsOverridden"] = eff.StepsOverridden,
+                ["clipSkip"] = eff.ClipSkip ?? 0,
+                ["clipSkipOverridden"] = eff.ClipSkipOverridden,
+                ["offloadToCpu"] = eff.OffloadToCpu,
+                ["offloadToCpuOverridden"] = eff.OffloadToCpuOverridden,
+                ["qualityPrefix"] = eff.QualityPrefix ?? string.Empty,
+                ["qualityPrefixOverridden"] = eff.QualityPrefixOverridden,
+                ["extraArgs"] = eff.ExtraArgs
+            },
+            ["resolvedFiles"] = files != null 
+                ? new Dictionary<string, string>
+                {
+                    ["engine"] = files.Engine,
+                    ["diffusion"] = files.Diffusion,
+                    ["textEncoder"] = files.TextEncoder ?? string.Empty,
+                    ["vae"] = files.Vae,
+                    ["vision"] = files.Vision ?? string.Empty
+                }
+                : new Dictionary<string, string>
+                {
+                    ["error"] = "Not ready: Model files not resolved"
+                },
+            ["restrictions"] = new List<object>
+            {
+                // Hardcoded restrictions
+                new Dictionary<string, object>
+                {
+                    ["type"] = "hardcoded",
+                    ["description"] = "Pixel bounds: 256 to 2048 px per side, multiples of 32"
+                },
+                new Dictionary<string, object>
+                {
+                    ["type"] = "hardcoded",
+                    ["description"] = $"Prompt length cap: Max {PicturePrompt.MaxPromptChars} characters (trimmed by prompt cleaner)"
+                },
+                new Dictionary<string, object>
+                {
+                    ["type"] = "hardcoded",
+                    ["description"] = $"Reference cap: Max {PictureCommand.MaxReferences} reference images (first 4 by filename); disabled on anime"
+                },
+                new Dictionary<string, object>
+                {
+                    ["type"] = "hardcoded",
+                    ["description"] = "Inpaint strength: Must be between " + Inpaint.MinStrength.ToString(inv) + " and 1.00; mask must match image dimensions"
+                },
+                new Dictionary<string, object>
+                {
+                    ["type"] = "hardcoded",
+                    ["description"] = $"People cap: Up to {PicturePrompt.MaxPeople} people on Generate (max {PicturePrompt.MaxOthers} extra companions in chat); >=3 people forces \"scene\" framing"
+                },
+                new Dictionary<string, object>
+                {
+                    ["type"] = "hardcoded",
+                    ["description"] = $"Execution timeout: {timeout.TotalMinutes:0} minutes per picture"
+                },
+                new Dictionary<string, object>
+                {
+                    ["type"] = "hardcoded",
+                    ["description"] = model == PictureModels.Fast 
+                        ? "Chat LLM pause: Stays loaded (auto-pauses and retries on OOM)"
+                        : "Chat LLM pause: Chat model is paused while drawing, then resumed"
+                },
+                // Model-level restrictions
+                new Dictionary<string, object>
+                {
+                    ["type"] = "model-level",
+                    ["description"] = model == PictureModels.Fast
+                        ? "Text encoder: " + (kit.KleinEncoder == KleinEncoders.Standard
+                            ? "Standard Qwen3-VL 4B text encoder retains upstream refusal training."
+                            : $"Uncensored encoder ({KleinEncoders.Label(kit.KleinEncoder)}) has refusal training removed; FLUX Klein weights still carry base training biases.")
+                        : model == PictureModels.Best
+                            ? "Qwen-Image-2.1: Uses Qwen3-VL 8B + mmproj vision; subject to upstream model training filters/biases."
+                            : "WAI-Illustrious: Uncensored SDXL anime checkpoint; does not accept reference images (-r)"
+                }
+            }
+        };
+
+        // Add model-specific restrictions for anime
+        if (model == PictureModels.Anime)
+        {
+            var animeRestrictions = new List<object>
+            {
+                new Dictionary<string, object>
+                {
+                    ["type"] = "hardcoded",
+                    ["description"] = $"Mandatory negative: \"{PictureCommand.AnimeAlwaysAvoid}\" is ALWAYS appended to the anime negative prompt (cannot be removed)"
+                },
+                new Dictionary<string, object>
+                {
+                    ["type"] = "hardcoded",
+                    ["description"] = $"Avoid list cap: Max {PictureCommand.MaxAvoidChars} characters"
+                },
+                new Dictionary<string, object>
+                {
+                    ["type"] = "hardcoded",
+                    ["description"] = "Min area upscale: Sizes below 800,000 px^2 are auto-scaled up to ~1 MP (steps of 64) for SDXL quality"
+                },
+                new Dictionary<string, object>
+                {
+                    ["type"] = "hardcoded",
+                    ["description"] = $"CLIP token window: ~{PictureCommand.AnimeBlock} tokens per BREAK block"
+                },
+                new Dictionary<string, object>
+                {
+                    ["type"] = "hardcoded",
+                    ["description"] = "Subject rewrites: Men-only prompts auto-prepend \"1boy, male focus, solo\" and append \"" + AnimeSubject.NotAGirl + "\" to negative; \"no woman/man\" phrases move to negative"
+                },
+                new Dictionary<string, object>
+                {
+                    ["type"] = "hardcoded",
+                    ["description"] = $"Regional DGL mode: Uses fixed CFG {Regional.CfgScale.ToString("0.0", inv)}, region strength {Regional.Strength.ToString("0.00", inv)}, Euler sampler when per-person skin prompting triggers"
+                }
+            };
+
+            // Add the anime restrictions to the main restrictions list
+            ((List<object>)jsonDict["restrictions"]).AddRange(animeRestrictions);
+        }
+
+        // Convert to indented JSON
+        return System.Text.Json.JsonSerializer.Serialize(jsonDict, new System.Text.Json.JsonSerializerOptions
+        {
+            WriteIndented = true
+        });
+    }
 }

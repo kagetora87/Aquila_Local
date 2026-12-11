@@ -125,6 +125,32 @@ public sealed class ImagegenSettingsWindow : AquilaWindow
 			}
 		});
 		reportHeader.Children.Add(copyReport);
+		
+		Button copyJson = Ui.Button("Copy as JSON", "Btn.Secondary", delegate
+		{
+			try
+			{
+				// We'll need to get the current settings for the JSON
+				var kit = new PictureKit(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "imagegen"));
+				var tuning = draft.For(currentKey);
+				string json = PictureInspector.FormatPictureJson(
+					kit,
+					currentKey,
+					tuning,
+					useReferences,
+					settings.Pictures.PerPersonColours,
+					settings.Pictures.ReviewPrompt,
+					PictureEngine.Limit);
+				
+				Clipboard.SetText(json);
+				Ok("Copied settings as JSON to clipboard.");
+			}
+			catch (Exception ex) when (ex is System.Runtime.InteropServices.ExternalException || ex is UnauthorizedAccessException)
+			{
+				Problem("Couldn't copy to clipboard: " + ex.Message);
+			}
+		});
+		reportHeader.Children.Add(copyJson);
 
 		StackPanel reportSection = new StackPanel();
 		reportSection.Children.Add(reportHeader);

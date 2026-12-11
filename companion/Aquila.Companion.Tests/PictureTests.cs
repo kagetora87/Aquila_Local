@@ -1,5 +1,6 @@
 using AquilaLocal.Companion;
 using AquilaLocal.Companion.Pictures;
+using System.Text.Json;
 using Xunit;
 
 namespace Aquila.Companion.Tests;
@@ -427,5 +428,33 @@ public sealed class PictureTests
         Assert.Contains("sd-cli.exe", report);
         Assert.Contains(PictureCommand.AnimeAlwaysAvoid, report);
         Assert.Contains("ACTIVE RESTRICTIONS & GUARDRAILS", report);
+    }
+
+    [Fact]
+    public void FormatPictureJson_Returns_Expected_Json_Structure()
+    {
+        // Arrange
+        var kit = new PictureKit(new TempDir().File("test"));
+        string model = PictureModels.Fast;
+        var tuning = new PictureModelTuning();
+        bool useReferences = false;
+        bool perPersonColours = false;
+        bool reviewPrompt = false;
+        TimeSpan timeout = TimeSpan.FromMinutes(5);
+
+        // Act
+        string json = PictureInspector.FormatPictureJson(kit, model, tuning, useReferences, perPersonColours, reviewPrompt, timeout);
+
+        // Assert
+        Assert.NotNull(json);
+        Assert.Contains("\"settings\"", json);
+        Assert.Contains("\"resolvedFiles\"", json);
+        Assert.Contains("\"restrictions\"", json);
+        
+        // Parse the JSON to verify structure
+        var jsonDoc = JsonDocument.Parse(json);
+        Assert.True(jsonDoc.RootElement.TryGetProperty("settings", out _));
+        Assert.True(jsonDoc.RootElement.TryGetProperty("resolvedFiles", out _));
+        Assert.True(jsonDoc.RootElement.TryGetProperty("restrictions", out _));
     }
 }
