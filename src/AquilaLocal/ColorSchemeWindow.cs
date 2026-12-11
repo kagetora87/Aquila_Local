@@ -46,6 +46,9 @@ public sealed class ColorSchemeWindow : AquilaWindow
 		Button ember = Ui.Button("Ember", "Btn.Ghost", delegate { FillFrom(Presets.Ember); });
 		ember.Margin = new Thickness(6, 0, 0, 0);
 		top.Children.Add(ember);
+		Button forest = Ui.Button("Forest", "Btn.Ghost", delegate { FillFrom(Presets.Forest); });
+		forest.Margin = new Thickness(6, 0, 0, 0);
+		top.Children.Add(forest);
 
 		// Footer with the status line and the Save / Cancel buttons.
 		DockPanel footer = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
@@ -281,6 +284,31 @@ public sealed class ColorSchemeWindow : AquilaWindow
 			["Info"] = "#8FB8F2",
 			["Selection"] = "#5A3A22",
 			["Focus"] = "#F0A05A",
+		};
+		public static readonly Dictionary<string, string> Forest = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+		{
+			["Bg.Window"] = "#0D1B12",
+			["Bg.Sidebar"] = "#132317",
+			["Surface.1"] = "#192D1F",
+			["Surface.2"] = "#213726",
+			["Surface.3"] = "#2A4230",
+			["Surface.Code"] = "#08130B",
+			["Stroke.Subtle"] = "#2A4230",
+			["Stroke.Default"] = "#35503A",
+			["Stroke.Strong"] = "#47674C",
+			["Text.Primary"] = "#E0F0E6",
+			["Text.Secondary"] = "#A8C4B2",
+			["Text.Tertiary"] = "#7B998B",
+			["Accent"] = "#65A871",
+			["Accent.Hover"] = "#79BB85",
+			["Accent.Pressed"] = "#52925E",
+			["Accent.On"] = "#0A130B",
+			["Accent.Subtle"] = "#182B1F",
+			["Danger"] = "#C24548",
+			["Warning"] = "#9A6B1F",
+			["Info"] = "#2F6DB4",
+			["Selection"] = "#3E6045",
+			["Focus"] = "#65A871",
 		};
 	}
 }

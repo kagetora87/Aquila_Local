@@ -100,7 +100,7 @@ public partial class MainWindow
 		bool hasModel = !string.IsNullOrEmpty(settings.ModelPath) && File.Exists(settings.ModelPath);
 		string model = string.IsNullOrEmpty(settings.ModelPath) ? "" : Path.GetFileNameWithoutExtension(settings.ModelPath);
 		bool empty = current == null || current.Turns.Count == 0;
-		string state = $"{ready}|{hasModel}|{model}|{empty}|{busy}|{settings.WebMode}";
+		string state = $"{ready}|{hasModel}|{model}|{empty}|{busy}|{settings.WebMode}|{ChatSampling.EffectiveMode(settings)}";
 		string dot = busy ? "busy" : (ready ? "ready" : "off");
 		bool speaking = speech.Active;
 		if (VoiceStopButton.IsEnabled != speaking)
@@ -127,6 +127,7 @@ public partial class MainWindow
 		ModelChip.ToolTip = (model.Length == 0) ? "Choose the model Aquila uses" : (settings.ModelPath + "\nClick to change model settings.");
 		WebChip.Visibility = (settings.WebMode == "Off") ? Visibility.Collapsed : Visibility.Visible;
 		ShowOnLabel(WebChipText, "Web: ", (settings.WebMode == "Automatic") ? "on" : null, "ask first");
+		UpdateSamplingModeChip();
 		Welcome.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
 		WelcomeNoModel.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
 		WelcomeReady.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
@@ -148,6 +149,49 @@ public partial class MainWindow
 			WelcomeLoadButton.IsEnabled = true;
 			WelcomeLoadHint.Text = "This can take a minute the first time.";
 		}
+	}
+
+	/// <summary>
+	/// Updates the sampling mode chip to show the current mode and handle click events.
+	/// </summary>
+	private void UpdateSamplingModeChip()
+	{
+		string mode = ChatSampling.EffectiveMode(settings);
+		SamplingModeChipText.Text = $"Sampling: {mode}";
+		
+		// Set tooltip based on current mode
+		string tooltip = mode switch
+		{
+			"Creative" => "Creative mode: higher temperature with DRY for roleplay",
+			"Coding" => "Coding mode: lower temperature with no repetition penalties for accurate code",
+			"Balanced" => "Balanced mode: manual temperature settings",
+			_ => "Current sampling mode"
+		};
+		SamplingModeChip.ToolTip = tooltip;
+	}
+
+	private void SamplingModeChip_Click(object sender, RoutedEventArgs e)
+	{
+		// Toggle between Creative and Coding modes
+		if (ChatSampling.EffectiveMode(settings) == "Creative")
+		{
+			settings.SamplingMode = "Coding";
+		}
+		else
+		{
+			settings.SamplingMode = "Creative";
+		}
+		
+		// Update the UI to reflect the new mode
+		UpdateSamplingModeChip();
+		if (SamplingModeCombo != null)
+		{
+			string eff = ChatSampling.EffectiveMode(settings);
+			SamplingModeCombo.SelectedItem = SamplingModeCombo.Items.Cast<ComboBoxItem>().FirstOrDefault((ComboBoxItem i) => (i.Tag as string) == eff) ?? SamplingModeCombo.Items[0];
+		}
+
+		// Save settings
+		store.SaveSettings(settings);
 	}
 
 	private void UpdateSendEnabled()

@@ -185,6 +185,11 @@
                 <TextBlock Name="WebChipText" Text="Web: ask first" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
+            <Button Name="SamplingModeChip" Style="{StaticResource Btn.HeaderChip}" Margin="8,0,0,0" VerticalAlignment="Center" Click="SamplingModeChip_Click" ToolTip="Current sampling mode. Click to toggle between Creative and Coding.">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Name="SamplingModeChipText" Text="Sampling: Balanced" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
           </StackPanel>
         </DockPanel>
       </Border>
