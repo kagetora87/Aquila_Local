@@ -330,40 +330,69 @@ public sealed class CodingTools
 					string action = Str("action").Trim().ToLowerInvariant();
 					string target = CodingToolsCore.ValidateCmakeTarget(Str("target"));
 					string workDir = ResolveCmakeWorkDir(Str("subdir"));
-					List<string> args;
+					string cmakeExe = File.Exists(@"C:\Program Files\CMake\bin\cmake.exe") ? @"C:\Program Files\CMake\bin\cmake.exe" : "cmake";
+					(string? vcvars, string? ninja) = FindVisualStudioTools();
+
+					List<string> cmakeArgs;
 					if (action == "configure_cuda")
 					{
-						args = new List<string>
+						cmakeArgs = new List<string>();
+						if (ninja != null)
+						{
+							cmakeArgs.AddRange(new[] { "-G", "Ninja", "-DCMAKE_MAKE_PROGRAM=" + ninja });
+						}
+						cmakeArgs.AddRange(new[]
 						{
 							"-B", "build",
+							"-DCMAKE_BUILD_TYPE=Release",
 							"-DSD_CUDA=ON",
+							"-DCMAKE_CUDA_ARCHITECTURES=native",
 							"-DCMAKE_CUDA_FLAGS=-allow-unsupported-compiler"
-						};
+						});
 					}
 					else if (action == "configure_cpu")
 					{
-						args = new List<string> { "-B", "build" };
+						cmakeArgs = new List<string>();
+						if (ninja != null)
+						{
+							cmakeArgs.AddRange(new[] { "-G", "Ninja", "-DCMAKE_MAKE_PROGRAM=" + ninja });
+						}
+						cmakeArgs.AddRange(new[] { "-B", "build", "-DCMAKE_BUILD_TYPE=Release" });
 					}
 					else if (action == "build")
 					{
-						args = new List<string> { "--build", "build", "--config", "Release", "--parallel" };
+						cmakeArgs = new List<string> { "--build", "build", "--config", "Release", "--parallel" };
 						if (target.Length > 0)
 						{
-							args.Add("--target");
-							args.Add(target);
+							cmakeArgs.Add("--target");
+							cmakeArgs.Add(target);
 						}
 					}
 					else
 					{
 						throw new ArgumentException("run_cmake action must be configure_cuda, configure_cpu, or build.");
 					}
-					string cmakeExe = File.Exists(@"C:\Program Files\CMake\bin\cmake.exe") ? @"C:\Program Files\CMake\bin\cmake.exe" : "cmake";
-					string cmdPreview = "cmake " + string.Join(" ", args);
+					string cmdPreview = "cmake " + string.Join(" ", cmakeArgs);
 					if (!await approve("Allow CMake command?", $"{cmdPreview}\n\nDirectory: {workDir}"))
 					{
 						return JsonSerializer.Serialize(new { denied = true, message = "The user denied running CMake." });
 					}
-					return await RunProcessAsync(cmakeExe, args, TimeSpan.FromMinutes(15), ct, workDir);
+					if ((action == "configure_cuda" || action == "configure_cpu") && ninja != null)
+					{
+						// Clear stale MSBuild cache if switching generators to Ninja.
+						string cacheFile = Path.Combine(workDir, "build", "CMakeCache.txt");
+						if (File.Exists(cacheFile) && !File.ReadAllText(cacheFile).Contains("CMAKE_GENERATOR:INTERNAL=Ninja", StringComparison.Ordinal))
+						{
+							try { Directory.Delete(Path.Combine(workDir, "build"), recursive: true); } catch { }
+						}
+					}
+					if (vcvars != null)
+					{
+						static string Q(string s) => s.Contains(' ') ? "\"" + s + "\"" : s;
+						string inner = $"(call \"{vcvars}\" >nul && {Q(cmakeExe)} " + string.Join(" ", cmakeArgs.ConvertAll(Q)) + ")";
+						return await RunProcessAsync("cmd.exe", new List<string> { "/c", inner }, TimeSpan.FromMinutes(15), ct, workDir);
+					}
+					return await RunProcessAsync(cmakeExe, cmakeArgs, TimeSpan.FromMinutes(15), ct, workDir);
 				}
 				default:
 					throw new ArgumentException("Unknown coding tool: " + name);
@@ -377,6 +406,26 @@ public sealed class CodingTools
 		{
 			return JsonSerializer.Serialize(new { error = ex.Message });
 		}
+	}
+
+	private static (string? VcVars, string? Ninja) FindVisualStudioTools()
+	{
+		string[] years = { "18", "2026", "2022", "2019" };
+		string[] editions = { "Community", "Professional", "Enterprise", "BuildTools" };
+		foreach (string y in years)
+		{
+			foreach (string ed in editions)
+			{
+				string vsDir = Path.Combine(@"C:\Program Files\Microsoft Visual Studio", y, ed);
+				string vcvars = Path.Combine(vsDir, "VC", "Auxiliary", "Build", "vcvars64.bat");
+				if (File.Exists(vcvars))
+				{
+					string ninja = Path.Combine(vsDir, "Common7", "IDE", "CommonExtensions", "Microsoft", "CMake", "Ninja", "ninja.exe");
+					return (vcvars, File.Exists(ninja) ? ninja : null);
+				}
+			}
+		}
+		return (null, null);
 	}
 
 	private string ResolveCmakeWorkDir(string subdir)
