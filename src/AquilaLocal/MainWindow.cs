@@ -64,6 +64,8 @@ public partial class MainWindow : AquilaWindow
 
 	private bool featuresClosing;
 
+	private readonly HashSet<string> codingApprovedChats = new HashSet<string>();
+
 	private int contextTokens = 8192;
 
 	private int modelGeneration;
@@ -2403,6 +2405,7 @@ public partial class MainWindow : AquilaWindow
 		SmartThinkingCheck.IsChecked = settings.SmartThinking;
 		ToolsCheck.IsChecked = settings.WorkspaceTools;
 		CodingCheck.IsChecked = settings.WorkspaceCoding;
+		CodingAutoCheck.IsChecked = settings.WorkspaceCodingAutoApprove;
 		CpuBox.Text = settings.CpuThreads.ToString();
 		ThinkingBudgetBox.Text = settings.ThinkingBudget.ToString();
 		LookupCheck.IsChecked = settings.RequireLookup;
@@ -2461,6 +2464,7 @@ public partial class MainWindow : AquilaWindow
 			settings.SmartThinking = (SmartThinkingCheck.IsChecked == true);
 			settings.WorkspaceTools = (ToolsCheck.IsChecked == true);
 			settings.WorkspaceCoding = (CodingCheck.IsChecked == true);
+			settings.WorkspaceCodingAutoApprove = (CodingAutoCheck.IsChecked == true);
 			settings.UiSounds = (UiSoundsCheck.IsChecked == true);
 			settings.UiSoundVolume = UiSoundVolumeSlider.Value;
 			settings.ShowTechnicalDetails = (ShowDetailsCheck.IsChecked == true);
@@ -3094,7 +3098,22 @@ public partial class MainWindow : AquilaWindow
 			agent.MakeVideo = (string arguments, Turn videoTurn, CancellationToken videoCt) => MakeVideoForTurnAsync(session, videoTurn, arguments, videoCt);
 		}
 		agent.ApproveWeb = (string action) => Task.FromResult(AquilaDialog.Confirm(this, "Allow web lookup?", action + "\n\nThis search or address will be sent over the internet.", "Allow", "Don't allow"));
-		agent.ApproveCoding = (string title, string detail) => base.Dispatcher.Invoke(() => Task.FromResult(CodingTools.ConfirmAction(this, title, detail)));
+		agent.ApproveCoding = (string title, string detail) =>
+		{
+			if (settings.WorkspaceCodingAutoApprove || codingApprovedChats.Contains(session.Id))
+			{
+				return Task.FromResult(true);
+			}
+			return base.Dispatcher.Invoke(() =>
+			{
+				CodingApproval decision = CodingTools.ConfirmAction(this, title, detail);
+				if (decision == CodingApproval.AllowChat)
+				{
+					codingApprovedChats.Add(session.Id);
+				}
+				return Task.FromResult(decision != CodingApproval.Deny);
+			});
+		};
 		agent.WeatherLine = (ChatSession s) => base.Dispatcher.Invoke(() => WeatherLineFor(s));
 		agent.LocationChanged += delegate
 		{

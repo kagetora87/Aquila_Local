@@ -9,12 +9,12 @@
     </Grid.ColumnDefinitions>
 
     <!-- ================= Rail (icons; Expand shows their names) ================= -->
-    <Border Name="Rail" Grid.Column="0" Width="64" Background="{StaticResource Bg.Sidebar}" BorderBrush="{StaticResource Stroke.Subtle}" BorderThickness="0,1,1,0">
+    <Border Name="Rail" Grid.Column="0" Width="64" Background="{DynamicResource Bg.Sidebar}" BorderBrush="{DynamicResource Stroke.Subtle}" BorderThickness="0,1,1,0">
       <DockPanel Name="RailPanel" Margin="8,12,8,12" LastChildFill="False" />
     </Border>
 
     <!-- ================= Chats panel ================= -->
-    <Border Name="ChatsPanel" Grid.Column="1" Background="{StaticResource Bg.Sidebar}" BorderBrush="{StaticResource Stroke.Subtle}" BorderThickness="0,1,1,0">
+    <Border Name="ChatsPanel" Grid.Column="1" Background="{DynamicResource Bg.Sidebar}" BorderBrush="{DynamicResource Stroke.Subtle}" BorderThickness="0,1,1,0">
       <DockPanel Margin="12">
         <Grid DockPanel.Dock="Top" Height="40" Margin="4,0,0,10">
           <TextBlock Text="Chats" Style="{StaticResource Type.Title}" VerticalAlignment="Center" />
@@ -31,12 +31,12 @@
         <Grid DockPanel.Dock="Top" Margin="0,0,0,10">
           <TextBox Name="ChatSearch" local:Ui.Placeholder="Search chats" Padding="30,0,40,0" Height="34" VerticalContentAlignment="Center" TextChanged="ChatSearch_TextChanged" AutomationProperties.Name="Search chats" />
           <Button Name="ArchivedToggle" Style="{StaticResource Btn.Icon}" Width="30" Height="30" Margin="0,0,2,0" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="13" Content="&#xE7B8;" ToolTip="Show archived chats" Click="ArchivedToggle_Click" />
-          <TextBlock Text="&#xE721;" FontFamily="{StaticResource Font.Icon}" FontSize="13" Foreground="{StaticResource Text.Tertiary}" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="10,0,0,0" IsHitTestVisible="False" />
+          <TextBlock Text="&#xE721;" FontFamily="{StaticResource Font.Icon}" FontSize="13" Foreground="{DynamicResource Text.Tertiary}" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="10,0,0,0" IsHitTestVisible="False" />
         </Grid>
 
         <!-- Footer: voice status and privacy line -->
         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Height="28" Margin="8,0,0,0" ToolTip="Aquila runs entirely on this computer. Optional internet access only contacts search providers and websites when you allow it.">
-          <TextBlock Text="&#xEA18;" FontFamily="{StaticResource Font.Icon}" FontSize="12" Foreground="{StaticResource Text.Tertiary}" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <TextBlock Text="&#xEA18;" FontFamily="{StaticResource Font.Icon}" FontSize="12" Foreground="{DynamicResource Text.Tertiary}" VerticalAlignment="Center" Margin="0,0,8,0" />
           <TextBlock Text="On this device · v2.1" Style="{StaticResource Type.Caption}" VerticalAlignment="Center" />
         </StackPanel>
         <TextBlock Name="VoiceStatusText" DockPanel.Dock="Bottom" Text="Voice off" Style="{StaticResource Type.Caption}" TextTrimming="CharacterEllipsis" Margin="8,4,8,4" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
@@ -67,9 +67,9 @@
                         <TextBlock Text="&#xE7B8;" FontFamily="{StaticResource Font.Icon}" FontSize="14" />
                       </MenuItem.Icon>
                     </MenuItem>
-                    <MenuItem Header="Delete chat…" Foreground="{StaticResource Danger}" Command="{x:Static local:MainWindow.DeleteChatCommand}" CommandParameter="{Binding}" CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}}">
+                    <MenuItem Header="Delete chat…" Foreground="{DynamicResource Danger}" Command="{x:Static local:MainWindow.DeleteChatCommand}" CommandParameter="{Binding}" CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}}">
                       <MenuItem.Icon>
-                        <TextBlock Text="&#xE74D;" FontFamily="{StaticResource Font.Icon}" FontSize="14" Foreground="{StaticResource Danger}" />
+                        <TextBlock Text="&#xE74D;" FontFamily="{StaticResource Font.Icon}" FontSize="14" Foreground="{DynamicResource Danger}" />
                       </MenuItem.Icon>
                     </MenuItem>
                   </ContextMenu>
@@ -88,8 +88,8 @@
                 </Grid.ColumnDefinitions>
                 <!-- Her picture (or her initial; Aquila's crest for normal chats) -->
                 <Grid Width="38" Height="38" VerticalAlignment="Center" Margin="0,0,10,0">
-                  <Ellipse Fill="{StaticResource Accent.Subtle}" Stroke="{StaticResource Stroke.Default}" StrokeThickness="1" />
-                  <TextBlock Text="{Binding Initial}" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  <Ellipse Fill="{DynamicResource Accent.Subtle}" Stroke="{DynamicResource Stroke.Default}" StrokeThickness="1" />
+                  <TextBlock Text="{Binding Initial}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                   <Ellipse x:Name="RowPicture">
                     <Ellipse.Fill>
                       <ImageBrush ImageSource="{Binding Picture}" Stretch="UniformToFill" />
@@ -97,14 +97,14 @@
                   </Ellipse>
                 </Grid>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                  <TextBlock x:Name="RowTitle" TextTrimming="CharacterEllipsis" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}" Text="{Binding Speaker}" />
+                  <TextBlock x:Name="RowTitle" TextTrimming="CharacterEllipsis" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Text.Secondary}" Text="{Binding Speaker}" />
                   <TextBlock Style="{StaticResource Type.Caption}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" Text="{Binding Title}" />
                 </StackPanel>
                 <Grid Grid.Column="2" VerticalAlignment="Center" Margin="6,0,0,0">
                   <StackPanel x:Name="RowWhen" VerticalAlignment="Center" HorizontalAlignment="Right">
                     <TextBlock Style="{StaticResource Type.Caption}" Text="{Binding When}" HorizontalAlignment="Right" ToolTip="{Binding Subtitle}" />
-                    <Border x:Name="RowUnread" Background="{StaticResource Accent}" CornerRadius="9" MinWidth="18" Height="18" Padding="5,0" Margin="0,3,0,0" HorizontalAlignment="Right" ToolTip="New messages you haven't read">
-                      <TextBlock Text="{Binding UnreadText}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Bg.Sidebar}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <Border x:Name="RowUnread" Background="{DynamicResource Accent}" CornerRadius="9" MinWidth="18" Height="18" Padding="5,0" Margin="0,3,0,0" HorizontalAlignment="Right" ToolTip="New messages you haven't read">
+                      <TextBlock Text="{Binding UnreadText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Bg.Sidebar}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <TextBlock x:Name="RowArchived" Style="{StaticResource Type.Caption}" Text="Archived" FontStyle="Italic" HorizontalAlignment="Right" Margin="0,2,0,0" Visibility="Collapsed" />
                   </StackPanel>
@@ -119,7 +119,7 @@
                   <Setter TargetName="RowUnread" Property="Visibility" Value="Collapsed" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding HasUnread}" Value="True">
-                  <Setter TargetName="RowTitle" Property="Foreground" Value="{StaticResource Text.Primary}" />
+                  <Setter TargetName="RowTitle" Property="Foreground" Value="{DynamicResource Text.Primary}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Archived}" Value="True">
                   <Setter TargetName="RowArchived" Property="Visibility" Value="Visible" />
@@ -128,10 +128,10 @@
                 <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType={x:Type ListBoxItem}}}" Value="True">
                   <Setter TargetName="RowDelete" Property="Visibility" Value="Visible" />
                   <Setter TargetName="RowWhen" Property="Visibility" Value="Hidden" />
-                  <Setter TargetName="RowTitle" Property="Foreground" Value="{StaticResource Text.Primary}" />
+                  <Setter TargetName="RowTitle" Property="Foreground" Value="{DynamicResource Text.Primary}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType={x:Type ListBoxItem}}}" Value="True">
-                  <Setter TargetName="RowTitle" Property="Foreground" Value="{StaticResource Text.Primary}" />
+                  <Setter TargetName="RowTitle" Property="Foreground" Value="{DynamicResource Text.Primary}" />
                 </DataTrigger>
               </DataTemplate.Triggers>
             </DataTemplate>
@@ -149,12 +149,12 @@
         <RowDefinition Height="Auto" />
       </Grid.RowDefinitions>
       <!-- Header -->
-      <Border BorderBrush="{StaticResource Stroke.Subtle}" BorderThickness="0,1,0,1" Padding="24,0,16,0">
+      <Border BorderBrush="{DynamicResource Stroke.Subtle}" BorderThickness="0,1,0,1" Padding="24,0,16,0">
         <DockPanel>
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
             <Button Name="VoiceReplayButton" Style="{StaticResource Btn.Icon}" Width="36" Height="36" Content="&#xE767;" ToolTip="Read the last reply aloud" Click="ReplayVoice_Click" />
             <Button Name="VoiceStopButton" Style="{StaticResource Btn.Icon}" Width="36" Height="36" Margin="4,0,0,0" ToolTip="Stop speaking" Click="StopVoice_Click" Visibility="{Binding IsEnabled, RelativeSource={RelativeSource Self}, Converter={StaticResource BoolToVisibility}}" >
-              <Border Width="10" Height="10" CornerRadius="2" Background="{StaticResource Text.Secondary}" />
+              <Border Width="10" Height="10" CornerRadius="2" Background="{DynamicResource Text.Secondary}" />
             </Button>
             <Button Name="MoreButton" Style="{StaticResource Btn.Icon}" Width="36" Height="36" Margin="4,0,0,0" Content="&#xE712;" ToolTip="More options" ToolTipService.Placement="Left" Click="More_Click" />
             <Button Name="SettingsButton" Style="{StaticResource Btn.Icon}" Width="36" Height="36" Margin="4,0,0,0" Content="&#xE713;" ToolTip="Settings (Ctrl+,)" Click="Settings_Click" />
@@ -168,15 +168,15 @@
             <Border Name="ContextChip" Style="{StaticResource Chip}" Margin="10,0,0,0" VerticalAlignment="Center" ToolTip="How full this conversation's context window is: everything the model reads each time it replies.">
               <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <Grid Width="56" Height="6" VerticalAlignment="Center" Margin="0,0,8,0">
-                  <Border Background="{StaticResource Text.Tertiary}" Opacity="0.35" CornerRadius="3" />
-                  <Border Name="ContextFill" Background="{StaticResource Accent}" CornerRadius="3" HorizontalAlignment="Left" Width="0" />
+                  <Border Background="{DynamicResource Text.Tertiary}" Opacity="0.35" CornerRadius="3" />
+                  <Border Name="ContextFill" Background="{DynamicResource Accent}" CornerRadius="3" HorizontalAlignment="Left" Width="0" />
                 </Grid>
-                <TextBlock Name="ContextText" Text="Context 0%" FontSize="12" Foreground="{StaticResource Text.Secondary}" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" />
+                <TextBlock Name="ContextText" Text="Context 0%" FontSize="12" Foreground="{DynamicResource Text.Secondary}" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" />
               </StackPanel>
             </Border>
             <Border Name="StatusChip" Style="{StaticResource Chip}" Margin="12,0,0,0" VerticalAlignment="Center">
               <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock Name="StatusText" Text="No model loaded" FontSize="12" Foreground="{StaticResource Text.Secondary}" MaxWidth="260" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                <TextBlock Name="StatusText" Text="No model loaded" FontSize="12" Foreground="{DynamicResource Text.Secondary}" MaxWidth="260" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
               </StackPanel>
             </Border>
             <Button Name="WebChip" Style="{StaticResource Btn.HeaderChip}" Margin="8,0,0,0" VerticalAlignment="Center" Visibility="Collapsed" Click="Internet_Click" ToolTip="Aquila may contact the internet. Click to change.">
@@ -245,7 +245,7 @@
             <Image Source="{StaticResource Logo.Crest}" Width="88" Height="88" HorizontalAlignment="Center" />
             <StackPanel Name="WelcomeNoModel">
               <TextBlock Text="Welcome to Aquila" Style="{StaticResource Type.Display}" HorizontalAlignment="Center" Margin="0,20,0,8" />
-              <TextBlock Text="Your private assistant. It runs on this computer, and nothing you type leaves it." Style="{StaticResource Type.Body}" Foreground="{StaticResource Text.Secondary}" TextAlignment="Center" TextWrapping="Wrap" />
+              <TextBlock Text="Your private assistant. It runs on this computer, and nothing you type leaves it." Style="{StaticResource Type.Body}" Foreground="{DynamicResource Text.Secondary}" TextAlignment="Center" TextWrapping="Wrap" />
               <Button Name="WelcomeLoadButton" Style="{StaticResource Btn.Large}" Width="220" Margin="0,24,0,0" HorizontalAlignment="Center" Content="Start Aquila" Click="WelcomeLoad_Click" />
               <TextBlock Name="WelcomeLoadHint" Style="{StaticResource Type.Caption}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,12,0,0" Text="This can take a minute the first time." />
             </StackPanel>
@@ -264,7 +264,7 @@
       <!-- Notice -->
       <Border Name="NoticeBox" Grid.Row="2" MaxWidth="820" Background="{StaticResource Warning.Subtle}" BorderBrush="{StaticResource Warning.SubtleStroke}" BorderThickness="1" CornerRadius="12" Margin="24,0,24,8" Padding="14,10,6,10" Visibility="Collapsed">
         <DockPanel>
-          <TextBlock DockPanel.Dock="Left" Text="&#xE7BA;" FontFamily="{StaticResource Font.Icon}" FontSize="16" Foreground="{StaticResource Warning}" VerticalAlignment="Top" Margin="0,1,10,0" />
+          <TextBlock DockPanel.Dock="Left" Text="&#xE7BA;" FontFamily="{StaticResource Font.Icon}" FontSize="16" Foreground="{DynamicResource Warning}" VerticalAlignment="Top" Margin="0,1,10,0" />
           <Button DockPanel.Dock="Right" Style="{StaticResource Btn.Icon}" Width="28" Height="28" FontSize="12" Content="&#xE711;" ToolTip="Dismiss" VerticalAlignment="Top" Click="Dismiss_Click" />
           <Button Name="CopyNoticeButton" DockPanel.Dock="Right" Style="{StaticResource Btn.Icon}" Width="28" Height="28" FontSize="12" Content="&#xE8C8;" ToolTip="Copy this message" VerticalAlignment="Top" Click="CopyNotice_Click" />
           <ScrollViewer MaxHeight="110" VerticalScrollBarVisibility="Auto">
@@ -277,8 +277,8 @@
       <StackPanel Grid.Row="3" Margin="24,4,24,16" MaxWidth="820">
         <WrapPanel Name="AttachmentChips" Margin="0,0,0,8" />
         <Grid>
-          <Border Name="ComposerCard" Background="{StaticResource Surface.1}" BorderBrush="{StaticResource Stroke.Default}" BorderThickness="1" CornerRadius="16" />
-          <Border Name="ComposerFocus" BorderBrush="{StaticResource Accent}" BorderThickness="1" CornerRadius="16" Opacity="0" IsHitTestVisible="False" />
+          <Border Name="ComposerCard" Background="{DynamicResource Surface.1}" BorderBrush="{DynamicResource Stroke.Default}" BorderThickness="1" CornerRadius="16" />
+          <Border Name="ComposerFocus" BorderBrush="{DynamicResource Accent}" BorderThickness="1" CornerRadius="16" Opacity="0" IsHitTestVisible="False" />
           <Grid Margin="14,10,10,10">
             <Grid.RowDefinitions>
               <RowDefinition Height="Auto" />
@@ -299,17 +299,17 @@
             <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right">
             <Button Name="ModelChip" Style="{StaticResource Btn.Ghost}" Height="32" MinHeight="0" Padding="10,0" Margin="0,0,8,0" VerticalAlignment="Center" Click="ModelChip_Click">
               <StackPanel Orientation="Horizontal">
-                <Ellipse Name="StatusDot" Width="8" Height="8" Fill="{StaticResource Text.Tertiary}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                <TextBlock Name="ModelChipText" Text="No model" FontSize="13" Foreground="{StaticResource Text.Secondary}" TextTrimming="CharacterEllipsis" MaxWidth="200" VerticalAlignment="Center" />
-                <TextBlock Text="&#xE70D;" FontFamily="{StaticResource Font.Icon}" FontSize="10" Foreground="{StaticResource Text.Tertiary}" Margin="6,1,0,0" VerticalAlignment="Center" />
+                <Ellipse Name="StatusDot" Width="8" Height="8" Fill="{DynamicResource Text.Tertiary}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <TextBlock Name="ModelChipText" Text="No model" FontSize="13" Foreground="{DynamicResource Text.Secondary}" TextTrimming="CharacterEllipsis" MaxWidth="200" VerticalAlignment="Center" />
+                <TextBlock Text="&#xE70D;" FontFamily="{StaticResource Font.Icon}" FontSize="10" Foreground="{DynamicResource Text.Tertiary}" Margin="6,1,0,0" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
             <Grid>
               <Button Name="SendButton" Style="{StaticResource Btn.Primary}" local:Ui.Radius="18" Width="36" Height="36" MinHeight="0" Padding="0" ToolTip="Send (Enter)" Click="Send_Click" IsEnabled="False" RenderTransformOrigin="0.5,0.5">
                 <TextBlock Text="&#xE74A;" FontFamily="{StaticResource Font.Icon}" FontSize="16" />
               </Button>
-              <Button Name="StopButton" Style="{StaticResource Btn.Secondary}" local:Ui.Radius="18" Width="36" Height="36" MinHeight="0" Padding="0" Background="{StaticResource Surface.3}" BorderBrush="{StaticResource Stroke.Strong}" ToolTip="Stop" Visibility="Collapsed" Click="Stop_Click">
-                <Border Width="12" Height="12" CornerRadius="3" Background="{StaticResource Text.Primary}" />
+              <Button Name="StopButton" Style="{StaticResource Btn.Secondary}" local:Ui.Radius="18" Width="36" Height="36" MinHeight="0" Padding="0" Background="{DynamicResource Surface.3}" BorderBrush="{DynamicResource Stroke.Strong}" ToolTip="Stop" Visibility="Collapsed" Click="Stop_Click">
+                <Border Width="12" Height="12" CornerRadius="3" Background="{DynamicResource Text.Primary}" />
               </Button>
             </Grid>
             </StackPanel>
@@ -320,10 +320,10 @@
     </Grid>
 
     <!-- ================= Pages (My Companions, Generate, Create) cover the conversation ================= -->
-    <Border Name="PageHost" Grid.Column="2" Grid.ColumnSpan="2" Panel.ZIndex="5" Visibility="Collapsed" Background="{StaticResource Bg.Window}" BorderBrush="{StaticResource Stroke.Subtle}" BorderThickness="0,1,0,0" />
+    <Border Name="PageHost" Grid.Column="2" Grid.ColumnSpan="2" Panel.ZIndex="5" Visibility="Collapsed" Background="{DynamicResource Bg.Window}" BorderBrush="{DynamicResource Stroke.Subtle}" BorderThickness="0,1,0,0" />
 
     <!-- ================= Avatar (top right; drag its left edge to resize) ================= -->
-    <Border Name="AvatarPane" Grid.Column="3" SizeChanged="AvatarPane_SizeChanged" Background="{StaticResource Bg.Sidebar}" BorderBrush="{StaticResource Stroke.Subtle}" BorderThickness="1,1,0,0">
+    <Border Name="AvatarPane" Grid.Column="3" SizeChanged="AvatarPane_SizeChanged" Background="{DynamicResource Bg.Sidebar}" BorderBrush="{DynamicResource Stroke.Subtle}" BorderThickness="1,1,0,0">
       <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="12">
           <Border Name="AvatarPanel" Style="{StaticResource Card}" Padding="8">
@@ -335,27 +335,27 @@
           </Border>
           <!-- Who she is, what she's doing, where you are -->
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14,0,0">
-            <TextBlock Name="AvatarName" Text="Aquila" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Accent}" />
+            <TextBlock Name="AvatarName" Text="Aquila" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Accent}" />
             <!-- Her dream journal: a round picture next to her name -->
             <Button Name="JournalButton" Visibility="Collapsed" Margin="10,0,0,0" VerticalAlignment="Center" Cursor="Hand" Click="Journal_Click" ToolTip="Her dream journal" Focusable="False">
               <Button.Template>
                 <ControlTemplate TargetType="Button">
                   <Grid Width="30" Height="30">
-                    <Ellipse Name="Ring" Fill="{StaticResource Accent.Subtle}" Stroke="{StaticResource Stroke.Default}" StrokeThickness="1" />
+                    <Ellipse Name="Ring" Fill="{DynamicResource Accent.Subtle}" Stroke="{DynamicResource Stroke.Default}" StrokeThickness="1" />
                     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                   </Grid>
                   <ControlTemplate.Triggers>
                     <Trigger Property="IsMouseOver" Value="True">
-                      <Setter TargetName="Ring" Property="Stroke" Value="{StaticResource Accent}" />
+                      <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Accent}" />
                     </Trigger>
                   </ControlTemplate.Triggers>
                 </ControlTemplate>
               </Button.Template>
               <Grid Width="30" Height="30">
-                <TextBlock Name="JournalGlyph" Text="&#xE708;" FontFamily="{StaticResource Font.Icon}" FontSize="13" Foreground="{StaticResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <TextBlock Name="JournalGlyph" Text="&#xE708;" FontFamily="{StaticResource Font.Icon}" FontSize="13" Foreground="{DynamicResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                 <Ellipse Name="JournalPicture" Width="28" Height="28" Visibility="Collapsed" />
-                <Border Name="JournalBadge" Background="{StaticResource Accent}" CornerRadius="7" MinWidth="14" Height="14" Padding="3,0" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-4,-6,0" Visibility="Collapsed" BorderBrush="{StaticResource Bg.Sidebar}" BorderThickness="1">
-                  <TextBlock Name="JournalBadgeText" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Bg.Sidebar}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <Border Name="JournalBadge" Background="{DynamicResource Accent}" CornerRadius="7" MinWidth="14" Height="14" Padding="3,0" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-4,-6,0" Visibility="Collapsed" BorderBrush="{DynamicResource Bg.Sidebar}" BorderThickness="1">
+                  <TextBlock Name="JournalBadgeText" FontSize="9" FontWeight="SemiBold" Foreground="{DynamicResource Bg.Sidebar}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Border>
               </Grid>
             </Button>
@@ -364,19 +364,19 @@
               <Button.Template>
                 <ControlTemplate TargetType="Button">
                   <Grid Width="30" Height="30">
-                    <Ellipse Name="Ring" Fill="{StaticResource Accent.Subtle}" Stroke="{StaticResource Stroke.Default}" StrokeThickness="1" />
+                    <Ellipse Name="Ring" Fill="{DynamicResource Accent.Subtle}" Stroke="{DynamicResource Stroke.Default}" StrokeThickness="1" />
                     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                   </Grid>
                   <ControlTemplate.Triggers>
                     <Trigger Property="IsMouseOver" Value="True">
-                      <Setter TargetName="Ring" Property="Stroke" Value="{StaticResource Accent}" />
+                      <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Accent}" />
                     </Trigger>
                   </ControlTemplate.Triggers>
                 </ControlTemplate>
               </Button.Template>
               <Grid Width="30" Height="30">
-                <TextBlock Name="LivingGlyph" Text="&#xEB51;" FontFamily="{StaticResource Font.Icon}" FontSize="13" Foreground="{StaticResource Text.Tertiary}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                <Ellipse Name="LivingDot" Width="9" Height="9" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,1,1" Fill="{StaticResource Text.Disabled}" Stroke="{StaticResource Bg.Sidebar}" StrokeThickness="1.5" />
+                <TextBlock Name="LivingGlyph" Text="&#xEB51;" FontFamily="{StaticResource Font.Icon}" FontSize="13" Foreground="{DynamicResource Text.Tertiary}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <Ellipse Name="LivingDot" Width="9" Height="9" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,1,1" Fill="{StaticResource Text.Disabled}" Stroke="{DynamicResource Bg.Sidebar}" StrokeThickness="1.5" />
               </Grid>
             </Button>
           </StackPanel>
@@ -405,19 +405,19 @@
             </Button>
           <!-- Others in the room (group scenes), in the order they arrived -->
           <StackPanel Name="RoomSection" Visibility="Collapsed" Margin="0,18,0,0">
-            <Border Height="1" Background="{StaticResource Stroke.Subtle}" Margin="8,0" />
+            <Border Height="1" Background="{DynamicResource Stroke.Subtle}" Margin="8,0" />
             <TextBlock Text="Also here" Style="{StaticResource Type.Caption}" HorizontalAlignment="Center" Margin="0,10,0,10" />
             <WrapPanel Name="RoomPeople" HorizontalAlignment="Center" />
           </StackPanel>
           <!-- Where she is now: a picture of the place from the permanent Places album (below everything else) -->
           <StackPanel Name="PlaceSection" Visibility="Collapsed" Margin="0,18,0,0">
-            <Border Height="1" Background="{StaticResource Stroke.Subtle}" Margin="8,0" />
+            <Border Height="1" Background="{DynamicResource Stroke.Subtle}" Margin="8,0" />
             <Button Style="{StaticResource Btn.Ghost}" Padding="0" Margin="0,12,0,0" MinHeight="0" HorizontalContentAlignment="Stretch" Click="PlacePicture_Click" Cursor="Hand">
               <StackPanel>
-                <Border Name="PlaceImage" Height="200" CornerRadius="10" Background="{StaticResource Surface.2}" Visibility="Collapsed" />
+                <Border Name="PlaceImage" Height="200" CornerRadius="10" Background="{DynamicResource Surface.2}" Visibility="Collapsed" />
                 <TextBlock Name="PlacePending" Visibility="Collapsed" Style="{StaticResource Type.Caption}" TextWrapping="Wrap" TextAlignment="Center" Margin="8,4,8,0" />
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,0">
-                  <TextBlock Text="&#xE707;" FontFamily="{StaticResource Font.Icon}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{StaticResource Text.Secondary}" />
+                  <TextBlock Text="&#xE707;" FontFamily="{StaticResource Font.Icon}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource Text.Secondary}" />
                   <TextBlock Name="PlaceCaption" Style="{StaticResource Type.Caption}" TextTrimming="CharacterEllipsis" MaxWidth="300" VerticalAlignment="Center" />
                 </StackPanel>
               </StackPanel>
@@ -436,25 +436,25 @@
 
     <!-- ================= Settings drawer ================= -->
     <Border Name="DrawerScrim" Grid.ColumnSpan="4" Panel.ZIndex="10" Background="{StaticResource Scrim}" Visibility="Collapsed" Opacity="0" MouseLeftButtonDown="DrawerScrim_Click" />
-    <Border Name="SettingsDrawer" Grid.ColumnSpan="4" Panel.ZIndex="10" Width="420" HorizontalAlignment="Right" Visibility="Collapsed" Background="{StaticResource Bg.Sidebar}" BorderBrush="{StaticResource Stroke.Default}" BorderThickness="1,1,0,0" Effect="{StaticResource Shadow.Drawer}">
+    <Border Name="SettingsDrawer" Grid.ColumnSpan="4" Panel.ZIndex="10" Width="420" HorizontalAlignment="Right" Visibility="Collapsed" Background="{DynamicResource Bg.Sidebar}" BorderBrush="{DynamicResource Stroke.Default}" BorderThickness="1,1,0,0" Effect="{StaticResource Shadow.Drawer}">
       <Border.RenderTransform>
         <TranslateTransform x:Name="DrawerShift" X="420" />
       </Border.RenderTransform>
       <DockPanel>
-        <Border DockPanel.Dock="Top" Height="64" Padding="20,0,12,0" BorderBrush="{StaticResource Stroke.Subtle}" BorderThickness="0,0,0,1">
+        <Border DockPanel.Dock="Top" Height="64" Padding="20,0,12,0" BorderBrush="{DynamicResource Stroke.Subtle}" BorderThickness="0,0,0,1">
           <DockPanel>
             <Button DockPanel.Dock="Right" Style="{StaticResource Btn.Icon}" Content="&#xE711;" FontSize="13" ToolTip="Close (Esc)" VerticalAlignment="Center" Click="CloseDrawer_Click" />
             <TextBlock Text="Settings" Style="{StaticResource Type.Subtitle}" VerticalAlignment="Center" />
           </DockPanel>
         </Border>
-        <Border DockPanel.Dock="Top" Margin="20,16,20,0" Background="{StaticResource Surface.1}" CornerRadius="8" Padding="3">
+        <Border DockPanel.Dock="Top" Margin="20,16,20,0" Background="{DynamicResource Surface.1}" CornerRadius="8" Padding="3">
           <UniformGrid Columns="3">
             <RadioButton Name="TabGeneral" GroupName="SettingsTabs" Style="{StaticResource SegmentedTab}" Content="General" IsChecked="True" Checked="SettingsTab_Checked" />
             <RadioButton Name="TabModel" GroupName="SettingsTabs" Style="{StaticResource SegmentedTab}" Content="Model" Checked="SettingsTab_Checked" />
             <RadioButton Name="TabAdvanced" GroupName="SettingsTabs" Style="{StaticResource SegmentedTab}" Content="Advanced" Checked="SettingsTab_Checked" />
           </UniformGrid>
         </Border>
-        <Border DockPanel.Dock="Bottom" Background="{StaticResource Surface.1}" BorderBrush="{StaticResource Stroke.Subtle}" BorderThickness="0,1,0,0" Padding="20,12">
+        <Border DockPanel.Dock="Bottom" Background="{DynamicResource Surface.1}" BorderBrush="{DynamicResource Stroke.Subtle}" BorderThickness="0,1,0,0" Padding="20,12">
           <Button Name="SaveSettingsButton" Style="{StaticResource Btn.Primary}" HorizontalAlignment="Stretch" Content="Save settings" Click="SaveSettings_Click" />
         </Border>
         <ScrollViewer Name="DrawerScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -481,7 +481,7 @@
               <TextBlock Text="Aquila only looks inside the folder you choose." Style="{StaticResource Type.Small}" Margin="0,0,0,8" />
               <Border Style="{StaticResource Card}" Padding="12">
                 <StackPanel>
-                  <TextBlock Name="WorkspaceName" Text="No folder selected" Style="{StaticResource Type.Small}" Foreground="{StaticResource Text.Primary}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                  <TextBlock Name="WorkspaceName" Text="No folder selected" Style="{StaticResource Type.Small}" Foreground="{DynamicResource Text.Primary}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                   <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                     <Button Content="Choose folder…" Click="Workspace_Click" />
                     <Button Content="Clear" Style="{StaticResource Btn.Ghost}" Margin="8,0,0,0" Click="ClearWorkspace_Click" />
@@ -490,6 +490,7 @@
               </Border>
               <CheckBox Name="ToolsCheck" Style="{StaticResource Switch}" Content="Let Aquila read files in this folder" IsChecked="True" Margin="0,8,0,0" />
               <CheckBox Name="CodingCheck" Style="{StaticResource Switch}" Content="Coding mode: edit files, git &amp; dotnet (asks first)" local:Ui.Hint="Lets the model edit files, create git branches/commits, and run dotnet build/test in this folder. Every write or command asks you first." IsChecked="False" Margin="0,6,0,0" />
+              <CheckBox Name="CodingAutoCheck" Style="{StaticResource Switch}" Content="Auto-approve safe workspace edits, git &amp; builds" local:Ui.Hint="Skips the approval popup for jailed edits, feature-branch commits, and dotnet/cmake builds in the chosen folder." IsChecked="False" Margin="0,6,0,0" />
 
               <TextBlock Text="Replies" Style="{StaticResource Type.Label}" />
               <CheckBox Name="ThinkingCheck" Style="{StaticResource Switch}" Content="Think before answering" local:Ui.Hint="Slower, often better for hard questions." Checked="Reasoning_Changed" Unchecked="Reasoning_Changed" />
@@ -692,11 +693,11 @@
                   <TextBlock Name="ExpertsHint" Style="{StaticResource Type.Small}" Margin="0,6,0,0" />
                   <DockPanel Margin="0,12,0,0">
                     <TextBox Name="GpuBox" DockPanel.Dock="Right" Width="120" AutomationProperties.Name="GPU layers" TextChanged="Compute_Changed" />
-                    <TextBlock Text="GPU layers (Custom: -1 auto, 0 CPU only)" Style="{StaticResource Type.Small}" Foreground="{StaticResource Text.Primary}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                    <TextBlock Text="GPU layers (Custom: -1 auto, 0 CPU only)" Style="{StaticResource Type.Small}" Foreground="{DynamicResource Text.Primary}" VerticalAlignment="Center" Margin="0,0,12,0" />
                   </DockPanel>
                   <DockPanel Margin="0,8,0,0">
                     <TextBox Name="CpuBox" DockPanel.Dock="Right" Width="120" AutomationProperties.Name="CPU threads" />
-                    <TextBlock Text="CPU threads (0 = automatic)" Style="{StaticResource Type.Small}" Foreground="{StaticResource Text.Primary}" VerticalAlignment="Center" />
+                    <TextBlock Text="CPU threads (0 = automatic)" Style="{StaticResource Type.Small}" Foreground="{DynamicResource Text.Primary}" VerticalAlignment="Center" />
                   </DockPanel>
                   <TextBlock Text="Automatic mode keeps some video memory free. Use fewer GPU layers if other apps need the graphics card." Style="{StaticResource Type.Small}" Margin="0,8,0,0" />
                 </StackPanel>

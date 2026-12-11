@@ -413,16 +413,16 @@ public sealed class CodingTools
 
 	private static string Truncate(string s, int max) => s.Length <= max ? s : s.Substring(0, max) + "\n… (truncated)";
 
-	/// <summary>Scrollable monospace confirmation dialog for file diffs, git writes, and dotnet commands.</summary>
-	public static bool ConfirmAction(Window owner, string title, string detail)
+	/// <summary>Scrollable monospace confirmation dialog for file diffs, git writes, and dotnet/cmake commands.</summary>
+	public static CodingApproval ConfirmAction(Window owner, string title, string detail)
 	{
 		AquilaWindow win = new AquilaWindow
 		{
 			Title = "Aquila · " + title,
 			Owner = owner,
-			Width = 720,
+			Width = 740,
 			Height = 540,
-			MinWidth = 520,
+			MinWidth = 540,
 			MinHeight = 360,
 			WindowStartupLocation = WindowStartupLocation.CenterOwner,
 			CloseOnEscape = true
@@ -439,17 +439,29 @@ public sealed class CodingTools
 			HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
 			VerticalContentAlignment = VerticalAlignment.Top
 		};
-		bool allowed = false;
+		CodingApproval decision = CodingApproval.Deny;
 		Button deny = Ui.Button("Deny", "Btn.Secondary", delegate { win.Close(); });
-		Button allow = Ui.Button("Allow", "Btn.Primary", delegate
+		Button allowChat = Ui.Button("Allow all in this chat", "Btn.Secondary", delegate
 		{
-			allowed = true;
+			decision = CodingApproval.AllowChat;
+			win.DialogResult = true;
+		});
+		Button allow = Ui.Button("Allow once", "Btn.Primary", delegate
+		{
+			decision = CodingApproval.AllowOnce;
 			win.DialogResult = true;
 		});
 		Grid body = new Grid();
 		body.Children.Add(preview);
-		win.Content = Ui.DialogScaffold(title, "Review this workspace action before allowing Aquila to run it.", body, null, deny, allow);
+		win.Content = Ui.DialogScaffold(title, "Review this workspace action before allowing Aquila to run it.", body, null, deny, allowChat, allow);
 		win.ShowDialog();
-		return allowed;
+		return decision;
 	}
+}
+
+public enum CodingApproval
+{
+	Deny,
+	AllowOnce,
+	AllowChat
 }

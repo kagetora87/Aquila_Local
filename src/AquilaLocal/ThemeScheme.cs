@@ -135,30 +135,13 @@ public static class ThemeScheme
 	private static void SetToken(string token, Color color)
 	{
 		ResourceDictionary resources = Application.Current.Resources;
-		try
-		{
-			if (resources[token] is SolidColorBrush existing)
-			{
-				// Mutate in place when mutable so StaticResource references repaint live;
-				// if WPF froze the brush (e.g. via a sealed Style setter), replace it in resources instead of crashing.
-				if (!existing.IsFrozen)
-				{
-					existing.Color = color;
-					return;
-				}
-				resources[token] = new SolidColorBrush(color);
-				return;
-			}
-			if (resources[token] is Color)
-			{
-				resources[token] = color;
-				return;
-			}
-		}
-		catch (Exception ex) when (ex is KeyNotFoundException || ex is ArgumentException)
-		{
-		}
+		// Replacing the resource entry notifies every {DynamicResource} lookup across all windows and styles to repaint live.
 		resources[token] = new SolidColorBrush(color);
+		string colorKey = "C." + token;
+		if (resources.Contains(colorKey))
+		{
+			resources[colorKey] = color;
+		}
 	}
 
 	public static string ToHex(Color color)

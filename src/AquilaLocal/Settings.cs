@@ -73,6 +73,9 @@ public class Settings
 	/// <summary>Allow editing files, git branches/commits, and dotnet build/test in the selected workspace (asks before every write/command).</summary>
 	public bool WorkspaceCoding { get; set; }
 
+	/// <summary>Automatically approve jailed workspace edits, feature-branch git actions, and dotnet/cmake builds without prompting each time.</summary>
+	public bool WorkspaceCodingAutoApprove { get; set; }
+
 	public bool RequireLookup { get; set; }
 
 	public bool LearnMemories { get; set; } = true;
