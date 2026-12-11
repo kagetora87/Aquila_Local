@@ -528,9 +528,11 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 				nudged = true;
 				messages.Add(Message("user", "Tool call limit reached for this turn. Do NOT output any <tool_call> tags or raw code blocks. Briefly summarize in plain English what you completed so far and what remains to be done so I can tell you to continue."));
 			}
-			if (coding != null && round >= 6)
+			if (coding != null && round >= 10)
 			{
-				PruneOldToolResults(messages, keepRecent: 10);
+				// Only prune in a batch when tool output actually approaches ~45% of the context window (~3.5 chars/token),
+				// so normal coding runs keep 95%+ llama.cpp KV-cache reuse without thrashing every round.
+				PruneOldToolResultsIfNeeded(messages, keepRecent: 10, charBudget: Math.Max(80000, contextLimit * 3 / 2));
 			}
 			FittedPrompt fittedPrompt = await PromptWindow.FitAsync(messages, oldPairs, contextLimit - replyLimit - 64, (JsonArray candidate) => engine.CountPromptAsync(candidate, tools, settings.Thinking, ct));
 			messages = fittedPrompt.Messages;
@@ -935,16 +937,22 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 		throw new IOException("The model kept asking for tools instead of answering. Try again (the button under the reply), or turn Thinking off.");
 	}
 
-	/// <summary>Replaces bulky old tool outputs (beyond the latest keepRecent tool messages) with a 1-line stub so multi-round coding stays fast and lean.</summary>
-	private static void PruneOldToolResults(JsonArray messages, int keepRecent)
+	/// <summary>Replaces bulky old tool outputs only when total tool text exceeds charBudget, preserving llama.cpp KV cache on normal runs.</summary>
+	private static void PruneOldToolResultsIfNeeded(JsonArray messages, int keepRecent, int charBudget)
 	{
 		List<JsonObject> toolMsgs = new List<JsonObject>();
+		int totalChars = 0;
 		foreach (JsonNode? node in messages)
 		{
 			if (node is JsonObject obj && obj["role"]?.GetValue<string>() == "tool")
 			{
 				toolMsgs.Add(obj);
+				totalChars += obj["content"]?.GetValue<string>()?.Length ?? 0;
 			}
+		}
+		if (totalChars <= charBudget)
+		{
+			return;
 		}
 		int pruneCount = toolMsgs.Count - keepRecent;
 		for (int i = 0; i < pruneCount; i++)

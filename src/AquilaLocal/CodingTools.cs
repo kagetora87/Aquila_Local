@@ -44,9 +44,9 @@ public sealed class CodingTools
 		+ "edit_file (exact search-and-replace), write_file (create/overwrite a text file), git_info (status/diff/branch/log), "
 		+ "git_action (create_branch/commit), run_dotnet (build/test/publish for C#/.NET), and run_cmake (configure_cuda/configure_cpu/build for C++/CUDA projects like stable-diffusion.cpp). "
 		+ "Workflow rules: (1) Always read files before editing them; use large read_file ranges (200-400 lines) instead of tiny 15-20 line reads, and use total_lines to jump straight to the end when needed. (2) Before editing a git repo, check git_info(branch) and create a new feature branch with git_action(create_branch) rather than editing main directly. "
-		+ "(3) Prefer small, exact edit_file calls with enough surrounding context to match uniquely. "
+		+ "(3) Prefer small, exact edit_file calls with enough surrounding context to match uniquely. Never use write_file to rewrite an existing file — always use edit_file for existing files. Never guess or invent class or method names you have not verified with read_file or search_files. "
 		+ "(4) Keep calling tools until the entire requested task is complete — do not stop partway after just creating a branch or reading a file. After editing code, run run_dotnet(build/test) for .NET or run_cmake(configure_cuda/build) for C++/CUDA to verify there are no compiler errors or test failures, and fix any issues you see. "
-		+ "(5) Every edit, git write, dotnet run, and cmake run may ask the user for approval first; if denied, stop and ask how they want to proceed. Never claim an edit, build, or test succeeded unless the tool returned success. "
+		+ "(5) Every edit, git write, dotnet run, and cmake run may ask the user for approval first; if denied, stop and ask how they want to proceed. Only say you are done after run_dotnet(test)/run_dotnet(build) (or run_cmake) returned ok: true with exit_code: 0; if any error remains, fix it first. "
 		+ "(6) Final reply format: Do NOT paste raw code blocks unless the user specifically asks to see code. Always end with a concise plain-English summary with three short headings: "
 		+ "'What I did' (branch name and files changed), 'Build & test' (whether build/test/publish ran and passed, and whether the Test Copy was updated), and 'Next step' (either 'Done — ready to test' or clearly state anything you still need from the user).";
 
@@ -137,12 +137,13 @@ public sealed class CodingTools
 	    "type": "function",
 	    "function": {
 	      "name": "run_cmake",
-	      "description": "Configure or build a C++/CUDA CMake project (such as stable-diffusion.cpp) in the workspace. Asks the user to approve first.",
+	      "description": "Configure or build a C++/CUDA CMake project (such as stable-diffusion.cpp) in the workspace. Auto-detects a subfolder containing CMakeLists.txt if not in workspace root. Asks the user to approve first.",
 	      "parameters": {
 	        "type": "object",
 	        "properties": {
 	          "action": { "type": "string", "enum": ["configure_cuda", "configure_cpu", "build"] },
-	          "target": { "type": "string", "description": "Optional CMake build target (e.g. sd-cli) for action=build" }
+	          "target": { "type": "string", "description": "Optional CMake build target (e.g. sd-cli) for action=build" },
+	          "subdir": { "type": "string", "description": "Optional relative subfolder containing CMakeLists.txt (e.g. stable-diffusion.cpp)" }
 	        },
 	        "required": ["action"],
 	        "additionalProperties": false
@@ -328,6 +329,7 @@ public sealed class CodingTools
 				{
 					string action = Str("action").Trim().ToLowerInvariant();
 					string target = CodingToolsCore.ValidateCmakeTarget(Str("target"));
+					string workDir = ResolveCmakeWorkDir(Str("subdir"));
 					List<string> args;
 					if (action == "configure_cuda")
 					{
@@ -357,11 +359,11 @@ public sealed class CodingTools
 					}
 					string cmakeExe = File.Exists(@"C:\Program Files\CMake\bin\cmake.exe") ? @"C:\Program Files\CMake\bin\cmake.exe" : "cmake";
 					string cmdPreview = "cmake " + string.Join(" ", args);
-					if (!await approve("Allow CMake command?", $"{cmdPreview}\n\nWorkspace: {root}"))
+					if (!await approve("Allow CMake command?", $"{cmdPreview}\n\nDirectory: {workDir}"))
 					{
 						return JsonSerializer.Serialize(new { denied = true, message = "The user denied running CMake." });
 					}
-					return await RunProcessAsync(cmakeExe, args, TimeSpan.FromMinutes(15), ct);
+					return await RunProcessAsync(cmakeExe, args, TimeSpan.FromMinutes(15), ct, workDir);
 				}
 				default:
 					throw new ArgumentException("Unknown coding tool: " + name);
@@ -377,11 +379,48 @@ public sealed class CodingTools
 		}
 	}
 
-	private async Task<string> RunProcessAsync(string exe, List<string> args, TimeSpan timeout, CancellationToken ct)
+	private string ResolveCmakeWorkDir(string subdir)
+	{
+		string sub = (subdir ?? "").Trim();
+		if (sub.Length > 0)
+		{
+			if (Path.IsPathRooted(sub) || sub.Contains(':'))
+			{
+				throw new UnauthorizedAccessException("subdir must be a relative path inside the workspace.");
+			}
+			string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(root, sub)));
+			string prefix = root + Path.DirectorySeparatorChar;
+			if (!full.Equals(root, StringComparison.OrdinalIgnoreCase) && !full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+			{
+				throw new UnauthorizedAccessException("subdir is outside the workspace.");
+			}
+			if (!Directory.Exists(full))
+			{
+				throw new DirectoryNotFoundException($"Subfolder not found: {sub}");
+			}
+			return full;
+		}
+		if (File.Exists(Path.Combine(root, "CMakeLists.txt")))
+		{
+			return root;
+		}
+		// Auto-detect a single immediate subfolder containing CMakeLists.txt (e.g. C:\Diffusion Experiment\stable-diffusion.cpp).
+		List<string> matches = new List<string>();
+		foreach (string dir in Directory.GetDirectories(root))
+		{
+			if (File.Exists(Path.Combine(dir, "CMakeLists.txt")))
+			{
+				matches.Add(dir);
+			}
+		}
+		return matches.Count == 1 ? matches[0] : root;
+	}
+
+	private async Task<string> RunProcessAsync(string exe, List<string> args, TimeSpan timeout, CancellationToken ct, string? workingDirectory = null)
 	{
 		try
 		{
-			(int code, string stdout, string stderr) = await RunRawAsync(exe, args, timeout, ct);
+			(int code, string stdout, string stderr) = await RunRawAsync(exe, args, timeout, ct, workingDirectory);
 			string combined = (stdout + (stderr.Length > 0 ? "\n" + stderr : "")).Trim();
 			return JsonSerializer.Serialize(new
 			{
@@ -413,12 +452,12 @@ public sealed class CodingTools
 		}
 	}
 
-	private async Task<(int ExitCode, string StdOut, string StdErr)> RunRawAsync(string exe, List<string> args, TimeSpan timeout, CancellationToken ct)
+	private async Task<(int ExitCode, string StdOut, string StdErr)> RunRawAsync(string exe, List<string> args, TimeSpan timeout, CancellationToken ct, string? workingDirectory = null)
 	{
 		ProcessStartInfo info = new ProcessStartInfo
 		{
 			FileName = exe,
-			WorkingDirectory = root,
+			WorkingDirectory = workingDirectory ?? root,
 			UseShellExecute = false,
 			CreateNoWindow = true,
 			RedirectStandardOutput = true,
