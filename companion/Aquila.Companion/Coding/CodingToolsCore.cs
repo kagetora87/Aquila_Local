@@ -103,23 +103,57 @@ public static class CodingToolsCore
         }
         string original = File.ReadAllText(full, Encoding.UTF8);
 
-        // Normalize line endings if the model passed LF for a CRLF file.
+        // Normalize line endings if the model passed LF for a CRLF file, or double-escaped \t for tab-indented files.
         string effectiveTarget = target;
         string effectiveReplacement = replacement ?? "";
-        int first = original.IndexOf(effectiveTarget, StringComparison.Ordinal);
-        if (first < 0 && original.Contains("\r\n", StringComparison.Ordinal) && !target.Contains("\r\n", StringComparison.Ordinal))
+        string fileEol = original.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+
+        int FindMatch(string candidateTarget, out string matchedTarget)
         {
-            string crlfTarget = target.Replace("\n", "\r\n");
-            first = original.IndexOf(crlfTarget, StringComparison.Ordinal);
+            matchedTarget = candidateTarget;
+            int idx = original.IndexOf(candidateTarget, StringComparison.Ordinal);
+            if (idx >= 0) return idx;
+            if (fileEol == "\r\n" && !candidateTarget.Contains("\r\n", StringComparison.Ordinal))
+            {
+                string crlf = candidateTarget.Replace("\n", "\r\n");
+                idx = original.IndexOf(crlf, StringComparison.Ordinal);
+                if (idx >= 0)
+                {
+                    matchedTarget = crlf;
+                    return idx;
+                }
+            }
+            return -1;
+        }
+
+        int first = FindMatch(effectiveTarget, out string matched);
+        if (first < 0 && effectiveTarget.Contains("\\t", StringComparison.Ordinal) && original.Contains('\t'))
+        {
+            string unescapedTarget = effectiveTarget.Replace("\\t", "\t").Replace("\\n", "\n");
+            first = FindMatch(unescapedTarget, out matched);
             if (first >= 0)
             {
-                effectiveTarget = crlfTarget;
-                effectiveReplacement = effectiveReplacement.Replace("\r\n", "\n").Replace("\n", "\r\n");
+                effectiveReplacement = effectiveReplacement.Replace("\\t", "\t").Replace("\\n", "\n");
+            }
+        }
+        if (first < 0 && original.Contains('\t') && !effectiveTarget.Contains('\t'))
+        {
+            // Model used 4-space indentation for a tab-indented file.
+            string tabbedTarget = Regex.Replace(effectiveTarget, @"(?m)^(    )+", m => new string('\t', m.Length / 4));
+            first = FindMatch(tabbedTarget, out matched);
+            if (first >= 0)
+            {
+                effectiveReplacement = Regex.Replace(effectiveReplacement, @"(?m)^(    )+", m => new string('\t', m.Length / 4));
             }
         }
         if (first < 0)
         {
             throw new InvalidOperationException("Target text was not found in the file. Read the file first and match the exact text including whitespace.");
+        }
+        effectiveTarget = matched;
+        if (fileEol == "\r\n")
+        {
+            effectiveReplacement = effectiveReplacement.Replace("\r\n", "\n").Replace("\n", "\r\n");
         }
         int second = original.IndexOf(effectiveTarget, first + effectiveTarget.Length, StringComparison.Ordinal);
         if (second >= 0)

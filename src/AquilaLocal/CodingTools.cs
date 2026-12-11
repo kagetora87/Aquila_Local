@@ -250,7 +250,23 @@ public sealed class CodingTools
 				case "run_dotnet":
 				{
 					string action = Str("action").Trim().ToLowerInvariant();
-					string target = CodingToolsCore.ValidateDotnetTarget(root, Str("target"));
+					string rawTarget = Str("target");
+					if (string.IsNullOrWhiteSpace(rawTarget))
+					{
+						rawTarget = Str("project");
+					}
+					string target = CodingToolsCore.ValidateDotnetTarget(root, rawTarget);
+					if (target.Length == 0 && Directory.GetFiles(root, "*.sln").Length == 0 && Directory.GetFiles(root, "*.csproj").Length == 0)
+					{
+						if (action == "test" && File.Exists(Path.Combine(root, "companion", "Aquila.Companion.Tests", "Aquila.Companion.Tests.csproj")))
+						{
+							target = Path.Combine("companion", "Aquila.Companion.Tests", "Aquila.Companion.Tests.csproj");
+						}
+						else if (File.Exists(Path.Combine(root, "src", "AquilaLocal.csproj")))
+						{
+							target = Path.Combine("src", "AquilaLocal.csproj");
+						}
+					}
 					List<string> args;
 					if (action == "build")
 					{

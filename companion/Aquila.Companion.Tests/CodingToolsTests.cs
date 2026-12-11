@@ -34,6 +34,13 @@ public sealed class CodingToolsTests
         PreparedEdit edit = CodingToolsCore.PrepareEdit(dir.Path, "Test.cs", "line1\nfoo", "line1\nbaz");
         CodingToolsCore.Apply(edit);
         Assert.Equal("line1\r\nbaz\r\nbar\r\nfoo\r\n", File.ReadAllText(file));
+
+        // Double-escaped \t or 4-space indentation matches tab-indented files cleanly
+        string tabbed = dir.File("Tabbed.cs");
+        File.WriteAllText(tabbed, "\t\tvar x = 1;\r\n\t\tvar y = 2;\r\n");
+        PreparedEdit tabEdit = CodingToolsCore.PrepareEdit(dir.Path, "Tabbed.cs", "\\t\\tvar x = 1;", "\\t\\tvar x = 42;");
+        CodingToolsCore.Apply(tabEdit);
+        Assert.Equal("\t\tvar x = 42;\r\n\t\tvar y = 2;\r\n", File.ReadAllText(tabbed));
     }
 
     [Fact]
