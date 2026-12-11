@@ -331,7 +331,8 @@ public sealed class CodingTools
 					string target = CodingToolsCore.ValidateCmakeTarget(Str("target"));
 					string workDir = ResolveCmakeWorkDir(Str("subdir"));
 					string cmakeExe = File.Exists(@"C:\Program Files\CMake\bin\cmake.exe") ? @"C:\Program Files\CMake\bin\cmake.exe" : "cmake";
-					(string? vcvars, string? ninja) = FindVisualStudioTools();
+					(string? vcvars, string? ninja, string? vcvarsVer) = FindVisualStudioTools();
+					string? cudaRoot = FindCudaToolkit();
 
 					List<string> cmakeArgs;
 					if (action == "configure_cuda")
@@ -346,9 +347,18 @@ public sealed class CodingTools
 							"-B", "build",
 							"-DCMAKE_BUILD_TYPE=Release",
 							"-DSD_CUDA=ON",
-							"-DCMAKE_CUDA_ARCHITECTURES=native",
-							"-DCMAKE_CUDA_FLAGS=-allow-unsupported-compiler"
+							"-DCMAKE_CUDA_ARCHITECTURES=native"
 						});
+						if (cudaRoot != null)
+						{
+							string cudaForward = cudaRoot.Replace('\\', '/');
+							cmakeArgs.Add("-DCUDAToolkit_ROOT=" + cudaForward);
+							cmakeArgs.Add("-DCMAKE_CUDA_COMPILER=" + cudaForward + "/bin/nvcc.exe");
+						}
+						if (vcvarsVer == null)
+						{
+							cmakeArgs.Add("-DCMAKE_CUDA_FLAGS=-allow-unsupported-compiler");
+						}
 					}
 					else if (action == "configure_cpu")
 					{
@@ -389,7 +399,8 @@ public sealed class CodingTools
 					if (vcvars != null)
 					{
 						static string Q(string s) => s.Contains(' ') ? "\"" + s + "\"" : s;
-						string inner = $"(call \"{vcvars}\" >nul && {Q(cmakeExe)} " + string.Join(" ", cmakeArgs.ConvertAll(Q)) + ")";
+						string verArg = vcvarsVer != null ? (" -vcvars_ver=" + vcvarsVer) : "";
+						string inner = $"(call \"{vcvars}\"{verArg} >nul && {Q(cmakeExe)} " + string.Join(" ", cmakeArgs.ConvertAll(Q)) + ")";
 						return await RunProcessAsync("cmd.exe", new List<string> { "/c", inner }, TimeSpan.FromMinutes(15), ct, workDir);
 					}
 					return await RunProcessAsync(cmakeExe, cmakeArgs, TimeSpan.FromMinutes(15), ct, workDir);
@@ -408,7 +419,7 @@ public sealed class CodingTools
 		}
 	}
 
-	private static (string? VcVars, string? Ninja) FindVisualStudioTools()
+	private static (string? VcVars, string? Ninja, string? VcVarsVer) FindVisualStudioTools()
 	{
 		string[] years = { "18", "2026", "2022", "2019" };
 		string[] editions = { "Community", "Professional", "Enterprise", "BuildTools" };
@@ -421,11 +432,42 @@ public sealed class CodingTools
 				if (File.Exists(vcvars))
 				{
 					string ninja = Path.Combine(vsDir, "Common7", "IDE", "CommonExtensions", "Microsoft", "CMake", "Ninja", "ninja.exe");
-					return (vcvars, File.Exists(ninja) ? ninja : null);
+					// Prefer MSVC 14.4x (v143) when installed alongside newer VS 2026 (14.5x) for CUDA 12.9 compatibility.
+					string? v143 = null;
+					string msvcDir = Path.Combine(vsDir, "VC", "Tools", "MSVC");
+					if (Directory.Exists(msvcDir))
+					{
+						foreach (string d in Directory.GetDirectories(msvcDir, "14.4*"))
+						{
+							v143 = Path.GetFileName(d);
+						}
+					}
+					return (vcvars, File.Exists(ninja) ? ninja : null, v143);
 				}
 			}
 		}
-		return (null, null);
+		return (null, null, null);
+	}
+
+	private static string? FindCudaToolkit()
+	{
+		string cudaBase = @"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA";
+		if (!Directory.Exists(cudaBase))
+		{
+			return null;
+		}
+		string? best = null;
+		foreach (string dir in Directory.GetDirectories(cudaBase, "v*"))
+		{
+			if (File.Exists(Path.Combine(dir, "bin", "nvcc.exe")))
+			{
+				if (best == null || string.Compare(Path.GetFileName(dir), Path.GetFileName(best), StringComparison.OrdinalIgnoreCase) > 0)
+				{
+					best = dir;
+				}
+			}
+		}
+		return best;
 	}
 
 	private string ResolveCmakeWorkDir(string subdir)
