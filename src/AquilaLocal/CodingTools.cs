@@ -400,8 +400,17 @@ public sealed class CodingTools
 					{
 						static string Q(string s) => s.Contains(' ') ? "\"" + s + "\"" : s;
 						string verArg = vcvarsVer != null ? (" -vcvars_ver=" + vcvarsVer) : "";
-						string inner = $"(call \"{vcvars}\"{verArg} >nul && {Q(cmakeExe)} " + string.Join(" ", cmakeArgs.ConvertAll(Q)) + ")";
-						return await RunProcessAsync("cmd.exe", new List<string> { "/c", inner }, TimeSpan.FromMinutes(15), ct, workDir);
+						string bat = Path.Combine(Path.GetTempPath(), $"aquila-cmake-{Guid.NewGuid():N}.bat");
+						string script = $"@echo off\r\ncall \"{vcvars}\"{verArg} >nul\r\n{Q(cmakeExe)} " + string.Join(" ", cmakeArgs.ConvertAll(Q)) + "\r\nexit /b %ERRORLEVEL%\r\n";
+						File.WriteAllText(bat, script, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+						try
+						{
+							return await RunProcessAsync("cmd.exe", new List<string> { "/c", bat }, TimeSpan.FromMinutes(15), ct, workDir);
+						}
+						finally
+						{
+							try { File.Delete(bat); } catch { }
+						}
 					}
 					return await RunProcessAsync(cmakeExe, cmakeArgs, TimeSpan.FromMinutes(15), ct, workDir);
 				}
