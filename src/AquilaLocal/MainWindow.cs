@@ -3845,3 +3845,4 @@ public partial class MainWindow : AquilaWindow
 		}
 		return $"{len:0.##} {sizes[order]}";
 	}
+}
