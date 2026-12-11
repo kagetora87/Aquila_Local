@@ -228,6 +228,18 @@
                 <TextBlock Text="Colour scheme…" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
+            <Button Name="LaunchTestCopyButton" Style="{StaticResource Btn.Menu}" Visibility="Collapsed" Click="LaunchTestCopy_Click" ToolTip="Open your test copy of Aquila to try a newly published build">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="&#xE768;" FontFamily="{StaticResource Font.Icon}" FontSize="14" Width="28" VerticalAlignment="Center" />
+                <TextBlock Text="Launch test copy" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button Name="PromoteToMainButton" Style="{StaticResource Btn.Menu}" Visibility="Collapsed" Click="PromoteToMain_Click" ToolTip="Back up Main's Aquila Local.exe to .bak, copy this tested build over Main, and relaunch Main">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="&#xE898;" FontFamily="{StaticResource Font.Icon}" FontSize="14" Width="28" VerticalAlignment="Center" />
+                <TextBlock Text="Promote this build to Main…" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
             <Rectangle Style="{StaticResource Divider}" Margin="8,4" />
             <StackPanel Margin="10,6,10,8">
               <TextBlock Name="SessionUsageText" Text="Session · 0 tokens" Style="{StaticResource Type.Caption}" TextWrapping="Wrap" ToolTip="Cumulative input and output across this conversation." />
@@ -491,6 +503,10 @@
               <CheckBox Name="ToolsCheck" Style="{StaticResource Switch}" Content="Let Aquila read files in this folder" IsChecked="True" Margin="0,8,0,0" />
               <CheckBox Name="CodingCheck" Style="{StaticResource Switch}" Content="Coding mode: edit files, git &amp; dotnet (asks first)" local:Ui.Hint="Lets the model edit files, create git branches/commits, and run dotnet build/test in this folder. Every write or command asks you first." IsChecked="False" Margin="0,6,0,0" />
               <CheckBox Name="CodingAutoCheck" Style="{StaticResource Switch}" Content="Auto-approve safe workspace edits, git &amp; builds" local:Ui.Hint="Skips the approval popup for jailed edits, feature-branch commits, and dotnet/cmake builds in the chosen folder." IsChecked="False" Margin="0,6,0,0" />
+              <TextBlock Text="Test copy folder (auto-updated on publish)" Style="{StaticResource Type.Caption}" Margin="0,10,0,4" />
+              <TextBox Name="TestCopyBox" ToolTip="Optional: when run_dotnet(publish) succeeds, Aquila automatically copies the new exe here." />
+              <TextBlock Text="Main app folder (for Promote to Main)" Style="{StaticResource Type.Caption}" Margin="0,8,0,4" />
+              <TextBox Name="MainAppBox" ToolTip="Optional: set this in your test copy so 'Promote this build to Main…' can update your main Aquila folder." />
 
               <TextBlock Text="Replies" Style="{StaticResource Type.Label}" />
               <TextBlock Text="Sampling mode" Style="{StaticResource Type.Small}" Margin="0,4,0,4" />

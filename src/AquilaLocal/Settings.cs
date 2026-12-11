@@ -79,6 +79,12 @@ public class Settings
 	/// <summary>Automatically approve jailed workspace edits, feature-branch git actions, and dotnet/cmake builds without prompting each time.</summary>
 	public bool WorkspaceCodingAutoApprove { get; set; }
 
+	/// <summary>Optional test copy folder (e.g. C:\Aquila\Aquila Local 2.1) auto-updated when run_dotnet(publish) succeeds.</summary>
+	public string TestCopyFolder { get; set; } = "";
+
+	/// <summary>Optional Main app folder (e.g. C:\Aquila Local 2.1) that a test copy can promote itself to after verification.</summary>
+	public string MainAppFolder { get; set; } = "";
+
 	public bool RequireLookup { get; set; }
 
 	public bool LearnMemories { get; set; } = true;

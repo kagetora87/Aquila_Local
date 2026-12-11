@@ -22,6 +22,7 @@ public sealed class CodingTools
 {
 	private readonly string root;
 	private readonly Func<string, string, Task<bool>> approve;
+	private readonly string testCopyFolder;
 
 	public static readonly HashSet<string> ToolNames = new HashSet<string>(StringComparer.Ordinal)
 	{
@@ -149,7 +150,7 @@ public sealed class CodingTools
 	]
 	""")!.AsArray();
 
-	public CodingTools(string workspace, Func<string, string, Task<bool>> approve)
+	public CodingTools(string workspace, Func<string, string, Task<bool>> approve, string? testCopyFolder = null)
 	{
 		root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workspace));
 		if (!Directory.Exists(root))
@@ -157,6 +158,7 @@ public sealed class CodingTools
 			throw new DirectoryNotFoundException("The selected workspace folder no longer exists.");
 		}
 		this.approve = approve;
+		this.testCopyFolder = (testCopyFolder ?? "").Trim();
 	}
 
 	public async Task<string> ExecuteAsync(string name, string arguments, CancellationToken ct)
@@ -283,6 +285,24 @@ public sealed class CodingTools
 					if (!await approve("Allow dotnet command?", $"{cmdPreview}\n\nWorkspace: {root}"))
 					{
 						return JsonSerializer.Serialize(new { denied = true, message = "The user denied running dotnet." });
+					}
+					if (action == "publish")
+					{
+						(int code, string stdout, string stderr) = await RunRawAsync("dotnet", args, TimeSpan.FromMinutes(4), ct);
+						string combined = (stdout + (stderr.Length > 0 ? "\n" + stderr : "")).Trim();
+						string deployNote = "";
+						if (code == 0 && testCopyFolder.Length > 0)
+						{
+							(bool ok, string msg) = StagingDeploy.DeployToTestCopy(root, testCopyFolder);
+							deployNote = (ok ? "Auto-deployed to test copy: " : "Test copy auto-deploy failed: ") + msg;
+						}
+						return JsonSerializer.Serialize(new
+						{
+							exit_code = code,
+							ok = code == 0,
+							output = Truncate(combined, 12000),
+							test_copy = deployNote
+						});
 					}
 					return await RunProcessAsync("dotnet", args, TimeSpan.FromMinutes(4), ct);
 				}

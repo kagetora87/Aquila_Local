@@ -268,6 +268,63 @@ public partial class MainWindow
 		window.ShowDialog();
 	}
 
+	private void UpdateStagingMenuButtons()
+	{
+		if (LaunchTestCopyButton != null)
+		{
+			bool showTest = !string.IsNullOrWhiteSpace(settings.TestCopyFolder) && !StagingDeploy.SameFolder(settings.TestCopyFolder, StagingDeploy.RunningFolder);
+			LaunchTestCopyButton.Visibility = showTest ? Visibility.Visible : Visibility.Collapsed;
+		}
+		if (PromoteToMainButton != null)
+		{
+			bool showPromote = !string.IsNullOrWhiteSpace(settings.MainAppFolder) && !StagingDeploy.SameFolder(settings.MainAppFolder, StagingDeploy.RunningFolder);
+			PromoteToMainButton.Visibility = showPromote ? Visibility.Visible : Visibility.Collapsed;
+		}
+	}
+
+	private void LaunchTestCopy_Click(object sender, RoutedEventArgs e)
+	{
+		MoreMenu.IsOpen = false;
+		try
+		{
+			StagingDeploy.LaunchTestCopy(settings.TestCopyFolder);
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is System.ComponentModel.Win32Exception)
+		{
+			Notice("Test copy: " + ex.Message);
+		}
+	}
+
+	private void PromoteToMain_Click(object sender, RoutedEventArgs e)
+	{
+		MoreMenu.IsOpen = false;
+		string mainDir = (settings.MainAppFolder ?? "").Trim();
+		if (mainDir.Length == 0)
+		{
+			Notice("Set the Main app folder in Settings first.");
+			return;
+		}
+		bool ok = AquilaDialog.Confirm(
+			this,
+			"Promote this build to Main?",
+			$"This will close this test copy, back up {mainDir}\\Aquila Local.exe to .bak, copy this tested build over Main, and relaunch Main.\n\nMake sure Main is closed first.",
+			"Promote & relaunch Main",
+			"Cancel");
+		if (!ok)
+		{
+			return;
+		}
+		try
+		{
+			StagingDeploy.StartPromoteToMain(mainDir);
+			Application.Current.Shutdown();
+		}
+		catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is InvalidOperationException || ex is System.ComponentModel.Win32Exception)
+		{
+			Notice("Promote to Main: " + ex.Message);
+		}
+	}
+
 	private void UiSounds_Changed(object sender, RoutedEventArgs e)
 	{
 		if (UiSoundsCheck == null)

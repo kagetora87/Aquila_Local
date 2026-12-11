@@ -2408,6 +2408,9 @@ public partial class MainWindow : AquilaWindow
 		ToolsCheck.IsChecked = settings.WorkspaceTools;
 		CodingCheck.IsChecked = settings.WorkspaceCoding;
 		CodingAutoCheck.IsChecked = settings.WorkspaceCodingAutoApprove;
+		TestCopyBox.Text = settings.TestCopyFolder ?? "";
+		MainAppBox.Text = settings.MainAppFolder ?? "";
+		UpdateStagingMenuButtons();
 		CpuBox.Text = settings.CpuThreads.ToString();
 		ThinkingBudgetBox.Text = settings.ThinkingBudget.ToString();
 		LookupCheck.IsChecked = settings.RequireLookup;
@@ -2468,6 +2471,8 @@ public partial class MainWindow : AquilaWindow
 			settings.WorkspaceTools = (ToolsCheck.IsChecked == true);
 			settings.WorkspaceCoding = (CodingCheck.IsChecked == true);
 			settings.WorkspaceCodingAutoApprove = (CodingAutoCheck.IsChecked == true);
+			settings.TestCopyFolder = (TestCopyBox.Text ?? "").Trim();
+			settings.MainAppFolder = (MainAppBox.Text ?? "").Trim();
 			settings.UiSounds = (UiSoundsCheck.IsChecked == true);
 			settings.UiSoundVolume = UiSoundVolumeSlider.Value;
 			settings.ShowTechnicalDetails = (ShowDetailsCheck.IsChecked == true);
@@ -2475,6 +2480,7 @@ public partial class MainWindow : AquilaWindow
 			store.SaveSettings(settings);
 			this.settings = settings;
 			ApplyUiSoundSettings();
+			UpdateStagingMenuButtons();
 			return true;
 		}
 		catch (Exception ex) when (((ex is ArgumentException || ex is FormatException || ex is OverflowException || ex is IOException || ex is UnauthorizedAccessException) ? 1 : 0) != 0)

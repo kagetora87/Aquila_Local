@@ -81,7 +81,7 @@ public sealed class Agent(Engine engine, MemoryStore? memories = null, SemanticM
 		long readTokens = 0L;
 		long reusedTokens = 0L;
 		WorkspaceTools workspace = ((settings.WorkspaceTools && !string.IsNullOrWhiteSpace(settings.Workspace)) ? new WorkspaceTools(settings.Workspace) : null);
-		CodingTools? coding = ((workspace != null && settings.WorkspaceCoding && ApproveCoding != null) ? new CodingTools(settings.Workspace, ApproveCoding) : null);
+		CodingTools? coding = ((workspace != null && settings.WorkspaceCoding && ApproveCoding != null) ? new CodingTools(settings.Workspace, ApproveCoding, settings.TestCopyFolder) : null);
 		bool persona = session.IsCompanion;
 		HashSet<string> folded = new HashSet<string>();
 		string system;
