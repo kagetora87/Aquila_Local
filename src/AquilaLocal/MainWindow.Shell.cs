@@ -270,16 +270,17 @@ public partial class MainWindow
 
 	private void UpdateStagingMenuButtons()
 	{
+		bool showTest = !string.IsNullOrWhiteSpace(settings.TestCopyFolder) && !StagingDeploy.SameFolder(settings.TestCopyFolder, StagingDeploy.RunningFolder);
+		bool showPromote = !string.IsNullOrWhiteSpace(settings.MainAppFolder) && !StagingDeploy.SameFolder(settings.MainAppFolder, StagingDeploy.RunningFolder);
 		if (LaunchTestCopyButton != null)
 		{
-			bool showTest = !string.IsNullOrWhiteSpace(settings.TestCopyFolder) && !StagingDeploy.SameFolder(settings.TestCopyFolder, StagingDeploy.RunningFolder);
 			LaunchTestCopyButton.Visibility = showTest ? Visibility.Visible : Visibility.Collapsed;
 		}
 		if (PromoteToMainButton != null)
 		{
-			bool showPromote = !string.IsNullOrWhiteSpace(settings.MainAppFolder) && !StagingDeploy.SameFolder(settings.MainAppFolder, StagingDeploy.RunningFolder);
 			PromoteToMainButton.Visibility = showPromote ? Visibility.Visible : Visibility.Collapsed;
 		}
+		base.Title = showPromote ? "Aquila Local — TEST COPY" : showTest ? "Aquila Local — MAIN" : "Aquila Local";
 	}
 
 	private void LaunchTestCopy_Click(object sender, RoutedEventArgs e)
