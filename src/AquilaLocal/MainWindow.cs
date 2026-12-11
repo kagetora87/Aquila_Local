@@ -3764,4 +3764,85 @@ public partial class MainWindow : AquilaWindow
 			base.Dispatcher.BeginInvoke(new Action(base.Close));
 		}
 	}
+
+	private void CleanBackups_Click(object sender, RoutedEventArgs e)
+	{
+		// Find all .before-* files in AppContext.BaseDirectory (Aquila Local.exe.before-*)
+		// and settings.json.before-* files in store.Root
+		var exeBackups = Directory.GetFiles(AppContext.BaseDirectory, "Aquila Local.exe.before-*")
+			.Select(f => new FileInfo(f))
+			.OrderByDescending(f => f.CreationTime)
+			.ToList();
+
+		var settingsBackups = Directory.GetFiles(store.Root, "settings.json.before-*")
+			.Select(f => new FileInfo(f))
+			.OrderByDescending(f => f.CreationTime)
+			.ToList();
+
+		// Keep only the newest backup of each type
+		var exeBackupToKeep = exeBackups.FirstOrDefault();
+		var settingsBackupToKeep = settingsBackups.FirstOrDefault();
+
+		var exeBackupsToDelete = exeBackups.Skip(1).ToList();
+		var settingsBackupsToDelete = settingsBackups.Skip(1).ToList();
+
+		int totalFilesToDelete = exeBackupsToDelete.Count + settingsBackupsToDelete.Count;
+		long totalSizeToDelete = exeBackupsToDelete.Sum(f => f.Length) + settingsBackupsToDelete.Sum(f => f.Length);
+
+		if (totalFilesToDelete == 0)
+		{
+			Notice("No old backups found to clean.");
+			return;
+		}
+
+		// Format size for display
+		string sizeString = FormatFileSize(totalSizeToDelete);
+
+		string message = $"This will delete {totalFilesToDelete} backup files ({sizeString}) from your system.\\n\\n";
+		message += "These are old .before-* backup files created when Aquila Local updated.\\n\\n";
+		message += "Only the newest backup of each type will be kept.";
+
+		if (AquilaDialog.Confirm(this, "Clean old backups?", message, "Clean", "Cancel"))
+		{
+			// Delete old backups
+			foreach (var file in exeBackupsToDelete)
+			{
+				try
+				{
+					File.Delete(file.FullName);
+				}
+				catch (Exception ex)
+				{
+					Notice($"Could not delete {file.Name}: {ex.Message}");
+				}
+			}
+
+			foreach (var file in settingsBackupsToDelete)
+			{
+				try
+				{
+					File.Delete(file.FullName);
+				}
+				catch (Exception ex)
+				{
+					Notice($"Could not delete {file.Name}: {ex.Message}");
+				}
+			}
+
+			Notice($"Cleaned up {totalFilesToDelete} old backup files ({sizeString}).");
+		}
+	}
+
+	private string FormatFileSize(long bytes)
+	{
+		string[] sizes = { "B", "KB", "MB", "GB" };
+		double len = bytes;
+		int order = 0;
+		while (len >= 1024 && order < sizes.Length - 1)
+		{
+			order++;
+			len = len / 1024;
+		}
+		return $"{len:0.##} {sizes[order]}";
+	}
 }

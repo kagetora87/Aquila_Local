@@ -752,6 +752,7 @@
                 <StackPanel>
                   <CheckBox Name="ShowDetailsCheck" Style="{StaticResource Switch}" Content="Show technical details in chat" local:Ui.Hint="Speed, token counts and tool activity under every reply." />
                   <Button Content="Open data folder" Style="{StaticResource Btn.Ghost}" HorizontalAlignment="Left" Margin="-14,8,0,0" Click="Data_Click" />
+                  <Button Content="Clean old .before- backups..." Style="{StaticResource Btn.Ghost}" HorizontalAlignment="Left" Margin="-14,8,0,0" Click="CleanBackups_Click" />
                   <TextBlock Text="Aquila Local 2.1" Style="{StaticResource Type.Caption}" Margin="0,8,0,0" />
                 </StackPanel>
               </Expander>
