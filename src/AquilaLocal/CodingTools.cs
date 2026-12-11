@@ -45,8 +45,10 @@ public sealed class CodingTools
 		+ "git_action (create_branch/commit), run_dotnet (build/test/publish for C#/.NET), and run_cmake (configure_cuda/configure_cpu/build for C++/CUDA projects like stable-diffusion.cpp). "
 		+ "Workflow rules: (1) Always read files before editing them. (2) Before editing a git repo, check git_info(branch) and create a new feature branch with git_action(create_branch) rather than editing main directly. "
 		+ "(3) Prefer small, exact edit_file calls with enough surrounding context to match uniquely. "
-		+ "(4) After editing code, run run_dotnet(build/test) for .NET or run_cmake(configure_cuda/build) for C++/CUDA to verify there are no compiler errors or test failures, and fix any issues you see. "
-		+ "(5) Every edit, git write, dotnet run, and cmake run asks the user for approval first; if denied, stop and ask how they want to proceed. Never claim an edit, build, or test succeeded unless the tool returned success.";
+		+ "(4) Keep calling tools until the entire requested task is complete — do not stop partway after just creating a branch or reading a file. After editing code, run run_dotnet(build/test) for .NET or run_cmake(configure_cuda/build) for C++/CUDA to verify there are no compiler errors or test failures, and fix any issues you see. "
+		+ "(5) Every edit, git write, dotnet run, and cmake run may ask the user for approval first; if denied, stop and ask how they want to proceed. Never claim an edit, build, or test succeeded unless the tool returned success. "
+		+ "(6) Final reply format: Do NOT paste raw code blocks unless the user specifically asks to see code. Always end with a concise plain-English summary with three short headings: "
+		+ "'What I did' (branch name and files changed), 'Build & test' (whether build/test/publish ran and passed, and whether the Test Copy was updated), and 'Next step' (either 'Done — ready to test' or clearly state anything you still need from the user).";
 
 	public static JsonArray Definitions => JsonNode.Parse("""
 	[
